@@ -1,0 +1,79 @@
+export const metadata = {
+  title: "8.7 Sıralı Liste (Enum) Tipleri",
+  description: "CREATE TYPE ... AS ENUM: sabit ve sıralı değer kümeleri, tanımdaki sıraya göre sıralama ve karşılaştırma, ADD VALUE, değer silinememesi, pg_enum ve enum yerine CHECK ya da başvuru tablosu.",
+};
+
+<Baslik
+  id="8.7"
+  lead="Enum tipi, sabit ve sıralı bir değer listesidir. Kolon yalnızca bu listedeki değerleri kabul eder ve değerler, listede yazıldıkları sırayla sıralanır."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da bir gönderi hep aynı yolu izler: hazırlanıyor, yolda, dağıtımda, teslim. Durum kolonu bu dört değerden başkasını kabul etmemeli ve "dağıtımdan önceki gönderiler" gibi sorular sorulabilmeli.
+</Senaryo>
+
+<Sql id="8.7/kurulum" title="Gönderi durumu" />
+
+## Enum ne sağlar?
+
+Listede olmayan bir değer reddedilir:
+
+<Sql id="8.7/gecersiz" title="'kayip'" />
+
+Sıralama alfabeye göre değil, **tanımdaki sıraya** göre yapılır:
+
+<Sql id="8.7/siralama" title="ORDER BY durum" caption="Alfabetik olsaydı dagitimda önce gelirdi." />
+
+Aynı sıra karşılaştırmalarda da geçerlidir:
+
+<Sql id="8.7/karsilastirma" title="Dağıtımdan önceki gönderiler" />
+
+Enum değeri diskte 4 bayttır; etiket ne kadar uzun olursa olsun:
+
+<Sql id="8.7/boyut" title="Boyut" />
+
+## Enum'u değiştirmek
+
+Yeni bir değer, istenen yere eklenebilir:
+
+<Sql id="8.7/deger-ekle" title="ADD VALUE ... BEFORE" />
+
+<Sql id="8.7/deger-listesi" title="Yeni liste" />
+
+Sıra bilgisi `pg_enum` kataloğunda tutulur. Araya eklenen değer kesirli bir sıra numarası alır, böylece tablo yeniden yazılmaz:
+
+<Sql id="8.7/katalog" title="pg_enum" caption="gumrukte, yolda (2) ile dagitimda (3) arasına 2.5 ile girdi." />
+
+Eklenen değer, ekleme işlemi **commit edilmeden** kullanılamaz:
+
+<Sql id="8.7/ayni-islem-hata" title="Aynı işlemde ekle ve kullan" />
+
+<Sql id="8.7/geri-al" title="İşlemi geri al" />
+
+Bir değeri silmek ise mümkün değildir:
+
+<Sql id="8.7/silme-hata" title="DROP VALUE" caption="Değerin adı RENAME VALUE ile değiştirilebilir, ama silinemez." />
+
+<Tuzak>
+**Sık değişen listeler için enum.** Enum'dan değer silinemez ve sırası yeniden düzenlenemez. Bunun için tipi yeniden oluşturup kullanan bütün kolonları dönüştürmek gerekir. Liste sabitse (haftanın günleri, bir sürecin adımları) enum iyi bir seçimdir. Sık değişiyorsa ya da değerlerin açıklama, renk gibi ek bilgileri varsa, bir **başvuru tablosu** ve yabancı anahtar (5.5) daha esnektir. Küçük bir liste için `text` ile `CHECK (durum IN (...))` de yeterlidir; CHECK'i değiştirmek kolaydır, ama sıralama alfabetik olur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `CREATE TYPE ad AS ENUM ('a', 'b', 'c')` sabit, sıralı bir değer listesi oluşturur.
+- Listede olmayan değerler reddedilir; sıralama ve karşılaştırma tanımdaki sırayla yapılır.
+- Her değer 4 bayttır. Etiketler ve sıra `pg_enum` kataloğundadır.
+- `ADD VALUE` ile değer eklenir; eklenen değer commit'ten önce kullanılamaz. Değer silinemez.
+- Sık değişen listeler için başvuru tablosu ya da `CHECK` daha esnektir.
+</Ozet>
+
+<Mulakat>
+**"Bir sipariş durumu kolonu için enum mu, başvuru tablosu mu, CHECK mi kullanırsın?"**
+
+"Duruma göre. Değerler sabit ve doğal bir sırası varsa enum kullanırım: kompakttır, geçersiz değerleri reddeder ve ORDER BY durum süreç sırasıyla gelir. Ama enum'dan değer silinemez ve sırası değiştirilemez. Liste iş birimlerinin isteğiyle sık değişecekse ya da durumların açıklama, aktif/pasif gibi ek bilgileri olacaksa bir başvuru tablosu ve yabancı anahtar kullanırım. Çok küçük ve nadiren değişen bir liste için text ile bir CHECK kısıtı da yeterli; değiştirmek kolay, ama sıralama alfabetik olur."
+</Mulakat>
+
+<Kaynak page="datatype-enum.html" label="8.7 Enumerated Types" />
+
+<Gezinti id="8.7" />

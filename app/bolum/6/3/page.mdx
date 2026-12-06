@@ -1,0 +1,100 @@
+export const metadata = {
+  title: "6.3 Veri Silmek",
+  description: "DELETE ile satır silmek: WHERE ile hangi satırların gideceğini seçmek, NULL ve NOT tuzağı, yabancı anahtarların silmeyi engellemesi, WHERE'siz DELETE ve TRUNCATE.",
+};
+
+<Baslik
+  id="6.3"
+  lead="Eklemek gibi, silmek de satır satır değil, koşulla olur. Tek tek satırları gösteremezsin; yalnızca silinecek satırların sağladığı bir koşulu yazarsın. Tabloda birincil anahtar varsa tek bir satırı tam olarak seçebilirsin; koşula uyan bütün satırlar, ya da tablodaki bütün satırlar da bir kerede silinebilir."
+/>
+
+<Senaryo>
+**Hızlı Kargo** her gece temizlik yapıyor: iptal edilen gönderiler ve eski kayıtlar siliniyor. Ama faturası kesilmiş bir gönderi silinmemeli, yoldaki bir gönderi de "eski" sayılmamalı.
+
+Silmede geri dönüş yoktur. Bu yüzden asıl soru, 6.2'deki gibi: **WHERE tam olarak hangi satırları seçiyor?**
+</Senaryo>
+
+<Sql id="6.3/kurulum" title="Altı gönderi, iki fatura" caption="Teslim edilmemiş gönderilerin tarihi NULL." />
+
+## Koşulla silmek
+
+<Sql id="6.3/kosul" title="İptalleri sil" caption="DELETE 2: koşula uyan iki satır gitti." />
+
+Koşula uyan satır yoksa hata yoktur, `DELETE 0` döner:
+
+<Sql id="6.3/sifir" title="Olmayan gönderi" />
+
+<DeleteFilter />
+
+<Tuzak>
+**NOT, NULL satırları geri getirmez.** "Aralık'ta teslim edilenler dışında her şeyi sil" niyetiyle `WHERE NOT (teslim_tarihi >= '2026-12-01')` yazdık. Tarihi NULL olan satırda `teslim_tarihi >= ...` NULL'dur; `NOT NULL` da NULL. WHERE yalnızca **doğru** olan satırları seçer, bu yüzden yoldaki gönderi silinmedi:
+
+<Sql id="6.3/tarih-null" title="Kopya tabloda deneme" caption="HK-104'ün tarihi yok; silinmedi. Niyet buysa NULL'u açıkça yaz: teslim_tarihi IS NULL OR ..." />
+
+Silmede bu, bazen istediğin sonuçtur, bazen değil. Önemli olan, NULL'un nereye düşeceğine bilerek karar vermek.
+</Tuzak>
+
+## Başka tablolar satırı tutuyorsa
+
+Bir satıra yabancı anahtarla başvuran satırlar varsa, varsayılan davranışta silme reddedilir (bkz. 5.5):
+
+<Sql id="6.3/fk-hata" title="Faturalı gönderi" caption="DETAIL, hangi anahtarın hâlâ hangi tablodan kullanıldığını söylüyor." />
+
+Önce başvuran satırı, sonra asıl satırı silersin:
+
+<Sql id="6.3/fk-sira" title="Önce fatura, sonra gönderi" />
+
+Yabancı anahtar `ON DELETE CASCADE` ile tanımlansaydı fatura satırları da kendiliğinden silinirdi. Bu, tanım anında verilmiş bir karardır; DELETE komutunda seçilmez.
+
+## Bütün satırları silmek
+
+WHERE yazılmazsa tablodaki **bütün satırlar** silinir:
+
+<Sql id="6.3/hepsi" title="WHERE'siz DELETE" caption="Tablo boş." />
+
+<Sql id="6.3/hepsi-tablo" title="Tablo hâlâ orada mı?" caption="Evet: dört kolonuyla duruyor. DELETE satırları siler, tabloyu değil. Tabloyu silmek DROP TABLE'ın işi." />
+
+<Tuzak>
+**WHERE'siz DELETE bir kaza olarak çok yaygındır.** Sorgu aracında uzun bir DELETE yazıp yalnızca ilk satırını seçerek çalıştırmak yeter. Üretimde elle silerken önce aynı WHERE ile `SELECT count(*)` çalıştır, sonra DELETE'i `BEGIN` ile açılmış bir işlemin içinde çalıştır; `DELETE n` sayısı beklediğin değilse `ROLLBACK`.
+</Tuzak>
+
+<Derin title="DELETE, TRUNCATE ve disk alanı">
+- **DELETE** satırları hemen diskten kaldırmaz; onları "silinmiş" olarak işaretler. Alan daha sonra VACUUM ile yeniden kullanılabilir hale gelir (24. bölüm). Milyonlarca satırı DELETE ile silmek yavaştır ve tabloyu küçültmez.
+- **TRUNCATE** bütün tabloyu tek hamlede boşaltır: satırları tek tek işlemez, alanı hemen geri verir. Ama WHERE alamaz, satır başına çalışan tetikleyicileri tetiklemez ve başka tabloların başvurduğu bir tabloda ancak `CASCADE` ile çalışır.
+- PostgreSQL'e özgü `DELETE ... USING başka_tablo`, silinecek satırları başka bir tabloyla birleştirerek seçmeye yarar.
+- Silinen satırları görmek için `RETURNING` (6.4).
+</Derin>
+
+<Zihin title="Zihnindeki resim: depodaki raflar">
+- **DELETE ... WHERE:** Depoya verilen bir liste: "iptal etiketli kolileri çıkar." Etiketsiz (NULL) koliler listede yoksa rafta kalır.
+- **Yabancı anahtar:** Kolinin üstüne iliştirilmiş fatura. Fatura dururken koli çıkarılamaz.
+- **WHERE'siz DELETE:** "Rafları boşalt." Raflar yerinde kalır, üstleri boş.
+- **TRUNCATE:** Rafları tek tek boşaltmak yerine bütün rafı yenisiyle değiştirmek.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- DELETE satırları **koşulla** seçer; konumla ya da "şu satır" diye seçemezsin. Tek satır için birincil anahtar.
+- Koşula uyan satır yoksa `DELETE 0`; hata değil.
+- WHERE yalnızca **doğru** olan satırları alır: NULL karşılaştırmalar (`NOT` ile bile) satırı seçmez. NULL'u istiyorsan `IS NULL` yaz.
+- Başka tabloların başvurduğu satır, varsayılanda silinemez. Ya önce başvuranlar silinir ya da anahtar `ON DELETE CASCADE` ile tanımlanır.
+- **WHERE'siz DELETE bütün satırları siler**; tablo boş olarak kalır.
+- Bütün tabloyu boşaltmak için `TRUNCATE` daha hızlıdır ve alanı hemen geri verir.
+</Ozet>
+
+<Mulakat>
+**"DELETE FROM t ile TRUNCATE t arasındaki fark nedir?"**
+
+"İkisi de bütün satırları boşaltır ama farklı çalışır. DELETE satırları tek tek işler: WHERE alabilir, satır tetikleyicilerini çalıştırır, her satırı silinmiş olarak işaretler; alan ancak VACUUM'dan sonra yeniden kullanılır ve tablo dosyası küçülmez. TRUNCATE tabloyu tek hamlede boşaltır: çok daha hızlıdır ve alanı hemen geri verir, ama WHERE almaz, satır tetikleyicilerini çalıştırmaz ve başka tabloların başvurduğu bir tabloda CASCADE ister. İkisi de PostgreSQL'de işlem içinde geri alınabilir."
+</Mulakat>
+
+<Mulakat>
+**"Bir tablodan 50 milyon eski satırı silmen gerekiyor. Nasıl yaparsın?"**
+
+"Tek bir büyük DELETE uzun süre kilit tutar, büyük bir WAL üretir ve tablo dosyasını küçültmez. Bunun yerine partiler halinde, örneğin birincil anahtar aralıklarıyla on binlerce satırlık DELETE'ler çalıştırırım ve araya VACUUM'un yetişmesine izin veririm. Tablo tarihe göre bölümlenmiş olsaydı (5.13), eski bölümü DETACH edip DROP etmek saniyeler sürerdi; bu tür temizlik sık oluyorsa bölümlemeyi öneririm."
+</Mulakat>
+
+<Kaynak page="dml-delete.html" label="6.3 Deleting Data" />
+
+<Gezinti id="6.3" />

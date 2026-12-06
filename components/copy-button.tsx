@@ -1,0 +1,19 @@
+"use client";
+
+import { useState } from "react";
+
+export function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      onClick={() => {
+        navigator.clipboard.writeText(text);
+        setDone(true);
+        setTimeout(() => setDone(false), 1200);
+      }}
+      className="font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase hover:text-pale"
+    >
+      {done ? "Kopyalandı" : "Kopyala"}
+    </button>
+  );
+}

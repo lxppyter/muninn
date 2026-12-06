@@ -1,0 +1,141 @@
+export const metadata = {
+  title: "7.4 Sorguları Birleştirmek (UNION, INTERSECT, EXCEPT)",
+  description: "İki sorgunun sonucunu küme işlemleriyle birleştirmek: UNION, INTERSECT, EXCEPT ve ALL biçimleri, kolon sayısı ve tip uyumu, öncelik, parantez, ORDER BY ve LIMIT.",
+};
+
+<Baslik
+  id="7.4"
+  lead="İki sorgunun sonucu, küme işlemleriyle tek bir sonuca dönüştürülebilir: UNION ikisini birleştirir, INTERSECT ortak satırları alır, EXCEPT birinde olup diğerinde olmayanları verir."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in iki şubesi var ve her biri ziyaretleri kendi tablosunda tutuyor. Yönetim üç şey soruyor: Hangi hayvan sahipleri **en az bir** şubeye geldi? Hangileri **iki şubeye de** geldi? Hangileri **yalnızca Kadıköy**'e geldi?
+
+Üç sorunun cevabı aynı iki sorgudan çıkıyor; değişen yalnızca aradaki kelime.
+</Senaryo>
+
+<Sql id="7.4/kurulum" title="İki şube, iki ziyaret tablosu" />
+
+## UNION
+
+`UNION`, ikinci sorgunun sonucunu birincinin sonucuna ekler ve **tekrar eden satırları atar**:
+
+<Sql id="7.4/union" title="En az bir şubeye gelenler" />
+
+Tekrarlar kalsın istiyorsan `UNION ALL` yazılır. Deniz Kadıköy'e üç, Beşiktaş'a iki kez geldi; beş satır da sonuçta:
+
+<Sql id="7.4/union-all" title="Bütün ziyaretler" />
+
+Sonucun kolon adları **ilk** sorgudan gelir. Bir sabit kolon eklemek, her satırın hangi taraftan geldiğini göstermenin yaygın yoludur:
+
+<Sql id="7.4/kaynak-kolonu" title="Kim, hangi şubede?" caption="kisi ve sube adları ilk SELECT'ten geldi; ikinci SELECT'teki adlar önemsiz." />
+
+## INTERSECT
+
+`INTERSECT` iki sonuçta da bulunan satırları verir:
+
+<Sql id="7.4/intersect" title="İki şubeye de gelenler" />
+
+`INTERSECT ALL` tekrarları korur: bir satır, iki taraftaki kopya sayısının **küçüğü** kadar kalır. Deniz solda 3, sağda 2 kez var; sonuçta 2 kez:
+
+<Sql id="7.4/intersect-all" title="INTERSECT ALL" />
+
+## EXCEPT
+
+`EXCEPT` ilk sorguda olup ikincide olmayan satırları verir:
+
+<Sql id="7.4/except" title="Yalnızca Kadıköy'e gelenler" />
+
+UNION ve INTERSECT'in aksine EXCEPT'te **sıra önemlidir**:
+
+<Sql id="7.4/except-ters" title="Yalnızca Beşiktaş'a gelenler" />
+
+`EXCEPT ALL`'da soldaki her kopya, sağdaki bir kopyayla silinir. Deniz'in Kadıköy'deki üç kopyasından ikisi Beşiktaş'takilerle silindi, biri kaldı:
+
+<Sql id="7.4/except-all" title="EXCEPT ALL" />
+
+Karşılaştırma bütün satır üzerinden yapılır. Deniz iki şubeye de geldi, ama Karamel'i yalnızca Kadıköy'e getirdi:
+
+<Sql id="7.4/iki-kolon" title="Sahip ve hayvan çiftleri" />
+
+<SetOps />
+
+Küme işlemleri, DISTINCT (7.3) gibi, iki NULL'ı **aynı** sayar. `NULL = NULL` sonucu NULL'dır, ama INTERSECT için iki NULL eşleşir:
+
+<Sql id="7.4/null-esit" title="NULL INTERSECT NULL" caption="Sonuçta bir satır var: değeri NULL." />
+
+## Kurallar
+
+İki sorgu **birleşime uygun** olmalıdır: aynı sayıda kolon döndürmeli ve karşılıklı kolonların tipleri uyumlu olmalıdır.
+
+<Sql id="7.4/kolon-sayisi-hata" title="Kolon sayısı farklı" />
+
+<Sql id="7.4/tip-hata" title="text ile date" />
+
+Sondaki `ORDER BY` bir sorguya değil **bütün sonuca** uygulanır. Bu yüzden yalnızca sonuç kolonlarının adlarını ya da sıra numaralarını kullanabilir; bir ifade yazılamaz:
+
+<Sql id="7.4/order-ifade-hata" title="ORDER BY upper(sahip)" caption="İpucu iki yol öneriyor: ifadeyi her SELECT'e eklemek ya da UNION'ı FROM içinde bir alt sorguya taşımak." />
+
+## Öncelik ve parantez
+
+`INTERSECT`, `UNION` ve `EXCEPT`'ten **daha sıkı bağlanır**. UNION ve EXCEPT ise soldan sağa işlenir. Aşağıdaki sorgu "Kadıköy, artı Beşiktaş'tan online kaydı olanlar" anlamına gelir:
+
+<Sql id="7.4/oncelik" title="A UNION B INTERSECT C" caption="Önce B INTERSECT C (Ege), sonra Kadıköy'ün listesiyle UNION." />
+
+"İki şubeden birine gelmiş ve online kaydı olanlar" istiyorsan parantez gerekir:
+
+<Sql id="7.4/parantez" title="(A UNION B) INTERSECT C" />
+
+Parantez, ORDER BY ve LIMIT'i tek bir sorguya uygulamak için de gerekir. Her şubenin son ziyareti:
+
+<Sql id="7.4/limit-parantez" title="Her sorguya kendi LIMIT'i" />
+
+<Tuzak>
+**Sondaki LIMIT bütün sonuca uygulanır.** `SELECT ... UNION SELECT ... ORDER BY tarih DESC LIMIT 1` yazınca iki şubeden ayrı ayrı birer satır değil, birleşik sonuçtan tek bir satır gelir. Bir dalın kendi ORDER BY veya LIMIT'i olacaksa o dal parantez içine alınır.
+</Tuzak>
+
+<Tuzak>
+**Alışkanlıkla UNION yazmak.** UNION, tekrarları atmak için bütün sonucu sıralar ya da hash'ler. İki tarafın zaten çakışmadığını biliyorsan (iki ayrı ayın kayıtları gibi) ya da tekrarlar sende önemliyse `UNION ALL` yaz: hem daha hızlıdır hem de satır kaybetmez. UNION, aynı müşterinin iki eşit ziyaretini sessizce teke indirir.
+</Tuzak>
+
+<Derin title="Planda küme işlemleri">
+- `UNION ALL` planda bir **Append** düğümüdür: dalların çıktısı arka arkaya verilir. UNION bunun üstüne tekrarları atmak için bir HashAggregate ya da Sort + Unique ekler.
+- INTERSECT ve EXCEPT, **HashSetOp** ya da sıralama gerektiren **SetOp** düğümleriyle yapılır. Her satırın iki taraftaki kopya sayısını sayar ve sonucu bu sayılardan hesaplar; ALL biçimlerindeki min(a, b) ve max(a − b, 0) kuralları buradan gelir.
+- `EXCEPT` ile `NOT EXISTS` benzer sorular cevaplar ama aynı değildir: EXCEPT bütün satırı karşılaştırır, tekrarları atar ve NULL'ları eşit sayar. `NOT IN` ise sağ tarafta bir NULL varsa hiç satır döndürmez (9. bölüm).
+</Derin>
+
+<Zihin title="Zihnindeki resim: iki şubenin müşteri listesi">
+- **UNION:** İki listeyi birleştir, aynı ismi bir kez yaz.
+- **UNION ALL:** İki listeyi alt alta zımbala.
+- **INTERSECT:** İki listede de olan isimleri işaretle.
+- **EXCEPT:** İlk listeden, ikincide geçen isimleri karala.
+- **ALL biçimleri:** İsimleri değil, her bir satırı tek tek say.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- `UNION` birleştirir, `INTERSECT` ortak olanları, `EXCEPT` ilkinde olup ikincide olmayanları verir. ALL yazılmazsa tekrarlar atılır.
+- ALL biçimleri tekrarları sayar: UNION ALL a + b, INTERSECT ALL min(a, b), EXCEPT ALL max(a − b, 0) kopya bırakır.
+- İki sorgu aynı sayıda kolon döndürmeli, tipler uyumlu olmalı. Kolon adları ilk sorgudan gelir.
+- EXCEPT'te sıra önemlidir. Küme işlemleri iki NULL'ı eşit sayar.
+- INTERSECT, UNION ve EXCEPT'ten önce işlenir; gerisi soldan sağa. Şüphedeysen parantez kullan.
+- Sondaki ORDER BY ve LIMIT bütün sonuca uygulanır; ORDER BY'da yalnızca sonuç kolonları kullanılabilir.
+- Tekrar atmaya ihtiyacın yoksa `UNION ALL` kullan.
+</Ozet>
+
+<Mulakat>
+**"UNION ile UNION ALL arasındaki fark nedir? Hangisini ne zaman kullanırsın?"**
+
+"UNION, iki sorgunun sonucunu birleştirip tekrar eden satırları atar; UNION ALL atmaz. Tekrarları atmak için PostgreSQL sonucu sıralamak ya da hash tablosuna koymak zorunda kalır, bu da büyük sonuçlarda pahalıdır. UNION ALL ise planda sadece bir Append'tir. Bu yüzden iki tarafın çakışmayacağını bildiğimde ya da tekrarlar anlamlı olduğunda, örneğin iki şubenin bütün ziyaretlerini sayarken, UNION ALL kullanırım. UNION'ı yalnızca gerçekten benzersiz bir liste istediğimde yazarım."
+</Mulakat>
+
+<Mulakat>
+**"Bir tabloda olup diğerinde olmayan satırları nasıl bulursun?"**
+
+"Bütün satırı karşılaştırmak istiyorsam EXCEPT kullanırım: SELECT ... FROM a EXCEPT SELECT ... FROM b. Sıra önemli; b EXCEPT a farklı sonuç verir. Tekrarları korumak gerekirse EXCEPT ALL. Bir anahtar üzerinden bakıyorsam ve a'nın diğer kolonlarını da istiyorsam NOT EXISTS ile ilişkili bir alt sorgu yazarım. NOT IN'den kaçınırım, çünkü alt sorgu bir NULL döndürürse hiçbir satır gelmez."
+</Mulakat>
+
+<Kaynak page="queries-union.html" label="7.4 Combining Queries" />
+
+<Gezinti id="7.4" />

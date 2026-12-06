@@ -1,0 +1,116 @@
+export const metadata = {
+  title: "7.7 VALUES Listeleri",
+  description: "VALUES ile sabitlerden tablo üretmek: kolon adları, takma adla yeniden adlandırma, ORDER BY ve LIMIT, tablolarla birleştirme, tip çözümü, kurallar ve VALUES ile toplu UPDATE.",
+};
+
+<Baslik
+  id="7.7"
+  lead="VALUES, sorgunun içine yazılan sabit değerlerden bir tablo üretir. Bu tablo, gerçek bir tablonun kullanılabildiği hemen her yerde kullanılabilir."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında hesaplar farklı para birimlerinde. Finans ekibi bugünün kurlarını üç satırlık bir liste olarak gönderiyor ve her hesabın TL karşılığını istiyor. Kurlar için bir tablo açmak gereksiz: liste sorgunun içinde kalabilir.
+</Senaryo>
+
+<Sql id="7.7/kurulum" title="Dört hesap" />
+
+## Sabitlerden bir tablo
+
+Her parantez bir satırdır. Sonuç, hiçbir tablodan okumayan bir tablodur:
+
+<Sql id="7.7/values" title="Bugünün kurları" caption="Kolonlar column1, column2, … diye adlandırılır." />
+
+Kolonlara ad vermek için VALUES bir alt sorgu olarak kullanılır ve takma adla birlikte kolon adları yazılır (7.2):
+
+<Sql id="7.7/takma-ad" title="AS kur (para_birimi, oran)" />
+
+VALUES, `UNION ALL` ile birleştirilmiş SELECT'lerle aynı sonucu verir; ama daha kısadır:
+
+<Sql id="7.7/union-esdeger" title="Aynı tablo, UNION ALL ile" />
+
+VALUES bir SELECT gibi ORDER BY, LIMIT ve OFFSET alabilir:
+
+<Sql id="7.7/siralama" title="En yüksek iki kur" />
+
+## Tablolarla birleştirmek
+
+VALUES'un en sık kullanıldığı yerlerden biri, kısa bir listeyi gerçek bir tabloyla birleştirmektir:
+
+<Sql id="7.7/join" title="Her hesabın TL karşılığı" />
+
+## Tipler
+
+Her kolon için tek bir tip seçilir. Kural, UNION'daki ile aynıdır (10.5): tipi belli olan değerlere bakılır ve hepsinin kayıpsız dönüşebileceği bir tip seçilir.
+
+<Sql id="7.7/tip-numeric" title="integer ve numeric" caption="1 de numeric oldu." />
+
+Tırnak içindeki bir sabitin, tek başına bir tipi yoktur (unknown). Bir kolondaki değerlerin hepsi böyleyse, kolon `text` olur. Tarih gibi görünmeleri bir şey değiştirmez:
+
+<Sql id="7.7/tip-text" title="Tarih gibi görünen metinler" />
+
+Bir değere tip vermek yeter; diğerleri ona uyar:
+
+<Sql id="7.7/tip-cast" title="İlk değerde ::date" />
+
+<ValuesTypes />
+
+Tip bir kez seçildikten sonra her değer o tipe çevrilir. Çevrilemeyen bir değer hata verir:
+
+<Sql id="7.7/tip-hata" title="'USD' ve 42" caption="Kolon integer seçildi; 'USD' integer'a çevrilemedi." />
+
+Her satırda aynı sayıda değer olmalıdır:
+
+<Sql id="7.7/uzunluk-hata" title="Eksik değer" />
+
+`DEFAULT` yalnızca `INSERT ... VALUES` içinde anlamlıdır (6.1), çünkü varsayılan değer hedef tablonun kolonundan gelir. Tek başına bir VALUES'un hedef kolonu yoktur:
+
+<Sql id="7.7/default-hata" title="DEFAULT, INSERT dışında" />
+
+<Tuzak>
+**INSERT'te sorunsuz olan liste, SELECT'te text olur.** `INSERT INTO t (tarih) VALUES ('2026-12-01')` çalışır, çünkü değer hedef kolonun tipini (date) alır. Aynı listeyi `FROM (VALUES ...)` içine taşıdığında hedef kolon yoktur ve değerler text olur. Ardından `WHERE tarih > v.column1` gibi bir karşılaştırma `operator does not exist: date > text` hatası verir. VALUES'u bir sorgu içinde kullanırken ilk satırdaki değerlere tip ver.
+</Tuzak>
+
+## VALUES ile toplu güncelleme
+
+VALUES, birçok satırı farklı değerlerle tek komutta güncellemek için de kullanılır. Gün sonunda üç hesaba düzeltme kaydı geliyor:
+
+<Sql id="7.7/toplu-update" title="UPDATE ... FROM (VALUES ...)" caption="Tek komut, üç farklı değer. RETURNING'deki old ve new 6.4'te." />
+
+<Derin title="Planda VALUES ve uzun listeler">
+- VALUES planda bir **Values Scan** düğümüdür; satırlar sorgu metninden gelir, diskten okunmaz.
+- Planlayıcı bir VALUES listesinin satır sayısını tam bilir, ama kolonlar için istatistiği yoktur. Binlerce satırlık bir liste büyük bir tabloyla birleştirilecekse, listeyi geçici bir tabloya koyup `ANALYZE` çalıştırmak daha iyi bir plan verebilir.
+- Uygulamadan çok sayıda değer gönderirken uzun bir VALUES metni yerine bir dizi parametresi de kullanılabilir: `FROM unnest($1::int[], $2::numeric[]) AS d (hesap_id, tutar)`. Sorgu metni sabit kalır ve hazırlanmış ifade olarak yeniden kullanılabilir.
+</Derin>
+
+<Zihin title="Zihnindeki resim: kâğıda yazılmış küçük bir tablo">
+- **VALUES:** Veritabanında olmayan, sorgunun yanına iliştirilmiş küçük bir tablo.
+- **AS kur (para_birimi, oran):** Kâğıdın başına sütun başlıklarını yazmak.
+- **Tip çözümü:** Sütundaki yazıların hepsini aynı biçime getirmek; biri uymazsa kâğıt geri gelir.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- `VALUES (…), (…)` sabitlerden bir tablo üretir; kolonları column1, column2, … diye adlandırılır.
+- `FROM (VALUES …) AS ad (kolon1, kolon2)` ile kolonlara ad verilir. VALUES, UNION ALL'lı SELECT'lerin kısa yazımıdır.
+- VALUES ORDER BY, LIMIT, OFFSET alabilir ve tablolarla birleştirilebilir.
+- Her kolonun tipi UNION kurallarıyla seçilir. Yalnızca tırnaklı sabitlerden oluşan kolon text olur; gerekirse ilk değere tip ver.
+- Bütün satırlar aynı uzunlukta olmalı. DEFAULT yalnızca INSERT içinde kullanılabilir.
+- `UPDATE … FROM (VALUES …)` birçok satırı farklı değerlerle tek komutta günceller.
+</Ozet>
+
+<Mulakat>
+**"Binlerce satırı, her biri farklı bir değerle güncellemen gerekiyor. Nasıl yaparsın?"**
+
+"Her satır için ayrı bir UPDATE göndermem; her biri sunucuya ayrı bir gidiş-dönüş olur. Değerleri bir VALUES listesi ya da dizi parametreleriyle unnest olarak verir, UPDATE ... FROM ile tek komutta birleştiririm: UPDATE hesap SET bakiye = bakiye + d.tutar FROM (VALUES ...) AS d (hesap_id, tutar) WHERE hesap.hesap_id = d.hesap_id. Liste çok büyükse önce COPY ile geçici bir tabloya yükler, ANALYZE çalıştırır ve o tabloyla güncellerim. Bir hedef satırın listede iki kez geçmemesine de dikkat ederim: UPDATE ... FROM'da bir satır birden çok eşleşirse hangisinin uygulanacağı belli değildir."
+</Mulakat>
+
+<Mulakat>
+**"SELECT * FROM (VALUES ('2026-12-01')) v WHERE column1 > CURRENT_DATE hata veriyor. Neden?"**
+
+"VALUES içindeki tırnaklı sabitin tipi yok; başka bir ipucu olmadığı için kolon text olur. Sonra text ile date karşılaştırılmaya çalışılıyor ve bunun için bir operatör yok. Çözüm, değere tip vermek: VALUES ('2026-12-01'::date). INSERT ... VALUES'ta bu sorun çıkmaz, çünkü orada değerler hedef kolonun tipini alır."
+</Mulakat>
+
+<Kaynak page="queries-values.html" label="7.7 VALUES Lists" />
+
+<Gezinti id="7.7" />

@@ -1,0 +1,192 @@
+export const metadata = {
+  title: "5.14 Dış Veri",
+  description: "SQL/MED ile PostgreSQL dışındaki veriyi tablo gibi sorgulamak: foreign data wrapper, foreign server, user mapping, foreign table; postgres_fdw ile başka bir veritabanı, file_fdw ile CSV dosyası.",
+};
+
+<Baslik
+  id="5.14"
+  lead="PostgreSQL, SQL/MED standardının bir kısmını uygular: kendi dışında duran veriye, sıradan SQL sorgularıyla erişebilirsin. Bu veriye dış veri (foreign data) denir. Başka bir PostgreSQL veritabanı, bir CSV dosyası, hatta başka bir veritabanı sistemi, yerel bir tabloymuş gibi sorgulanabilir. (Adı benzese de yabancı anahtarlarla, foreign key, ilgisi yok.)"
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun depo ekibi stoklarını kendi veritabanında, `kargo_depo`'da tutuyor. Sevkiyat ekibi ise bizim veritabanımızda çalışıyor ve hangi ürünün rafta kaldığını görmek istiyor. Bir de anlaşmalı taşıyıcının her hafta gönderdiği bir fiyat tarifesi var: sunucudaki bir CSV dosyası.
+
+Veriyi her gün kopyalamak yerine, ikisini de bulundukları yerde, **canlı** sorgulayacaksın.
+</Senaryo>
+
+Doküman dört kavramı sırayla tanımlıyor:
+
+| Nesne | Ne yapar | Komut |
+|---|---|---|
+| Foreign data wrapper | Dış kaynakla konuşan kütüphane; bağlantının ve veri çekmenin ayrıntılarını gizler | `CREATE EXTENSION` (ya da `CREATE FOREIGN DATA WRAPPER`) |
+| Foreign server | Belirli bir dış kaynağa nasıl bağlanılacağı | `CREATE SERVER` |
+| User mapping | O kaynağa hangi kimlikle bağlanılacağı, yerel role göre | `CREATE USER MAPPING` |
+| Foreign table | Dış verinin yapısı | `CREATE FOREIGN TABLE` ya da `IMPORT FOREIGN SCHEMA` |
+
+Bazı wrapper'lar PostgreSQL'in contrib modülleriyle gelir; bu bölümde ikisini kullanacağız: `postgres_fdw` (başka bir PostgreSQL) ve `file_fdw` (sunucudaki bir dosya). Üçüncü taraf wrapper'lar da var; hiçbiri uymazsa kendin yazabilirsin.
+
+## postgres_fdw: başka bir veritabanı
+
+### 1. Wrapper
+
+<Sql id="5.14/eklenti" title="CREATE EXTENSION postgres_fdw" caption="Eklenti, wrapper'ı ve onun iki fonksiyonunu oluşturdu: veriyi getiren handler ve seçenekleri kontrol eden validator." />
+
+### 2. Sunucu
+
+Bağlantı bilgisi (kullanıcı ve şifre dışında) sunucunun seçeneklerine yazılır. Uzak veritabanı aynı makinede olduğu için yalnızca adı yeterli; gerçek bir kurulumda `host` ve `port` da yazılır:
+
+<Sql id="5.14/sunucu" title="CREATE SERVER" />
+
+### 3. Kullanıcı eşleştirmesi
+
+Uzak tarafa **hangi kimlikle** bağlanılacağını yerel rol başına belirler:
+
+<Sql id="5.14/eslestirme" title="CREATE USER MAPPING" caption="Yerel postgres, uzak tarafa postgres olarak bağlanacak." />
+
+Gerçek bir kurulumda burada `password` seçeneği de olur. Şifre katalogda saklanır; `pg_user_mappings` görünümü seçenekleri yalnızca yetkili kullanıcılara gösterir. Biz örnek konteynerde yerel bağlantı kullandığımız ve süper kullanıcı olduğumuz için şifre yazmadık. Süper kullanıcı olmayan biri için bu işe yaramayacak; birazdan göreceğiz.
+
+### 4. Dış tablo
+
+<Sql id="5.14/dis-tablo" title="CREATE FOREIGN TABLE" caption="Bu satırlar bizim veritabanımızda değil, kargo_depo'da." />
+
+Doküman açıkça söylüyor: dış tablonun PostgreSQL sunucusunda **depolaması yoktur**. Her kullanıldığında wrapper'dan veri istenir:
+
+<Sql id="5.14/depolama-yok" title="Disk boyutu" caption="relkind f: foreign table. Diskte sıfır bayt." />
+
+Kolonlar uzak tabloyla **adına göre** eşleşir, sırasına göre değil. Ve `CREATE FOREIGN TABLE` uzak tarafı hiç kontrol etmez:
+
+<Sql id="5.14/kolon-hata" title="Uzakta olmayan bir kolon" caption="CREATE başarılı oldu; hata ancak ilk sorguda, uzak sunucudan geldi." />
+
+<Tuzak>
+**Dış tablonun tanımı, uzak tablonun bir fotoğrafı değil, bir sözdür.** PostgreSQL oluştururken uzak tabloya bakmaz. Depo ekibi bir kolonun adını değiştirirse ya da tabloyu silerse, senin tarafında hiçbir şey olmaz; ta ki bir sorgu o tabloya dokunup hata alana kadar. Uzak şemadaki değişiklikler için `IMPORT FOREIGN SCHEMA` ile tanımları yeniden almak daha güvenli.
+</Tuzak>
+
+## İş nerede yapılıyor?
+
+Dış tablo sorgularındaki en önemli soru şu: koşulu kim değerlendiriyor? Uzak sunucu mu, yoksa bütün satırları ağ üzerinden çekip yerel sunucu mu? `EXPLAIN VERBOSE`, uzağa gönderilen sorguyu **Remote SQL** satırında gösterir:
+
+<Sql id="5.14/explain-where" title="WHERE uzağa gidiyor" caption="Koşul uzak sorgunun içinde. Ağdan yalnızca eşleşen satırlar ve yalnızca istenen iki kolon geçiyor." />
+
+postgres_fdw bir koşulu ancak uzak tarafta **aynı anlamı taşıyacağından emin olursa** gönderir: yerleşik tipler, operatörler ve fonksiyonlar, üstelik IMMUTABLE olanlar. Kendi fonksiyonumuzla deneyelim:
+
+<Sql id="5.14/explain-yerel-fonksiyon" title="Bir SQL fonksiyonu" caption="Sürpriz: koşul yine uzağa gitti. Tek satırlık bir SQL fonksiyonu planlamada satır içine açılır (inline): planlayıcı onu adet < 10 olarak gördü." />
+
+<Sql id="5.14/plpgsql-fonksiyon" title="Bir PL/pgSQL fonksiyonu" caption="Bu kez açılamadı. Remote SQL'de WHERE yok: bütün satırlar geliyor ve Filter satırı yerelde uygulanıyor." />
+
+<Tuzak>
+**Dış tabloda kendi fonksiyonunla filtrelemek, bütün uzak tabloyu ağdan çekmek demek olabilir.** Dört satırda fark etmez; on milyon satırda sorgu dakikalar sürer. EXPLAIN VERBOSE ile Remote SQL'e bak: WHERE orada değilse filtre yerelde. postgres_fdw'nin `extensions` seçeneği, iki tarafta da kurulu olan bir eklentinin IMMUTABLE fonksiyonlarını gönderilebilir yapar.
+</Tuzak>
+
+Aşağıda farklı sorguların planlarını karşılaştır. Hepsi gerçek sunucudan EXPLAIN VERBOSE ile alındı:
+
+<FdwPushdown />
+
+## Yazmak
+
+Doküman dış tabloların, güncelleme komutları için veriyi dış kaynağa **gönderebildiğini** söylüyor. postgres_fdw INSERT, UPDATE ve DELETE'i destekler (uzak kullanıcının yetkisi varsa):
+
+<Sql id="5.14/yazma" title="Uzaktaki stoğu düşürmek" caption="Yerelde adet 41 oldu. Ama aynı anda kargo_depo'ya ayrı bir bağlantıdan (dblink ile) bakınca hâlâ 42 görünüyor." />
+
+Neden? postgres_fdw uzak tarafta da bir işlem açar ve onu **yerel işlemle birlikte** commit eder. Örnek bitince:
+
+<Sql id="5.14/yazma-sonra" title="Yerel işlem bittikten sonra" caption="Artık 41." />
+
+Yerel işlem geri alınsaydı uzaktaki değişiklik de geri alınırdı. Ama dikkat: bu iki aşamalı commit (two-phase commit) değil. Yerel commit sırasında bir uzak commit başarısız olursa iki taraf tutarsız kalabilir.
+
+### Uzak tarafta anlık görüntü
+
+postgres_fdw'nin belgesi bir kural daha veriyor: yerel işlem SERIALIZABLE değilse, uzak işlem **REPEATABLE READ** kullanır. Yani yerelde varsayılan READ COMMITTED'da çalışsan bile, bir işlem içindeki bütün uzak okumalar aynı anlık görüntüyü görür. Deneyelim: aynı işlemde K-300'ü oku, başka bir oturumdan (dblink) sıfırla, tekrar oku:
+
+<Sql id="5.14/tutarli-anlik" title="Aynı işlemde iki okuma" caption="Uzakta adet 0 oldu ve commit edildi. İkinci okuma yine 3 gösteriyor." />
+
+<Sql id="5.14/yeni-islem" title="Yeni bir işlemde" caption="Yeni işlem, yeni anlık görüntü: 0." />
+
+<Tuzak>
+**Dış tablolarda işlem izolasyonu yerel tablolardakinden farklı.** Yerel bir tabloda READ COMMITTED, her sorguda en son commit edilmiş veriyi görür. Aynı işlemdeki bir dış tablo ise işlem boyunca ilk anlık görüntüde kalır. Uzun süren bir işlemde döngüyle uzak bir durumu bekliyorsan, değişikliği hiç görmezsin. İzolasyon seviyeleri 13. bölümde.
+</Tuzak>
+
+## Tabloları tek tek yazmamak: IMPORT FOREIGN SCHEMA
+
+Uzak şemadaki bütün tabloların tanımlarını tek komutla alabilirsin:
+
+<Sql id="5.14/import" title="IMPORT FOREIGN SCHEMA" caption="Uzaktaki stok ve raf, yerelde depo şemasına dış tablo olarak geldi." />
+
+İçeri alınan tanımlar uzak tabloya birebir uyar. postgres_fdw yalnızca NOT NULL kısıtlarını alır; diğer kısıtlar alınmaz. Aynı sunucudaki iki dış tablo birleştirilebilir:
+
+<Sql id="5.14/import-join" title="Stok ve raf birleşimi" />
+
+<Sql id="5.14/import-join-explain" title="Birleşim nerede yapılıyor?" caption="Tek bir Foreign Scan: birleştirme de WHERE de uzak sunucuda yapıldı. Yukarıdaki görselde filtresiz sürümünün yerelde yapıldığını görebilirsin; bu bir maliyet kararı." />
+
+## Süper kullanıcı olmayanlar
+
+Şube kullanıcısına dış tabloyu okuma yetkisi verelim. Bunun için sunucuda `USAGE`, kendi kullanıcı eşleştirmesi ve tabloda `SELECT` gerekir:
+
+<Sql id="5.14/sube-hazirla" title="Şube kullanıcısını hazırlamak" />
+
+<Sql id="5.14/sube-sifre-hata" title="Şube kullanıcısı olarak okumak" caption="Bütün yetkiler tamam, ama postgres_fdw süper kullanıcı olmayanların şifresiz bağlanmasına izin vermiyor." />
+
+Sebep güvenlik: şifre istemeyen (`trust`) bir yerel bağlantı, normal bir kullanıcının sunucunun kendi kimliğiyle başka veritabanlarına girmesini sağlardı. Çözüm, eşleştirmeye uzak kullanıcının şifresini (`password`) koymak ya da hatanın ipucundaki diğer yöntemler. Belge, bir süper kullanıcının bu kontrolü eşleştirme başına `password_required 'false'` ile kapatabileceğini söylüyor, ama bunu özellikle PUBLIC için yapmamak konusunda uyarıyor.
+
+## file_fdw: sunucudaki bir dosya
+
+Taşıyıcının tarifesi `/tmp/tarife.csv` dosyasında. file_fdw, COPY'nin okuyabildiği her dosyayı tablo gibi gösterir:
+
+<Sql id="5.14/dosya" title="CSV dosyasını tablo olarak okumak" caption="format ve header, COPY'nin aynı adlı seçenekleri." />
+
+Dosyanın yolu **sunucudaki** yoldur, istemcinin bilgisayarındaki değil. Bu yüzden `filename` seçeneğini yalnızca süper kullanıcılar ve `pg_read_server_files` rolünün üyeleri ayarlayabilir. file_fdw salt okunurdur:
+
+<Sql id="5.14/dosya-yazilamaz" title="Dosyaya yazmak" />
+
+Dış tablolar birbirleriyle ve yerel tablolarla birleştirilebilir. Stoğu azalan ürünlerin Marmara'ya 1 desilik gönderim ücreti; satırların biri başka bir veritabanından, diğeri bir dosyadan:
+
+<Sql id="5.14/dosya-join" title="Veritabanı + dosya" />
+
+Son olarak, sunucuyu silmek ona bağlı her şeyi etkiler:
+
+<Sql id="5.14/sunucu-silinmez" title="DROP SERVER" caption="Eşleştirmeler ve dış tablolar sunucuya bağlı. CASCADE hepsini siler; uzaktaki veriye dokunmaz." />
+
+<Derin title="postgres_fdw'nin diğer ayarları">
+- **use_remote_estimate:** Varsayılan `false`. Planlayıcı satır sayısı tahminini yerel istatistiklerden yapar; bunun için dış tabloda `ANALYZE` çalıştırmak gerekir ve uzak tablo sık değişiyorsa istatistikler eskir. `true` olunca her planlamada uzak sunucuya EXPLAIN gönderir: daha doğru, ama daha yavaş planlama.
+- **updatable:** Varsayılan `true`. `false` olunca INSERT, UPDATE ve DELETE uzak sunucuya hiç gitmeden yerelde reddedilir. Salt okunur bir rapor bağlantısı için iyi bir sigorta.
+- **fetch_size:** Uzaktan her seferde kaç satır çekileceği.
+- `IMPORT FOREIGN SCHEMA ... LIMIT TO (...)` / `EXCEPT (...)` yalnızca istenen tabloları alır.
+</Derin>
+
+<Zihin title="Zihnindeki resim: kargo şirketinin telefon rehberi">
+Depo başka bir binada. Oraya gidip rafları saymak yerine telefonla soruyorsun.
+
+- **Wrapper:** Telefon. Hangi dili konuştuğunu bilen bir cihaz (PostgreSQL ile, dosya sistemiyle...).
+- **Server:** Rehberdeki depo numarası.
+- **User mapping:** Ararken hangi adla tanıtacağın ve parolan. Her çalışanın kendi kaydı var.
+- **Foreign table:** "Stok listesi" diye bir sayfa: elinde liste yok, her baktığında depoyu arıyorsun.
+- **Pushdown:** "Bana 10'dan azı olanları oku" demek, bütün listeyi okutup kendin elemekten çok daha hızlı. Ama karşı taraf senin özel kısaltmanı (kendi fonksiyonun) anlamıyorsa, bütün listeyi okutmak zorundasın.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Dış veriye erişim dört nesneyle kurulur: **wrapper** (nasıl konuşulur), **server** (nereye), **user mapping** (kim olarak), **foreign table** (verinin yapısı).
+- Dış tablonun **depolaması yoktur**; her sorguda veri wrapper'dan istenir. Tanım oluştururken uzak taraf kontrol edilmez; uyumsuzluk ilk sorguda hata olur.
+- Kolonlar uzak tabloyla **adına göre** eşleşir. `IMPORT FOREIGN SCHEMA` tanımları uzaktan alır (yalnızca NOT NULL kısıtlarıyla).
+- postgres_fdw yalnızca **yerleşik ve IMMUTABLE** ifadeleri uzağa gönderir. Kendi fonksiyonunla, `random()` ile ya da yerel bir tabloyla birleştirince iş yerelde yapılır. **EXPLAIN VERBOSE → Remote SQL** ile kontrol et.
+- Sıralama, LIMIT, toplama ve aynı sunucudaki tabloların birleştirilmesi de uzağa gidebilir; birleştirme bir maliyet kararıdır.
+- Uzak işlem yerel işlemle birlikte commit edilir (iki aşamalı değil). Uzak taraf en az **REPEATABLE READ** çalışır: işlem boyunca aynı anlık görüntü.
+- Süper kullanıcı olmayanlar şifreyle (ya da GSSAPI) bağlanmak zorunda.
+- file_fdw sunucudaki dosyaları salt okunur gösterir; `filename` için süper kullanıcı ya da `pg_read_server_files` gerekir.
+</Ozet>
+
+<Mulakat>
+**"Dış bir tabloya yapılan sorgu çok yavaş. Neye bakarsın?"**
+
+"EXPLAIN VERBOSE ile Remote SQL satırına bakarım. WHERE koşulu orada yoksa, bütün uzak tablo ağdan çekilip yerelde filtreleniyordur. Sebep genelde koşuldaki kendi fonksiyonumuz, volatile bir fonksiyon ya da uzak tarafta karşılığı olduğundan emin olunamayan bir tip veya operatördür. Koşulu yerleşik ifadelerle yeniden yazarım ya da fonksiyon iki tarafta da kurulu bir eklentideyse sunucuya extensions seçeneğini eklerim. Birleştirmeler için iki tablonun aynı sunucuda olup olmadığına ve planlayıcının tahminlerine bakarım; gerekirse dış tabloda ANALYZE çalıştırır ya da use_remote_estimate'i açarım."
+</Mulakat>
+
+<Mulakat>
+**"postgres_fdw ile başka bir veritabanını güncelleyen bir işlem yarıda kalırsa ne olur?"**
+
+"postgres_fdw uzak tarafta bir işlem açar ve yerel işlemle birlikte bitirir: yerel işlem geri alınırsa uzak işlem de geri alınır, commit edilirse uzak işlem de commit edilir. Ama bu iki aşamalı commit değil. Yerel commit sırasında uzak commit başarısız olursa ya da bağlantı tam o anda koparsa, iki taraf tutarsız kalabilir. Kritik iki veritabanı arasında para ya da stok taşıyorsam, bu riski uygulama tarafında idempotent işlemler ve mutabakat kontrolleriyle kapatırım."
+</Mulakat>
+
+<Kaynak page="ddl-foreign-data.html" label="5.14 Foreign Data" />
+
+<Gezinti id="5.14" />

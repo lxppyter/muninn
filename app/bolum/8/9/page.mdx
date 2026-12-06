@@ -1,0 +1,77 @@
+export const metadata = {
+  title: "8.9 Ağ Adresi Tipleri",
+  description: "inet, cidr ve macaddr: IP adreslerini doğrulayarak saklamak, alt ağ sorguları (<<), cidr ile inet farkı ve bir DBA'nın inet'e pg_stat_activity'de rastlaması.",
+};
+
+<Baslik
+  id="8.9"
+  lead="Ağ adresi tipleri IPv4 ve IPv6 adreslerini ve ağları saklar. Geçersiz adresleri reddeder, metinden az yer kaplar ve 'bu adres şu ağın içinde mi?' sorusunu tek bir operatörle cevaplar."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında her girişin IP adresi kaydediliyor. Güvenlik ekibi soruyor: "Hangi girişler ofis ağından (10.20.0.0/16) geldi, hangileri dışarıdan?"
+</Senaryo>
+
+<Sql id="8.9/kurulum" title="Giriş kaydı" caption="ip kolonu inet: IPv4 ve IPv6 aynı kolonda durabilir." />
+
+## Üç tip
+
+| Tip | Ne saklar | Örnek |
+|---|---|---|
+| `inet` | Adres (ağ maskesiyle) | `10.20.5.14` |
+| `cidr` | Ağ | `10.20.0.0/16` |
+| `macaddr` | MAC adresi | `08:00:2b:01:02:03` |
+
+Gündelik kullanımda gereken neredeyse her zaman `inet`'tir.
+
+## Alt ağ sorgusu
+
+`<<` operatörü "şu ağın içinde mi?" diye sorar. Metin olarak saklanan adreslerle bunu `LIKE '10.20.%'` gibi kırılgan kalıplarla yapmak gerekirdi:
+
+<Sql id="8.9/alt-ag" title="Ofis ağından gelen girişler" caption="85.105.33.9 ve IPv6 adresi ağın dışında kaldı." />
+
+## Doğrulama
+
+Geçersiz bir adres kolona hiç giremez:
+
+<Sql id="8.9/gecersiz" title="10.20.300.1" />
+
+`cidr` daha katıdır: maskenin sağında bit bulunmasına izin vermez, yani bir ağı değil bir adresi ağ gibi yazarsan reddeder:
+
+<Sql id="8.9/cidr-hata" title="cidr bir adres kabul etmez" caption="Doğrusu 10.20.0.0/16. Bir adresi maskesiyle saklamak istiyorsan inet kullan." />
+
+IPv4 adresi diskte 7, IPv6 adresi 19 bayttır:
+
+<Sql id="8.9/boyut" title="Boyut" />
+
+## DBA nerede karşılaşır?
+
+Kendi tablolarında hiç kullanmasan da inet'e sistem görünümlerinde rastlarsın. `pg_stat_activity` içindeki `client_addr`, bağlanan istemcinin adresidir ve tipi inet'tir:
+
+<Sql id="8.9/dba" title="client_addr'ın tipi" />
+
+Bu sayede "şu ağdan kaç bağlantı var?" sorusu da `WHERE client_addr << '10.20.0.0/16'` ile sorulabilir. `pg_hba.conf`'taki adres satırları da aynı CIDR yazımını kullanır.
+
+<Tuzak>
+**IP adresini text kolonunda saklamak.** Geçersiz değerler (`10.20.300.1`, boşluklu ya da eksik adresler) kontrolsüz girer, aynı IPv6 adresi farklı yazımlarla tekrar eder ve alt ağ sorguları `LIKE` kalıplarına döner: `'10.2.%'` kalıbı `10.20.5.14`'ü de yakalar. inet adresi doğrular, tek bir biçimde saklar ve `<<` ile doğru sorgular.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `inet` adres, `cidr` ağ, `macaddr` MAC adresi saklar; gündelik ihtiyaç inet'tir.
+- IPv4 ve IPv6 aynı inet kolonunda durabilir; IPv4 adresi 7 bayttır.
+- `ip << '10.20.0.0/16'` alt ağ sorgusudur.
+- Geçersiz adresler reddedilir; cidr, maskenin sağında bit kabul etmez.
+- `pg_stat_activity.client_addr` bir inet'tir.
+</Ozet>
+
+<Mulakat>
+**"Kullanıcıların giriş IP'lerini saklayacağız. Hangi tip, neden?"**
+
+"inet. Adresi girişte doğrular, IPv4 ve IPv6'yı aynı kolonda tutar ve metinden daha az yer kaplar. En önemlisi, ağ operatörleri vardır: 'şu alt ağdan gelen girişler' sorusunu `WHERE ip << '10.20.0.0/16'` ile doğru cevaplarım; metinde bunu LIKE ile yapmak hem yanlış eşleşmelere açık hem de kırılgan. Ağların kendisini, örneğin izin verilen ağ listesini saklıyorsam cidr kullanırım; cidr maskenin dışında bit kabul etmediği için hatalı ağ tanımlarını da yakalar."
+</Mulakat>
+
+<Kaynak page="datatype-net-types.html" label="8.9 Network Address Types" />
+
+<Gezinti id="8.9" />

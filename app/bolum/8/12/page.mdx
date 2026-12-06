@@ -1,0 +1,75 @@
+export const metadata = {
+  title: "8.12 UUID Tipi",
+  description: "uuid: tahmin edilemeyen, her yerde benzersiz 128 bitlik kimlikler; uuidv4 ile uuidv7 farkı, birincil anahtarda sıralı UUID, metin yerine uuid ve bigint ile karşılaştırma.",
+};
+
+<Baslik
+  id="8.12"
+  lead="UUID, 128 bitlik bir kimliktir. Veritabanına sormadan, her yerde üretilebilir ve pratikte hiç çakışmaz. Dışarıya açılan, tahmin edilmemesi gereken kimlikler için iyi bir seçimdir."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun müşterileri gönderilerini bir takip numarasıyla sorguluyor. Takip numarası 1, 2, 3 diye artsaydı, herkes numarayı bir artırıp başkalarının gönderilerine bakabilirdi. Numara tahmin edilememeli.
+</Senaryo>
+
+<Sql id="8.12/kurulum" title="Takip numarası uuid" caption="Değerleri uuidv7() üretti; her çalıştırmada farklıdır. Baştaki ortak kısım, üretildikleri ana karşılık gelir." />
+
+## Ne zaman uuid?
+
+| Durum | Seçim |
+|---|---|
+| İç kimlik, tek veritabanı | `bigint` identity |
+| Dışarıya görünen kimlik | `uuid` |
+| Kimliği uygulama üretiyor | `uuid` |
+| Birden çok sistem birleşiyor | `uuid` |
+
+Sayı tahmin edilebilir ve küçüktür; UUID tahmin edilemez ve veritabanına sormadan üretilebilir. İkisi birlikte de kullanılabilir: iç ilişkiler için bigint, dışarıya gösterilen için uuid.
+
+## Yazım ve doğrulama
+
+uuid tipi, tiresiz ya da büyük harfli yazımları da kabul eder ve hepsini tek bir biçimde saklar:
+
+<Sql id="8.12/yazim" title="Tek biçim" />
+
+UUID biçiminde olmayan bir değer reddedilir:
+
+<Sql id="8.12/gecersiz" title="Eski takip numarası biçimi" />
+
+## uuidv4 ve uuidv7
+
+PostgreSQL iki sürüm üretir. `uuidv4()` (`gen_random_uuid()` ile aynı) tamamen rastgeledir. `uuidv7()` ise başına üretildiği anı yazar, kalanı rastgeledir:
+
+<Sql id="8.12/surum" title="Sürüm ve zaman" />
+
+Bunun sonucu: art arda üretilen v7 değerleri **sıralıdır**, v4 değerleri değildir:
+
+<Sql id="8.12/siralama" title="1000 değer, üretim sırasıyla" caption="v4'te sıra rastgele; v7'de her değer bir öncekinden büyük." />
+
+Bu fark birincil anahtar indeksinde önemlidir. Sıralı değerler B-tree indeksinin hep sağ ucuna eklenir; rastgele değerler ise indeksin her yerine dağılır. Büyük tablolarda bu, daha çok sayfa bölünmesi, daha çok WAL ve önbellekte tutulması gereken daha çok indeks sayfası demektir.
+
+## Boyut
+
+<Sql id="8.12/boyut" title="uuid, metin ve bigint" caption="Aynı takip numarası uuid olarak 16, metin olarak 37 bayt. bigint 8 bayt." />
+
+<Tuzak>
+**UUID'yi text kolonunda saklamak.** Değer iki kattan fazla yer kaplar, indeks de büyür; `A0EE...` ile `a0ee...` iki farklı değer sayılır ve geçersiz değerler kontrolsüz girer. Her zaman `uuid` tipini kullan. İkinci tuzak: birincil anahtarda rastgele **v4** kullanmak; büyük tablolarda indeks yazmaları pahalılaşır. Yeni tablolarda `uuidv7()` tercih et. Yalnız v7'nin içinde üretim anı okunabilir durumdadır; kaydın ne zaman oluşturulduğu gizli kalmalıysa v4 kullan.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- uuid 16 bayttır; aynı değer metin olarak 37 bayt tutar.
+- Dışarıya açılan, tahmin edilmemesi gereken ya da veritabanı dışında üretilen kimlikler için uygundur. İç kimlik için bigint yeterlidir.
+- `uuidv4()` tamamen rastgele, `uuidv7()` zaman sıralıdır.
+- Birincil anahtarda v7, indekse sırayla eklendiği için daha verimlidir; ama üretim anını açığa çıkarır.
+</Ozet>
+
+<Mulakat>
+**"Birincil anahtar için bigint mi, UUID mi? UUID ise hangi sürüm?"**
+
+"Tek bir veritabanında iç kimlik için bigint identity yeterli: 8 bayt, sıralı, indeksi küçük. Kimlik dışarıya gösterilecekse, uygulama tarafında üretilecekse ya da birden çok sistem birleşecekse UUID seçerim. Sürüm olarak v7: başında zaman damgası olduğu için değerler sıralı gelir ve B-tree indeksine sağ uçtan eklenir. Rastgele v4 ise indeksin her yerine yazar; büyük tabloda sayfa bölünmesi, WAL ve önbellek baskısı artar. v7'nin tek bedeli, kaydın oluşturulma anını açığa çıkarması; bu gizli kalmalıysa v4 kullanırım. Her durumda uuid tipini kullanırım, text değil: 16 bayta karşılık 37 bayt."
+</Mulakat>
+
+<Kaynak page="datatype-uuid.html" label="8.12 UUID Type" />
+
+<Gezinti id="8.12" />

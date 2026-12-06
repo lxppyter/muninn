@@ -1,0 +1,200 @@
+export const metadata = {
+  title: "5.2 Varsayılan Değerler",
+  description: "Kolon varsayılanları: ne zaman devreye girer, ne zaman girmez, ifade olarak ne zaman hesaplanır, nextval ve SERIAL.",
+};
+
+<Baslik
+  id="5.2"
+  lead="5.1'de tabloyu kurduk. Şimdi ona küçük bir zekâ ekliyoruz: bir kolon için değer verilmezse ne yazılacağını tablonun kendisi bilsin. Bu bölüm kısa ama içinde canlı sistemlerde sık rastlanan iki tuzak saklı."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısı internetten sipariş almaya başladı. Her siparişte aynı şeyler tekrar ediyor:
+
+- Müşterilerin çoğu tek kitap alıyor; adet hep **1**.
+- Yeni gelen her siparişin durumu **"yeni"**.
+- Her siparişe sırayla bir **sipariş numarası** verilmeli.
+- Siparişin **ne zaman** geldiği kaydedilmeli.
+
+Uygulama geliştiricisi soruyor: "Bunları her seferinde ben mi göndereyim, yoksa veritabanı kendisi mi doldursun?" Cevap: **varsayılan değerler**.
+</Senaryo>
+
+Sipariş tablosunu iki varsayılanla kuralım ve yalnızca kitabın adını vererek bir sipariş ekleyelim:
+
+<Sql id="5.2/kurulum" title="Sipariş tablosu" caption="Yalnızca kitap verildi. adet 1, durum 'yeni' oldu: ikisi de varsayılandan geldi. notlar'ın varsayılanı yok, NULL kaldı." />
+
+## Varsayılan nedir?
+
+Doküman şöyle tanımlıyor: kolona bir **varsayılan değer** atanabilir. Yeni bir satır oluşturulurken bazı kolonlar için değer verilmezse o kolonlar varsayılan değerleriyle doldurulur.
+
+İki kural daha var:
+
+- Varsayılan açıkça tanımlanmamışsa varsayılan değer **NULL**'dır. Doküman bunun genellikle mantıklı olduğunu söylüyor: NULL "bilinmeyen veri" demektir.
+- Varsayılan, tablo tanımında **veri tipinden sonra** yazılır.
+
+<Sql id="5.2/dok-products" title="Dokümanın örneği" caption="price yazılmadı ve 9.99 oldu." />
+
+Bir tablonun varsayılanlarını nereden göreceksin? psql'de `\d siparis`. Ya da sorguyla:
+
+<Sql id="5.2/varsayilan-gorme" title="Kolonların varsayılanları" caption="kitap ve notlar için NULL: tanımlanmış bir varsayılan yok. 'yeni'::text, PostgreSQL'in varsayılanı sakladığı biçim: değer ve tipi." />
+
+## Varsayılanı açıkça istemek
+
+Doküman bir şey daha söylüyor: veri değiştiren bir komut, kolonun varsayılan değerine ayarlanmasını **açıkça** isteyebilir, hem de o değerin ne olduğunu bilmeden. Bunun için `DEFAULT` kelimesi kullanılır (komutların ayrıntısı 6. bölümde).
+
+<Sql id="5.2/default-kelimesi" title="INSERT içinde DEFAULT" caption="Değerin 9.99 olduğunu bilmemize gerek yoktu. DEFAULT yazdık, tablo kendi varsayılanını koydu." />
+
+`UPDATE` ile değiştirilmiş bir değeri varsayılana geri döndürmek için de aynı kelime:
+
+<Sql id="5.2/default-update" title="UPDATE ile varsayılana dönmek" caption="Önce fiyat 25 yapıldı, sonra SET price = DEFAULT ile 9.99'a döndü." />
+
+Hiçbir kolon vermeden, bütün kolonları varsayılanla dolu bir satır eklemek de mümkün:
+
+<Sql id="5.2/default-values" title="DEFAULT VALUES" caption="Bütün kolonlar varsayılanını aldı. product_no ve name'in varsayılanı olmadığı için NULL oldular." />
+
+<Zihin title="Zihnindeki resim: matbu form">
+Varsayılan değerleri önceden basılmış bir form gibi düşün. Formda "Adet: **1**" ve "Durum: **yeni**" zaten basılı. Müşteri o kutulara bir şey yazmazsa basılı değer geçerli olur.
+
+`DEFAULT` yazmak, kutuya "basılı olan kalsın" diye not düşmek gibi. **NULL** yazmak ise basılı değerin üstünü karalamak: kutu artık boş, basılı değer de gitti.
+</Zihin>
+
+Bu son nokta önemli. 4.3'te fonksiyon parametrelerinde gördüğümüz kural burada da geçerli: varsayılan yalnızca değer **verilmediğinde** devreye girer. NULL vermek bir değer vermektir:
+
+<Sql id="5.2/null-ezer" title="NULL varsayılanı ezer" caption="price için NULL yazdık. Sonuç 9.99 değil, NULL." />
+
+Bütün durumları birlikte dene. Her kolon için ne yapacağını seç; oluşan `INSERT` komutunu ve tabloya giren satırı gör. 64 durumun hepsi sunucuda çalıştırıldı:
+
+<DefaultFill />
+
+<Tuzak>
+Uygulamalar formdaki boş alanları sık sık NULL olarak gönderir. Bu durumda veritabanındaki varsayılan **hiç çalışmaz**. "durum kolonunun varsayılanı 'yeni' ama bazı siparişlerde NULL görünüyor" diye bir şikâyet duyarsan ilk bakacağın yer burası: uygulama o kolonu ya hiç göndermemeli ya da `DEFAULT` göndermeli.
+
+Bu durumu tamamen önlemek istersen kolona `NOT NULL` kısıtı eklersin; NULL gelince hata verir. Kısıtlar 5.5'in konusu.
+</Tuzak>
+
+## Varsayılan bir ifade olabilir
+
+Varsayılan sabit bir değer olmak zorunda değil; bir **ifade** olabilir. Doküman önemli bir ayrıntının altını çiziyor: ifade, tablo kurulurken değil, **varsayılan değer her eklendiğinde** hesaplanır.
+
+En yaygın örnek: satırın eklendiği zamanı kaydetmek.
+
+<Sql id="5.2/zaman-kurulum" title="Kayıt zamanı" caption="Tabloyu kurarken o anı ayrı bir tabloya (kurulus) not ettik. Varsayılan ifade CURRENT_TIMESTAMP olarak saklandı, bir tarih olarak değil." />
+
+<Sql id="5.2/zaman-ekleme" title="Sonra bir kayıt ekleyelim" caption="zaman tablonun kurulduğu andan sonrası: varsayılan, satır eklenirken hesaplandı." />
+
+İfade her satır için ayrı ayrı hesaplanır. Rastgele bir kupon kodu üreten varsayılan, her satıra farklı bir kod verir:
+
+<Sql id="5.2/her-satir-ayri" title="Her satıra ayrı kupon" caption="Tek bir INSERT ile üç satır ekledik. md5(random()::text) her satır için yeniden çalıştı ve üç farklı 32 karakterlik kod üretti." />
+
+<Derin title="CURRENT_TIMESTAMP 'şimdi' demek değil">
+`CURRENT_TIMESTAMP` ve `now()` aynı şeydir ve **işlemin (transaction) başladığı anı** verir; komutun çalıştığı anı değil. Aynı işlem içinde eklenen bütün satırlar aynı zamanı alır. Gerçek saat lazımsa `clock_timestamp()` kullanılır.
+
+<Sql id="5.2/zaman-ayni-islem" title="Aynı işlemde iki satır" caption="İki INSERT arasında 0,2 saniye bekledik (pg_sleep). now() iki satırda da aynı tek değeri verdi; clock_timestamp() iki farklı değer verdi ve aradaki fark en az 0,2 saniye." />
+
+Hangisi doğru? Duruma göre. Bir siparişin bütün kalemlerinin aynı zaman damgasını taşıması istenir; `now()` bunu sağlar. Bir işlemin içindeki adımların ne kadar sürdüğünü ölçmek istiyorsan `clock_timestamp()`.
+</Derin>
+
+## 'now' tuzağı
+
+Zaman damgası için çok bilinen bir hata var. `DEFAULT now()` yerine tırnak içinde `DEFAULT 'now'` yazmak:
+
+<Sql id="5.2/now-tuzagi" title="now() ile 'now' farkı" caption="dogru kolonunun varsayılanı now() fonksiyonu. yanlis kolonununki ise sabit bir tarih: tablonun kurulduğu an. 'now' tırnak içinde bir metin; PostgreSQL onu tablo kurulurken tarihe çevirdi ve donmuş haliyle sakladı. pg_sleep(1.1) sonraki örnekle aramıza zaman koymak için." />
+
+<Sql id="5.2/now-tuzagi-sonuc" title="Bir saniye sonra eklenen satır" caption="dogru kolonu ekleme anını aldı, yanlis kolonu ise tablonun kurulduğu anda kaldı. Bu tablo yıllarca açık kalsa da yanlis kolonu her satırda aynı eski tarihi gösterecek." />
+
+<Tuzak>
+Bu hata testte fark edilmez: tabloyu kurarsın, hemen bir satır eklersin, zaman doğru görünür. Hata ancak günler sonra bütün kayıtların aynı tarihi taşıdığı fark edilince ortaya çıkar. Zaman damgası varsayılanlarını her zaman **parantezli fonksiyon** olarak yaz: `now()`, `CURRENT_TIMESTAMP`, `clock_timestamp()`. Yeni bir tablodan sonra `\d` ile varsayılanın bir fonksiyon olarak saklandığını kontrol et.
+</Tuzak>
+
+Varsayılan ne zaman hesaplanıyor? Üç yazılışı zaman çizelgesinde yan yana koyalım:
+
+<WhenEvaluated />
+
+## Varsayılan neler içeremez?
+
+Varsayılan değer kolonun tipine uymalı. Uymazsa tablo hiç kurulmaz:
+
+<Sql id="5.2/default-tip-hata" title="numeric kolona 'ucuz' varsayılanı" />
+
+Varsayılan, satırdaki **başka bir kolona** başvuramaz. KDV'yi tutardan hesaplamak isteyelim:
+
+<Sql id="5.2/default-kolon-hata" title="kdv = tutar * 0.20" caption="Başka kolondan hesaplanan bir kolon için 5.4'teki üretilen kolonlar (generated columns) var." />
+
+Bir alt sorgu da içeremez:
+
+<Sql id="5.2/default-altsorgu-hata" title="Varsayılanda alt sorgu" />
+
+## Varsayılan yalnızca eklerken çalışır
+
+Sık rastlanan bir yanlış anlama: "Son değiştirilme zamanı" kolonuna `DEFAULT now()` vermek ve her güncellemede kendiliğinden değişeceğini sanmak.
+
+<Sql id="5.2/update-dokunmaz" title="Stok hareketi" caption="Satır eklendi, degisti kolonuna ekleme anı yazıldı. O değeri karşılaştırmak için kopyaladık, sonra yarım saniye bekledik." />
+
+<Sql id="5.2/update-dokunmaz-sonuc" title="Satırı güncelleyelim" caption="adet değişti ama degisti olduğu gibi kaldı. UPDATE bir kolona dokunmuyorsa varsayılan da devreye girmiyor." />
+
+Güncellemede kendiliğinden değişen bir kolon için ya `UPDATE` komutunda açıkça `SET degisti = now()` yazılır ya da bir tetikleyici (trigger) kullanılır.
+
+## Sıra numarası: nextval ve SERIAL
+
+Doküman ikinci yaygın örneği veriyor: her satıra bir **sıra numarası** vermek. PostgreSQL'de bu genellikle bir **dizi** (sequence) nesnesiyle yapılır. `nextval()` fonksiyonu diziden her çağrıldığında bir sonraki sayıyı alır (ayrıntısı 9.18'de):
+
+<Sql id="5.2/nextval" title="Diziden gelen numaralar" caption="Üç ürün ekledik, urun_no'yu hiç vermedik. Her satır için nextval çalıştı: 1, 2, 3." />
+
+Dizilerin bilinmesi gereken iki davranışı var. Birincisi, **geri alınan** bir işlemde alınan numara geri verilmez:
+
+<Sql id="5.2/nextval-bosluk" title="Geri alınan ekleme" caption="Gönye eklenirken diziden 4 alındı. İşlem ROLLBACK ile geri alındı ama 4 numara diziye dönmedi. Cetvel 5 aldı: numaralarda boşluk oluştu." />
+
+İkincisi, numarayı **elle** verirsen dizinin bundan haberi olmaz:
+
+<Sql id="5.2/nextval-elle" title="Elle verilen numara" caption="Pergel'e elle 6 verdik. Dizi ise 5'te kalmıştı; sıradaki ekleme (Kalemtıraş) yine 6 aldı. Artık iki tane 6 var." />
+
+<Tuzak>
+Sıra numaralarının **boşluksuz** olacağına güvenme. Geri alınan işlemler, hata veren eklemeler ve sunucunun çöktükten sonra yeniden başlaması boşluk bırakabilir. Fatura numarası gibi kesintisiz olması yasal olarak gereken bir numara için dizi tek başına yetmez.
+
+Elle numara vermek ise daha tehlikeli: dizi bir gün o numaraya gelince çakışma olur. Yukarıdaki tabloda bunu engelleyecek bir kısıt yoktu, bu yüzden sessizce iki 6 oluştu. Birincil anahtar olsaydı (5.5) ekleme hata verirdi. Veri taşırken elle numara vermen gerekirse sonunda diziyi `setval` ile ileri almalısın.
+</Tuzak>
+
+Bu kalıp o kadar yaygın ki PostgreSQL'de bir kısaltması var: `SERIAL`.
+
+<Sql id="5.2/serial" title="SERIAL ne kurar?" caption="SERIAL bir tip değil, bir kısaltma. Arka planda bir dizi kurdu, varsayılanı nextval(...) yaptı ve kolonu NOT NULL yaptı (is_nullable = NO)." />
+
+<Sql id="5.2/serial-dizi" title="Kolona bağlı dizi" caption="Dizinin adı tablo_kolon_seq kalıbıyla otomatik verildi ve dizi bu kolona bağlandı." />
+
+<Sql id="5.2/serial-silinir" title="Tablo gidince dizi de gider" caption="to_regclass bu adda bir nesne bulamayınca NULL döner. Kolona bağlı dizi tabloyla birlikte silindi." />
+
+<Derin title="SERIAL mı, IDENTITY mi?">
+`SERIAL` uzun yıllar PostgreSQL'de sıra numarası vermenin standart yoluydu ve eski şemalarda hâlâ sık görülür. Ayrıntısı 8.1.4'te.
+
+Bir sonraki bölümde (5.3) **kimlik kolonlarını** (identity columns) göreceğiz. Aynı işi SQL standardına uygun biçimde yapıyorlar ve elle numara verme gibi konularda daha sıkı kurallar koyuyorlar. Yeni tablolarda genellikle kimlik kolonları tercih ediliyor.
+</Derin>
+
+## Akılda kalsın
+
+<Ozet>
+- Varsayılan, değer **verilmeyen** kolonu doldurur. Tanımlanmamışsa varsayılan **NULL**'dır.
+- `DEFAULT` kelimesi varsayılanı açıkça ister: `INSERT ... VALUES (..., DEFAULT)`, `UPDATE ... SET kolon = DEFAULT`, `INSERT ... DEFAULT VALUES`.
+- **NULL yazmak varsayılanı ezer.** Uygulamanın boş alanları NULL göndermesi varsayılanı devre dışı bırakır.
+- Varsayılan bir ifade olabilir ve **her eklemede, her satır için** hesaplanır; tablo kurulurken değil.
+- `now()` ve `CURRENT_TIMESTAMP` işlemin başlangıç anıdır. Gerçek saat için `clock_timestamp()`.
+- `DEFAULT 'now'` tablo kurulduğu anı **dondurur**. Zaman varsayılanını parantezli fonksiyonla yaz.
+- Varsayılan başka kolona ya da alt sorguya başvuramaz. Kolondan hesaplanan değer için 5.4.
+- Varsayılan yalnızca **INSERT**'te çalışır; `UPDATE` dokunmadığı kolonu değiştirmez.
+- `nextval()` diziden numara verir. Numaralarda **boşluk olabilir**; elle verilen numara diziyle çakışabilir.
+- `SERIAL` = dizi + `DEFAULT nextval(...)` + `NOT NULL`. Yeni tablolarda 5.3'teki kimlik kolonları tercih edilir.
+</Ozet>
+
+<Mulakat>
+**"Bir kolonun varsayılanı 'yeni' ama tabloda durumu NULL olan satırlar var. Nasıl olabilir?"**
+
+"Varsayılan yalnızca kolon için değer verilmediğinde ya da açıkça `DEFAULT` istendiğinde kullanılır. Uygulama o kolonu NULL olarak gönderirse NULL yazılır; NULL da bir değerdir. Genellikle ORM'ler ya da formdaki boş alanlar buna yol açar. Çözüm iki parçalı: uygulama kolonu hiç göndermemeli ya da `DEFAULT` göndermeli; veritabanı tarafında da kolona `NOT NULL` kısıtı eklerim ki NULL gelirse sessizce yazılmasın, hata versin."
+</Mulakat>
+
+<Mulakat>
+**"SERIAL ile verilen numaralarda neden boşluklar oluşur?"**
+
+"`nextval` bir numarayı verdiği anda o numara harcanmış olur ve işlem geri alınsa bile diziye geri dönmez. Bu bilinçli bir tasarım: dizinin birden çok oturuma aynı anda numara verebilmesi için işlemlerin bitmesini beklememesi gerekiyor. Geri alınan ya da hata veren her ekleme bir boşluk bırakır. Bu yüzden dizi numaralarını benzersiz kimlik olarak kullanırım ama kesintisiz olacaklarını varsaymam."
+</Mulakat>
+
+<Kaynak page="ddl-default.html" label="5.2 Default Values" />
+
+<Gezinti id="5.2" />

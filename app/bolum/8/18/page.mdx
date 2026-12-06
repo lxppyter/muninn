@@ -1,0 +1,62 @@
+export const metadata = {
+  title: "8.18 Domain Tipleri",
+  description: "CREATE DOMAIN: bir temel tipe kural ekleyip birçok tabloda kullanmak; CHECK ile doğrulama, ALTER DOMAIN ile kuralı tek yerden değiştirmek, pg_type kataloğu ve domain üzerindeki NOT NULL tuzağı.",
+};
+
+<Baslik
+  id="8.18"
+  lead="Domain, bir temel tipin üzerine kurallar eklenmiş hâlidir. Aynı kural birçok tabloda geçerliyse, onu her kolona ayrı ayrı yazmak yerine bir kez domain olarak tanımlarsın."
+/>
+
+<Senaryo>
+**Cüzdan**'da tutar her yerde aynı kurala uyar: pozitif ve iki ondalıklı. Bu kural ödeme, iade ve transfer tablolarının hepsinde geçerli. Her tabloya ayrı bir CHECK yazmak yerine bir `tutar` domain'i tanımlanıyor.
+</Senaryo>
+
+<Sql id="8.18/kurulum" title="tutar domain'i" caption="Kural numeric(12,2)'den de gelir: 49.999, 50.00 olarak yuvarlandı." />
+
+Kural, domain'i kullanan her kolonda geçerlidir:
+
+<Sql id="8.18/negatif-hata" title="Negatif iade" />
+
+## Kuralı tek yerden değiştirmek
+
+Domain'e yeni bir kural eklemek, onu kullanan bütün kolonlara uygulanır. PostgreSQL bunu eklerken mevcut satırları da kontrol eder:
+
+<Sql id="8.18/kural-ekle" title="Üst sınır" />
+
+<Sql id="8.18/ust-sinir-hata" title="250 000 TL'lik ödeme" caption="Kural iade tablosuna da uygulanır; hiçbir tabloya dokunulmadı." />
+
+## DBA nerede karşılaşır?
+
+Domain'ler `pg_type` kataloğunda, kuralları `pg_constraint` içinde durur (psql'de `\dD`):
+
+<Sql id="8.18/katalog" title="tutar'ın tanımı" />
+
+Bir tablo tanımında tanımadığın bir tip adı görürsen, önce bir domain olup olmadığına bak: altında çoğu zaman bildik bir tip ve birkaç kural vardır.
+
+<Tuzak>
+**NOT NULL'u domain'e koymak.** Domain'deki NOT NULL, değerin hiçbir zaman NULL olmayacağını garanti etmez. Örneğin bir dış birleşim, domain tipindeki bir kolonda NULL üretir:
+
+<Sql id="8.18/not-null-dis-birlesim" title="NOT NULL domain, NULL değer" caption="Tipi zorunlu_metin ama değeri NULL." />
+
+NOT NULL'u domain'e değil, **kolona** yaz (`miktar tutar NOT NULL`); domain'i CHECK kuralları için kullan.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `CREATE DOMAIN ad AS temel_tip CHECK (VALUE ...)`: kural bir kez tanımlanır, her yerde uygulanır.
+- `ALTER DOMAIN ... ADD CONSTRAINT` kuralı bütün kolonlar için değiştirir ve mevcut veriyi kontrol eder.
+- Domain'ler pg_type'ta, kuralları pg_constraint'te; psql'de `\dD`.
+- NOT NULL'u domain'e değil kolona yaz.
+</Ozet>
+
+<Mulakat>
+**"Domain ne işe yarar, CHECK kısıtından farkı ne?"**
+
+"Domain, bir tipe bağlı tekrar kullanılabilir bir kural kümesidir. CHECK kısıtı tek bir tablonun kolonuna yazılır; aynı kural on tabloda geçerliyse on kez yazılır ve değiştirmek on ALTER TABLE demektir. Domain'de kural bir kez tanımlanır; ALTER DOMAIN ile değiştirildiğinde kullanan bütün kolonlara uygulanır ve mevcut veri kontrol edilir. Tutar, e-posta, posta kodu gibi kurumsal kurallar için kullanırım. Bir dikkat noktası: domain'deki NOT NULL dış birleşimlerde delinebilir, bu yüzden NOT NULL'u kolonda tanımlarım."
+</Mulakat>
+
+<Kaynak page="domains.html" label="8.18 Domain Types" />
+
+<Gezinti id="8.18" />

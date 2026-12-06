@@ -1,0 +1,482 @@
+export const metadata = {
+  title: "4.1 Sözcüksel Yapı",
+  description: "PostgreSQL bir SQL metnini nasıl parçalara ayırır: adlar, anahtar kelimeler, sabitler, operatörler, yorumlar ve öncelik.",
+};
+
+<Baslik
+  id="4.1"
+  lead="PostgreSQL bir sorguyu çalıştırmadan önce onu okur. Bu sayfa o okumanın ilk adımını anlatıyor: senin yazdığın metin hangi parçalara ayrılıyor ve her parça neye dönüşüyor."
+/>
+
+<Senaryo>
+pgAdmin'de bir tablo oluşturdun, adını da güzel olsun diye **Urunler** koydun. Tablo listede duruyor. Sonra Query Tool'da `SELECT * FROM Urunler;` yazıyorsun ve PostgreSQL sana **"relation "urunler" does not exist"** diyor.
+
+Tablo orada. Sen de doğru yazdın. Peki PostgreSQL neden göremiyor?
+
+Bu sayfanın sonunda bu sorunun cevabını tek cümleyle verebileceksin. Ama önce PostgreSQL'in bir sorguyu nasıl okuduğuna bakalım.
+</Senaryo>
+
+## Önce büyük resim
+
+Bir sorgu PostgreSQL'e gönderildiğinde dört istasyondan geçer. Bu bölüm (4.1) yalnızca **ilk istasyonu** anlatıyor: metni parçalara bölen **lexer**'ı.
+
+<Pipeline />
+
+<Zihin>
+Bir cümleyi okurken önce kelimeleri ayırırsın, sonra cümlenin anlamına bakarsın. "Ali okula gitti" cümlesinde önce `Ali`, `okula`, `gitti` parçalarını görürsün, sonra özne yüklem ilişkisini kurarsın.
+
+PostgreSQL de aynısını yapar. Lexer kelimeleri ayırır; anlamı parser kurar. Lexer "bu tablo var mı?" diye sormaz, sadece "bu parça bir ad mı, bir sayı mı, bir metin mi?" diye bakar.
+</Zihin>
+
+Dokümanın ilk cümlelerinin özü şu:
+
+- Bir SQL girdisi **komutlardan** oluşur. Komutları **noktalı virgül** (`;`) ayırır.
+- Bir komut **token** dizisidir. Token şunlardan biri olabilir: **anahtar kelime**, **ad** (identifier), **tırnaklı ad**, **sabit** (literal) veya **özel karakter**.
+- Token'lar genelde **boşlukla** ayrılır. Ama karışıklık yoksa boşluk gerekmez: `a+1` ile `a + 1` aynıdır.
+- **Yorumlar** token değildir. Lexer onları boşluk gibi atar.
+
+Aşağıdaki kutuya istediğini yaz. Her parçanın üzerine gelince lexer'ın ona ne dediğini görürsün.
+
+<TokenViewer />
+
+<Derin title="Kutudaki örnekler gerçekten çalışıyor mu?">
+Evet. "Metin çeşitleri" ve "Operatörler" örneklerini sunucuda çalıştırdık. Kolonlara ad vermediğimiz için PostgreSQL onlara `?column?` adını verdi; tip dönüşümünde ise tipin adını (`date`) kullandı.
+
+<Sql id="4.1/token-ornekleri" title="Metin çeşitleri" caption="Bu sorgu dokümanda bu haliyle geçmiyor. Dokümanın 4.1.2'de ayrı ayrı anlattığı beş yazılışı yan yana görmek için tek satırda birleştirdik: tırnak içinde tırnak, E'' kaçış metni, $$ dolar tırnağı, B'' ikilik ve X'' onaltılık bit dizisi. Gerçek işte kimse böyle sorgu yazmaz." />
+
+<Sql id="4.1/token-operatorler" title="Operatörler" />
+</Derin>
+
+Dokümandaki ilk örnek üç komuttan oluşuyor. Satırlara nasıl bölündüğü önemli değil; PostgreSQL için önemli olan noktalı virgüller.
+
+<Sql id="4.1/uc-komut" title="Dokümandaki üç komut" caption="Dört komut, dört cevap. CREATE TABLE, INSERT 0 1 ve UPDATE 1 komut etiketleridir. Sonuncusu satır döndürdü." />
+
+<Derin title="Neden 'INSERT 0 1'?">
+`INSERT` etiketindeki ilk sayı eski PostgreSQL sürümlerinden kalma bir alan (OID). Bugün hep `0` yazılır. İkinci sayı eklenen satır sayısıdır. `UPDATE 1` ise "1 satır güncellendi" demektir.
+</Derin>
+
+## 4.1.1 Adlar ve anahtar kelimeler
+
+`SELECT`, `UPDATE`, `FROM` gibi kelimeler **anahtar kelime** (key word). SQL dilinde sabit bir anlamları var. `my_table`, `a`, `musteri` gibi kelimeler ise **ad** (identifier): bir tablonun, kolonun ya da başka bir nesnenin adı.
+
+Lexer ikisini görünüşten ayıramaz. İkisi de harfle başlayan bir kelime. Hangisinin hangisi olduğuna dilin kurallarına bakarak karar verir. Bu yüzden ikisi aynı yazım kurallarına uyar.
+
+### Bir ad nasıl yazılır?
+
+#### Kurallar
+
+- İlk karakter bir **harf** ya da **alt çizgi** (`_`) olmalı. Harf derken Türkçe harfler de dahil: `şehir` geçerli bir ad.
+- Sonraki karakterler harf, alt çizgi, **rakam** (`0-9`) veya **dolar işareti** (`$`) olabilir.
+- Dolar işareti SQL standardında yok. Başka veritabanlarına taşınacak kodda kullanmamak daha iyi.
+
+| Ad | Geçerli mi? | Neden |
+| --- | --- | --- |
+| `musteri_2026` | Evet | Harfle başlıyor, rakam sonra geliyor |
+| `_gecici` | Evet | Alt çizgiyle başlayabilir |
+| `2026_satis` | Hayır | Rakamla başlayamaz |
+| `ürün` | Evet | Türkçe harf de harftir |
+| `fiyat$` | Evet | Ama SQL standardında yok |
+| `sipariş tarihi` | Hayır | Boşluk ad içinde olamaz (tırnak gerekir) |
+
+Tablodaki geçerli adları bir tabloda deneyelim:
+
+<Sql id="4.1/ad-kurallari" title="Geçerli adlar" caption="Üç kolon da sorunsuz oluştu: rakam sonda, Türkçe harf, dolar işareti." />
+
+Rakamla başlayan bir ad ise lexer'ı şaşırtır:
+
+<Sql id="4.1/ad-rakamla-baslar" title="Rakamla başlayan ad" caption="Hata mesajı 'ad geçersiz' demiyor, 'sayının arkasında çöp var' diyor. Çünkü lexer 2026'yı görünce bir sayı okumaya başladı; arkasından gelen _satis ona sayının devamı gibi göründü ama değildi." />
+
+### Büyük harf, küçük harf
+
+Anahtar kelimeler ve **tırnaksız** adlar büyük-küçük harfe duyarsız. Lexer tırnaksız bir adı **küçük harfe çevirerek** saklar. Yani şu iki satır PostgreSQL için birebir aynı:
+
+<Sql id="4.1/buyuk-kucuk-harf" title="Karışık yazım" caption="uPDaTE, my_TabLE, MY_TABLE, A... Hepsi aynı şeye dönüştü. Çıktıdaki kolon adı bile küçük: a." />
+
+<Zihin title="Zihnindeki resim: giriş kapısındaki görevli">
+Lexer'ı bir binanın giriş kapısındaki görevli gibi düşün. Tırnaksız gelen her adı alıp **küçük harfle** deftere yazıyor. `MUSTERI`, `Musteri`, `musteri` hepsi deftere `musteri` olarak geçiyor.
+
+Ama adı **çift tırnak** içinde gelirse görevli dokunmuyor. Ne yazdıysan deftere aynen o geçiyor.
+</Zihin>
+
+Bunu kendi gözümüzle görelim. Biri tırnaksız, biri tırnaklı iki tablo açalım ve sonra PostgreSQL'in kendi defterine, `pg_class` kataloğuna bakalım:
+
+<Sql id="4.1/katalog-musteri" title="Defterde ne yazıyor?" caption="İki ayrı tablo oluştu: biri 'musteri', diğeri 'Musteri'. 'MUSTERI' diye bir kayıt yok; çünkü tırnaksız yazıldığı için küçültüldü." />
+
+Şimdi `Musteri` yazıp sorgulayınca hangisine gidiyoruz? Tırnaksız yazdık, demek ki `musteri` tablosuna:
+
+<Sql id="4.1/tirnakli-ad-sorgu" />
+
+Aşağıda kendin dene. Bir ad yaz, istersen çift tırnak içine al, katalogda hangi adla kaydedileceğine bak.
+
+<CaseFolding />
+
+### Senaryonun cevabı: pgAdmin tuzağı
+
+pgAdmin'de tablo oluştururken ad kutusuna `Urunler` yazarsan pgAdmin arka planda şunu çalıştırır:
+
+<Sql id="4.1/pgadmin-tuzagi-kur" title="pgAdmin'in arka planda yaptığı" />
+
+Ad çift tırnak içinde gönderildi. Defterde **Urunler** (büyük U ile) yazıyor. Sen ise tırnaksız yazıyorsun:
+
+<Sql id="4.1/pgadmin-tuzagi" title="Senin yazdığın" />
+
+Hata mesajına dikkat et: `"urunler"` diyor, küçük harfle. Senin yazdığın `Urunler` lexer'dan geçerken `urunler` oldu. Böyle bir tablo yok. Çözüm adı tam olarak kaydedildiği gibi, tırnakla yazmak:
+
+<Sql id="4.1/pgadmin-tuzagi-cozum" title="Çözüm" />
+
+<Tuzak>
+Bir kez büyük harfli, tırnaklı ad kullanırsan **sonsuza kadar** tırnakla yazmak zorunda kalırsın. Bu yüzden PostgreSQL'de gelenek, adları **hep küçük harf ve alt çizgiyle** yazmaktır: `urunler`, `siparis_tarihi`. Böylece tırnağa hiç ihtiyaç kalmaz.
+</Tuzak>
+
+### Türkçe harf tuzağı
+
+Bu kısım dokümanda yok ama Türkçe yazan herkesin başına gelir. Küçültme kuralı **yalnızca İngilizce A–Z harfleri** için geçerli. `Ş`, `İ`, `Ğ`, `Ü`, `Ö`, `Ç` tırnaksız bir adda bile **olduğu gibi kalır**.
+
+<Sql id="4.1/turkce-harf" title="ŞEHİR tablosu" caption="'ŞEHİR' deftere 'Şehİr' olarak geçti. E, H, R küçüldü; Ş ve İ büyük kaldı." />
+
+Şimdi tablonun adını küçük harfle yazalım:
+
+<Sql id="4.1/turkce-harf-hata" title="Küçük harfle" />
+
+Tablo bulunamadı, çünkü `şehir` ile `Şehİr` farklı. Oluştururken nasıl yazdıysan öyle yazarsan çalışır:
+
+<Sql id="4.1/turkce-harf-calisan" title="Oluşturduğun gibi" />
+
+<Tuzak>
+Ad içinde Türkçe karakter kullanacaksan **baştan küçük harfle** yaz: `şehir`, `ürün`. Büyük Türkçe harf kullanırsan adın yarısı küçülür, yarısı büyük kalır ve hangisinin hangisi olduğunu hatırlamak zorunda kalırsın. En güvenlisi adlarda yalnızca İngilizce harf kullanmak: `sehir`, `urun`.
+</Tuzak>
+
+<Derin title="Neden yalnızca A–Z?">
+Doküman bu davranışı tırnaksız adlarda büyük harfi küçültmek olarak tanımlar. Çok baytlı karakter kodlamalarında (UTF-8 gibi) PostgreSQL yalnızca ASCII harflerini küçültür, çünkü İ gibi bir harfin küçüğü dile göre değişir: Türkçede `i`, İngilizcede başka bir şey. Lexer dile bağlı bir karar vermek istemez. Bu örnekteki veritabanı UTF-8 kodlamasıyla oluşturuldu.
+</Derin>
+
+### Ayrılmış kelimeler: kolonun adı "order" olabilir mi?
+
+Bazı anahtar kelimeler **ayrılmış** (reserved). Bunlar tırnaksız bir ad olarak kullanılamaz. `ORDER` bunlardan biri, çünkü `ORDER BY` içinde geçiyor:
+
+<Sql id="4.1/ayrilmis-kelime-hata" title="Kolon adı: order" />
+
+Tırnak bu sorunu çözer. Tırnaklı ad **her zaman ad** olarak okunur, asla anahtar kelime olarak okunmaz. Tırnak sayesinde boşluklu bir ad bile yazabilirsin:
+
+<Sql id="4.1/ayrilmis-kelime-tirnak" title="Tırnakla" />
+
+Tırnaklı ad içinde **NUL (kod 0) dışında** her karakter olabilir. İçinde çift tırnak geçecekse iki kez yazılır:
+
+<Sql id="4.1/tirnak-icinde-tirnak" title="Tırnaklı adın içinde tırnak" caption="Kolonun adı: Ali &quot;Usta&quot;. İkilenen her çift tırnak tek bir çift tırnağa dönüştü." />
+
+<Derin title="Hangi kelimeler ayrılmış?">
+Tam liste dokümanın Appendix C bölümündeki tabloda. Akılda tutmak için kaba bir kural: SQL cümlesinin iskeletini kuran kelimeler (`SELECT`, `FROM`, `WHERE`, `ORDER`, `GROUP`, `TABLE`, `USER`, `ALL`, `AND`, `OR`...) ayrılmıştır. Bir kolona `user` adını vermek de sık yapılan bir hatadır.
+</Derin>
+
+### Ad uzunluğu: 63 bayt
+
+Bir ad en fazla **63 bayt** olabilir. Daha uzun yazarsan hata vermez; adı **keser** ve sana bir uyarı (NOTICE) gösterir.
+
+Burada kritik kelime **bayt**. Karakter değil. UTF-8'de İngilizce harfler 1 bayt, Türkçe harfler (ş, ğ, ü, ö, ç, ı, İ...) **2 bayt** tutar. Yani Türkçe bir ad, aynı uzunluktaki İngilizce bir addan daha erken sınıra dayanır.
+
+<Sql id="4.1/uzun-ad" title="Karakter mi, bayt mı?" caption="60 karakter ama 77 bayt. Türkçe harfler fark yarattı." />
+
+Bu adla bir tablo açalım:
+
+<Sql id="4.1/uzun-ad-kes" title="63 baytı aşan ad" caption="NOTICE bir hata değil, bir uyarı. Komut çalıştı ama tablo kısaltılmış adla açıldı. Sondaki 'ç_ğüşiöç' gitti." />
+
+Aşağıdaki çubukta her harfin kaç bayt tuttuğunu görebilirsin. Sarı kutular 2 baytlık Türkçe harfler, kırmızı ve üstü çizili olanlar kesilecek kısım.
+
+<ByteMeter />
+
+<Derin title="63 nereden geliyor?">
+Sınır `NAMEDATALEN` adlı bir derleme sabitinden gelir. Varsayılan değeri 64'tür; bir bayt sonlandırıcı için ayrılır, geriye 63 kalır. Değiştirmek için PostgreSQL'i kaynak koddan yeniden derlemek gerekir. Pratikte kimse değiştirmez.
+</Derin>
+
+### Unicode kaçışlı adlar
+
+Klavyende olmayan bir karakteri ada koymak istersen `U&"..."` biçimini kullanabilirsin. Ters bölüden sonra 4 haneli, ya da `\+` dan sonra 6 haneli onaltılık bir kod yazılır. Aşağıda `\0061` ve `\+000061` ikisi de `a` harfi, yani `U&"d\0061t\+000061"` aslında `"data"` demek.
+
+<Sql id="4.1/unicode-ad" title="U& ile ad" />
+
+Bunu günlük işte pek kullanmayacaksın. Ama bir dump dosyasında görürsen ne olduğunu bil.
+
+## 4.1.2 Sabitler
+
+Sabit (constant, literal), sorgunun içine doğrudan yazdığın bir değer: `'Ali'`, `42`, `3.5`. PostgreSQL'de üç tür sabit var: **metin**, **bit dizisi** ve **sayı**. Bir de bunların dışındaki tipler için genel bir yazım var.
+
+### Metin sabitleri: tek tırnak
+
+Metin **tek tırnak** (`'`) arasına yazılır. Çift tırnak (`"`) metin için değil, **ad** içindir. Bu, SQL'e yeni başlayanların en sık karıştırdığı şey.
+
+<Zihin title="Zihnindeki resim: iki farklı tırnak, iki farklı iş">
+- **Tek tırnak** `'...'` → bu bir **değer**. "Bunu olduğu gibi kullan."
+- **Çift tırnak** `"..."` → bu bir **ad**. "Bu isimde bir tablo veya kolon bul."
+
+`WHERE ad = 'Ali'` → ad kolonu, Ali değerine eşit olsun.
+`WHERE ad = "Ali"` → ad kolonu, **Ali adlı başka bir kolona** eşit olsun. Muhtemelen istediğin bu değil.
+</Zihin>
+
+<Sql id="4.1/cift-tirnak-deger" title="Değeri çift tırnakla yazmak" caption="PostgreSQL &quot;Ali&quot; diye bir kolon aradı. Hata kolondan söz ediyor, değerden değil; çift tırnak bir ad demek." />
+
+Metnin içinde tek tırnak geçerse ne olur? Lexer ilk gördüğü kapanış tırnağında metni bitirir. Geri kalan kısım ona anlamsız gelir:
+
+<Sql id="4.1/tek-tirnak-hata" title="Kesme işareti sorunu" caption="Lexer 'Ali' metnini okudu, sonra nin diye bir ad gördü, sonra kitabı... Parser bunlardan bir cümle kuramadı." />
+
+Çözüm: metnin içindeki tırnağı **iki kez** yaz. İki tek tırnak, bir tek tırnak demektir:
+
+<Sql id="4.1/tek-tirnak" title="Tırnağı ikilemek" />
+
+### Bir tuhaflık: alt satırdaki metin
+
+Arada **en az bir satır sonu** bulunan iki metin sabiti, tek bir metin gibi birleştirilir. Bu SQL standardından gelen bir kural:
+
+<Sql id="4.1/alt-satir-birlesme" title="İki satıra bölünmüş metin" />
+
+Aynı satırda yaparsan çalışmaz:
+
+<Sql id="4.1/ayni-satir-hata" title="Aynı satırda" />
+
+<Tuzak>
+Bunu bilerek kullanacağın bir yer pek yok. Ama bir listede virgülü unutursan sorgu **hata vermeden** yanlış sonuç döndürür. Aşağıda listeyi iki satıra böldük ve aradaki virgülü unuttuk:
+</Tuzak>
+
+<Sql id="4.1/virgul-unutma" title="Virgül unutuldu" caption="0 satır. Hata yok, uyarı yok. PostgreSQL listeyi iki şehir değil, 'Ankaraİzmir' adında tek bir şehir olarak okudu." />
+
+<Sql id="4.1/virgul-unutma-dogru" title="Virgülle" caption="Tek bir virgül, iki satır fark." />
+
+Metinleri bilerek birleştirmek istiyorsan bu kurala güvenme; `||` operatörünü kullan.
+
+### Metni yazmanın dört yolu
+
+Aynı metni birkaç farklı şekilde yazabilirsin. Hepsi aynı değeri üretir; fark, metnin içinde özel karakter olduğunda ortaya çıkar.
+
+<StringAnatomy />
+
+Gerçekten aynı mı? Dördünü yan yana koyup birbirleriyle karşılaştıralım:
+
+<Sql id="4.1/dort-yazilis" title="Dört yazılış, tek değer" caption="hepsi_ayni = t (true). Dört farklı yazım, aynı metni üretti." />
+
+#### E'...' — C tarzı kaçış
+
+Tırnaktan önce `E` (ya da `e`) koyarsan ters bölü (`\`) özel anlam kazanır. `\n` yeni satır, `\t` sekme, `\'` tek tırnak olur. `E` olmadan ters bölü sıradan bir karakterdir:
+
+<Sql id="4.1/e-string" title="E ile ve E olmadan" caption="Soldaki gerçekten iki satır. Sağdaki ters bölü ve n harfini olduğu gibi tutuyor." />
+
+| Yazım | Anlamı |
+| --- | --- |
+| `\b` | geri silme (backspace) |
+| `\f` | sayfa sonu (form feed) |
+| `\n` | yeni satır |
+| `\r` | satır başı (carriage return) |
+| `\t` | sekme |
+| `\o`, `\oo`, `\ooo` | sekizlik bayt değeri |
+| `\xh`, `\xhh` | onaltılık bayt değeri |
+| `\uxxxx`, `\Uxxxxxxxx` | onaltılık Unicode karakter |
+
+<Derin title="standard_conforming_strings">
+Eskiden PostgreSQL ters bölüyü **her** metinde özel sayardı. PostgreSQL 9.1'den beri `standard_conforming_strings` ayarı varsayılan olarak `on`; yani ters bölü yalnızca `E'...'` içinde özeldir. Çok eski bir uygulamanın kodunu okursan bu farkı hatırla.
+</Derin>
+
+#### U&'...' — Unicode kaçış
+
+Adlardaki `U&` gibi, metinlerde de çalışır. Kaçış karakterini `UESCAPE` ile değiştirebilirsin:
+
+<Sql id="4.1/unicode-string" title="Unicode kodlarıyla metin" caption="İlki Rusça 'fil' kelimesi; ikincisi ters bölü yerine ünlem işaretini kaçış karakteri yaptı." />
+
+#### $$...$$ — Dolar tırnağı
+
+İçinde çok tırnak ve ters bölü olan metinler için (özellikle fonksiyon gövdeleri) en rahat yol. İki dolar işareti arasındaki her şey **olduğu gibi** alınır; hiçbir şey kaçırılmaz. Dolarların arasına bir **etiket** koyarsan içeride `$$` bile geçebilir:
+
+<Sql id="4.1/dolar" title="Dolar tırnağı" caption="İlkinde ' ve \n olduğu gibi kaldı. İkincisinde $etiket$ sınırlayıcı oldu, içerideki $$ sıradan metin." />
+
+Bunu bir sonraki bölümlerde, fonksiyon yazarken çok göreceksin:
+
+<Sql id="4.1/dolar-fonksiyon" title="Gövdesi dolar tırnaklı bir fonksiyon" />
+
+Gövdenin içinde tek tırnaklar var ama hiçbirini ikilemedik. Dolar tırnağı sayesinde.
+
+### Bit dizisi sabitleri
+
+`B'...'` ikilik, `X'...'` onaltılık bit dizisidir. Onaltılık her hane 4 bite açılır:
+
+<Sql id="4.1/bit-string" title="B ve X" caption="X'1FF' → 1 = 0001, F = 1111, F = 1111. Toplam 12 bit." />
+
+### Sayı sabitleri
+
+Sayılar tırnaksız yazılır. Ondalık nokta ve üs (`e`) isteğe bağlıdır:
+
+<Sql id="4.1/sayi-bicimleri" title="Sayı yazım biçimleri" caption="4. ve .001 de geçerli. 5e2 = 5 × 10² = 500." />
+
+PostgreSQL 16'dan beri onluk dışındaki tabanlar ve basamak ayırıcı olarak **alt çizgi** de kullanılabiliyor:
+
+<Sql id="4.1/sayi-tabanlari" title="Tabanlar ve alt çizgi" />
+
+Alt çizgi yalnızca **iki rakamın arasında** ve **tek** olabilir:
+
+<Sql id="4.1/alt-cizgi-hata" title="Çift alt çizgi" />
+
+<Tuzak>
+`-5` bir sabit **değil**. Doküman bunu açıkça söyler: başındaki eksi işareti ayrı bir **operatör**. Lexer `-` ve `5` olarak iki token görür. Çoğu zaman fark etmez, ama öncelik kurallarına geldiğimizde (aşağıda) şaşırtıcı bir sonuç doğuracak.
+</Tuzak>
+
+### Bir sayı hangi tipte doğar?
+
+Lexer bir sayı gördüğünde ona bir tip verir. Kural bir merdiven gibi:
+
+1. Nokta ve üs yoksa önce **integer** (32 bit) dene.
+2. Sığmazsa **bigint** (64 bit) dene.
+3. O da sığmazsa **numeric**.
+4. Nokta ya da üs varsa doğrudan **numeric**.
+
+<NumberLadder />
+
+`pg_typeof()` fonksiyonu bir değerin tipini söyler. Merdiveni gerçek sunucuda doğrulayalım:
+
+<Sql id="4.1/sayi-tipi" title="Sınırlarda ne oluyor?" caption="2147483647 integer, bir fazlası bigint. 9223372036854775807 bigint, bir fazlası numeric. 3.5 ve 5e2 doğrudan numeric." />
+
+Merdivendeki diğer örnekler de aynı kurala uyuyor. Onaltılık sayılar da önce integer'a sığmaya çalışır:
+
+<Sql id="4.1/sayi-tipi-2" title="Diğer biçimler" caption="4. içinde nokta olduğu için numeric. 0x7FFFFFFF tam integer sınırı; 0x80000000 bir fazlası, bigint." />
+
+Bu tip neden önemli? Çünkü **iki tam sayıyı bölersen sonuç da tam sayı** olur. Ondalık kısım atılır:
+
+<Sql id="4.1/tam-sayi-bolme" title="7 / 2 kaç eder?" caption="7 / 2 = 3. Sayılardan biri numeric olunca (7.0) sonuç da ondalıklı olur." />
+
+<Tuzak>
+"Ortalama sipariş tutarı" gibi bir hesapta iki integer kolonu bölersen sonucu sessizce kaybedersin. Hata yok, uyarı yok; sadece yanlış sayı. Bir tarafı `numeric`e çevirmek yeter: `toplam::numeric / adet`.
+</Tuzak>
+
+<Sql id="4.1/tam-sayi-cozum" title="Bir tarafı numeric yap" />
+
+### Diğer tipler için sabit
+
+Tarih, zaman, JSON gibi tipler için özel bir sabit yazımı yok. Bunun yerine metin yazıp tipini belirtirsin. Üç yol var ve üçü de aynı sonucu verir:
+
+<Sql id="4.1/diger-tipler" title="Aynı tarih, üç yazım" />
+
+| Yazım | Nereden | Not |
+| --- | --- | --- |
+| `DATE '2026-12-05'` | SQL standardı | Yalnızca sabitlerde çalışır |
+| `'2026-12-05'::date` | PostgreSQL'e özgü | En çok göreceğin bu |
+| `CAST('2026-12-05' AS date)` | SQL standardı | Her ifadede çalışır |
+
+## 4.1.3 Operatörler
+
+Operatör, en fazla 63 karakterlik bir sembol dizisidir. Şu karakterlerden oluşabilir:
+
+<SqlCode sql={`+ - * / < > = ~ ! @ # % ^ & | \` ?`} />
+
+Birkaç kısıtlama var:
+
+- `--` ve `/*` operatörün hiçbir yerinde geçemez, çünkü bunlar **yorum** başlatır.
+- Çok karakterli bir operatör `+` veya `-` ile **bitemez**; meğer ki içinde `` ~ ! @ # % ^ & | ` ? `` karakterlerinden biri de olsun.
+
+İkinci kural ilk bakışta tuhaf. Sebebi şu: `X*-Y` yazdığında PostgreSQL bunu `*-` diye tek bir operatör olarak değil, `X * -Y` olarak okuyabilsin. Yani boşluk koymadan da doğal yazabilesin diye.
+
+PostgreSQL'de bildiğin dört işlemden fazlası var:
+
+<Sql id="4.1/operatorler" title="Birkaç operatör" caption="^ üs, |/ karekök, @ mutlak değer, || metin birleştirme. Tam liste 9. bölümde." />
+
+## 4.1.4 Özel karakterler
+
+Bazı karakterler operatör değil ama yine de özel anlam taşır. Hepsi aynı haritada:
+
+<SpecialChars />
+
+Köşeli parantez ve iki nokta bir dizide birlikte çalışıyor:
+
+<Sql id="4.1/dizi-ozel-karakter" title="[ ] ve :" caption="PostgreSQL'de dizi indeksi 1'den başlar. [2:3] ikinci ve üçüncü elemanı alır." />
+
+Noktalı virgül komutu bitirir, ama metnin ya da tırnaklı adın içindeyse sıradan bir karakterdir:
+
+<Sql id="4.1/noktali-virgul-metin" title="Tırnak içindeki ;" />
+
+## 4.1.5 Yorumlar
+
+İki tür yorum var:
+
+- **Satır yorumu**: `--` ile başlar, satırın sonuna kadar sürer.
+- **Blok yorumu**: `/*` ile başlar, `*/` ile biter. Birden çok satıra yayılabilir.
+
+PostgreSQL'in SQL standardından ayrıldığı küçük bir nokta var: **blok yorumları iç içe olabilir**. Bu sayede içinde yorum bulunan büyük bir kod parçasını tek seferde yorum içine alabilirsin.
+
+<Sql id="4.1/yorumlar" title="İç içe yorum" caption="İçteki */ dış yorumu kapatmadı. Lexer kaç tane /* açıldığını sayıyor. Geriye sadece 1 + 1 kaldı." />
+
+<Zihin>
+İç içe yorumu **parantez sayar gibi** düşün. Her `/*` sayacı bir artırır, her `*/` bir azaltır. Sayaç sıfıra inince yorum biter. Standart SQL'de sayaç yok: ilk `*/` her şeyi kapatır.
+</Zihin>
+
+Yorumlar lexer'dan sonra yok olur. Bir yorumun içine ne yazarsan yaz, sorgunun anlamını değiştirmez.
+
+## 4.1.6 Operatör önceliği
+
+Okulda öğrendiğin işlem önceliği burada da geçerli: çarpma toplamadan önce yapılır. Ama PostgreSQL'in kurallarının birkaçı matematikten **farklı**. Önce merdivenin tamamına bakalım; yukarıdaki satır daha sıkı bağlanır.
+
+<PrecedenceLadder />
+
+Şimdi parser'ın bir ifadeyi nasıl **kutuladığını** adım adım izle. En içteki kutu önce hesaplanır:
+
+<PrecedenceBoxes />
+
+### Beklediğin gibi olanlar
+
+<Sql id="4.1/oncelik-temel" title="Çarpma önce" />
+
+<Sql id="4.1/oncelik-mantik" title="AND, OR'dan önce" caption="true OR (false AND false) = true. Parantez koyunca sonuç değişti." />
+
+<Sql id="4.1/oncelik-between" title="BETWEEN, = işaretinden önce" caption="Önce 5 BETWEEN 1 AND 10 hesaplandı (true), sonra true = true." />
+
+### Seni şaşırtacak olanlar
+
+**Üs alma soldan gruplanır.** Matematikte `2^3^2` sağdan hesaplanır ve 512 eder. PostgreSQL'de soldan hesaplanır:
+
+<Sql id="4.1/oncelik-us" title="2 ^ 3 ^ 2" />
+
+**Tekli eksi, üs almadan önce gelir.** Matematikte `-2²` = -4. PostgreSQL'de eksi önce 2'ye yapışır, sonra kare alınır:
+
+<Sql id="4.1/oncelik-eksi" title="-2 ^ 2" caption="Hatırla: -2 bir sabit değildi, eksi bir operatördü. Merdivende tekli eksi, ^'nın üstünde." />
+
+**NOT zayıftır.** `NOT 1 = 2` yazınca önce `1 = 2` hesaplanır (false), sonra NOT uygulanır:
+
+<Sql id="4.1/oncelik-not" title="NOT 1 = 2" />
+
+NOT'u sayıya zorla uygulamaya çalışırsan PostgreSQL itiraz eder, çünkü NOT yalnızca boolean değerlerle çalışır:
+
+<Sql id="4.1/oncelik-not-hata" title="(NOT 1) = 2" />
+
+<Ozet>
+Önceliğinden emin olmadığın her yerde **parantez kullan**. Parantez hem hatayı önler hem de kodu okuyan bir sonraki kişiye (altı ay sonraki sana) niyetini söyler. Parantezin hiçbir performans maliyeti yok.
+</Ozet>
+
+<Derin title="Şemaya bağlı operatör">
+Operatörler de tablolar gibi bir şemaya aittir. Bir operatörü şemasıyla birlikte yazman gerekirse `OPERATOR()` sözdizimi var. Bu yazımın önceliği her zaman "diğer operatörler" basamağıdır; içindeki operatör ne olursa olsun.
+
+<Sql id="4.1/operator-sozdizimi" title="OPERATOR()" />
+</Derin>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL bir sorguyu önce **token**'lara böler. Bu işi lexer yapar; tablo var mı yok mu bakmaz.
+- **Tırnaksız** adlar küçük harfe çevrilir. **Çift tırnaklı** adlar olduğu gibi kalır. pgAdmin'de büyük harfli ad verirsen hep tırnakla yazmak zorunda kalırsın.
+- Küçültme yalnızca **A–Z** için. Türkçe büyük harfler (Ş, İ, Ğ...) olduğu gibi kalır.
+- Ad sınırı **63 bayt**; karakter değil. Türkçe harfler 2 bayt. Aşarsan hata değil, kesme ve NOTICE alırsın.
+- **Tek tırnak** değer, **çift tırnak** ad. Metindeki tırnak iki kez yazılır: `'Ali''nin'`.
+- `E'...'` ters bölüyü özel yapar. `$$...$$` hiçbir şeyi kaçırmaz.
+- Tam sayı **integer → bigint → numeric** merdiveniyle tip alır. İki integer'ı bölersen ondalık kısım gider.
+- `-5` sabit değil, operatör + sabit. `-2 ^ 2 = 4`, `2 ^ 3 ^ 2 = 64`.
+- Blok yorumları iç içe olabilir.
+- Emin değilsen **parantez**.
+</Ozet>
+
+<Mulakat>
+**"PostgreSQL'de tablo adları büyük-küçük harfe duyarlı mı?"**
+
+"Tırnaksız yazılırsa hayır: PostgreSQL tırnaksız adları küçük harfe çevirerek saklar, o yüzden `Musteri`, `MUSTERI` ve `musteri` aynı tabloyu gösterir. Ama ad çift tırnakla oluşturulduysa, örneğin pgAdmin üzerinden `"Musteri"` olarak, artık duyarlıdır ve her sorguda aynı şekilde tırnakla yazılması gerekir. Bu yüzden adları her zaman küçük harf ve alt çizgiyle yazmayı tercih ederim. Bir de UTF-8 veritabanında bu küçültme yalnızca ASCII harflerine uygulanır; Türkçe büyük harfler olduğu gibi kalır."
+</Mulakat>
+
+<Mulakat>
+**"Bir sorguda iki tam sayıyı böldüğünde neden yanlış sonuç alırsın?"**
+
+"PostgreSQL ondalık noktası olmayan bir sayı sabitine integer tipi verir ve integer / integer işleminin sonucu da integer olur; ondalık kısım atılır. 7 / 2 = 3 döner. Taraflardan birini numeric'e çevirirsem, örneğin `7::numeric / 2`, doğru sonucu alırım."
+</Mulakat>
+
+<Kaynak page="sql-syntax-lexical.html" label="4.1 Lexical Structure" />
+
+<Gezinti id="4.1" />

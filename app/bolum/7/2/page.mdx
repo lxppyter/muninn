@@ -1,0 +1,205 @@
+export const metadata = {
+  title: "7.2 Tablo İfadeleri",
+  description: "FROM, WHERE, GROUP BY ve HAVING: birleşim türleri, ON ile WHERE farkı, NATURAL ve USING, takma adlar, alt sorgular, tablo fonksiyonları, LATERAL, GROUPING SETS, ROLLUP ve CUBE.",
+};
+
+<Baslik
+  id="7.2"
+  lead="Tablo ifadesi bir tablo hesaplar. FROM yan tümcesiyle başlar; ardından isteğe bağlı WHERE, GROUP BY ve HAVING gelir. Bu yan tümceler bir boru hattı gibi çalışır: her biri bir öncekinin ürettiği tabloyu alır ve dönüştürür. Sonunda elde kalan sanal tablo, seçim listesine (7.3) verilir."
+/>
+
+<Senaryo>
+**Martı Otel**'in üç tablosu var: odalar, misafirler, rezervasyonlar. Müdür her gün başka bir rapor istiyor: "Hangi misafir hangi odada?", "Hiç rezervasyonu olmayan misafir var mı?", "Hangi kat ne kadar ciro yaptı, toplamla birlikte?"
+
+Hepsi aynı soruyla başlıyor: **hangi tablolardan, nasıl birleştirerek?**
+</Senaryo>
+
+<Sql id="7.2/kurulum" title="Odalar, misafirler, rezervasyonlar" caption="301 numaralı odanın rezervasyonu yok; Deniz'in de. 5 numaralı rezervasyona henüz oda atanmadı." />
+
+## FROM ve birleşimler
+
+FROM'da virgülle ayrılmış tablolar **çapraz birleştirilir** (cross join): her satır, diğer tablonun her satırıyla eşlenir.
+
+<Sql id="7.2/virgul" title="Virgül = çapraz birleşim" caption="5 oda × 4 misafir = 20 satır." />
+
+`CROSS JOIN` aynı şeyi açıkça yazar. Küçük bir listeyle her satırı çoğaltmak için kullanışlıdır:
+
+<Sql id="7.2/cross" title="Her İzmirli misafire iki hizmet" />
+
+Asıl iş birleşim koşuluyla yapılır. `JOIN` (yani `INNER JOIN`) yalnızca koşulu sağlayan çiftleri döndürür:
+
+<Sql id="7.2/inner" title="Rezervasyon ve misafir" />
+
+Kolon adları iki tabloda aynıysa `USING` kısa yoldur; ortak kolon sonuçta **bir kez** görünür:
+
+<Sql id="7.2/using" title="USING (misafir_id)" caption="misafir_id tek kolon olarak en başta." />
+
+`NATURAL JOIN`, iki tablodaki **aynı adlı bütün kolonlar** üzerinden USING yapar:
+
+<Sql id="7.2/natural" title="NATURAL JOIN" caption="Bugün doğru: tek ortak kolon misafir_id." />
+
+<Tuzak>
+**NATURAL JOIN, tablolara eklenen bir kolonla sessizce bozulur.** Aşağıda iki tabloya da `notu` adlı bir kolon ekledik. NATURAL JOIN artık `notu` üzerinden de eşleştiriyor; NULL = NULL doğru olmadığı için hiçbir satır kalmıyor. Sorgu değişmedi, hata yok, sonuç boş:
+
+<Sql id="7.2/natural-tuzak" title="Aynı sorgu, bir kolon sonra" caption="5 satırdan 0 satıra." />
+
+Doküman da NATURAL'ı USING'den "çok daha riskli" buluyor. Kalıcı kodda birleşim kolonlarını açıkça yaz.
+</Tuzak>
+
+### Dış birleşimler
+
+`LEFT JOIN`, soldaki tablonun **her** satırını korur. Eşi olmayan satırların sağ tarafı NULL ile doldurulur:
+
+<Sql id="7.2/left" title="Bütün misafirler ve rezervasyonları" caption="Deniz'in rezervasyonu yok ama listede: sağ taraf NULL." />
+
+`RIGHT JOIN` sağ tarafı, `FULL JOIN` iki tarafı da korur:
+
+<Sql id="7.2/full" title="Odalar ve rezervasyonlar, eksiksiz" caption="301'in rezervasyonu yok; 5 numaralı rezervasyonun odası yok. İkisi de sonuçta." />
+
+### ON mu, WHERE mi?
+
+Dış birleşimde koşulu nereye yazdığın sonucu değiştirir. Doküman bunu şöyle söylüyor: ON'daki koşul birleşmeden **önce**, WHERE'deki **sonra** uygulanır. İç birleşimde fark etmez; dış birleşimde çok fark eder.
+
+<Sql id="7.2/on-filtre" title="Koşul ON'da" caption="Dört misafirin hepsi listede; yalnızca 5 Aralık ve sonrasındaki rezervasyonlar eşleşti." />
+
+<Sql id="7.2/where-filtre" title="Aynı koşul WHERE'de" caption="Deniz kayboldu. NULL tarih koşulu geçemedi; LEFT JOIN fiilen INNER JOIN oldu." />
+
+Bu davranışın kullanışlı bir yanı da var: eşi **olmayan** satırları bulmak (anti-join):
+
+<Sql id="7.2/anti" title="Hiç rezervasyonu olmayan misafirler" />
+
+<JoinExplorer />
+
+Bir tablo kendisiyle de birleştirilebilir; o zaman iki takma ad gerekir:
+
+<Sql id="7.2/kendine" title="Aynı şehirden misafir çiftleri" caption="a.misafir_id < b.misafir_id, aynı çiftin iki kez (ve bir misafirin kendisiyle) çıkmasını engelliyor." />
+
+## Takma adlar
+
+Bir tabloya takma ad verdiğinde, sorgunun geri kalanında **asıl adı artık kullanılamaz**:
+
+<Sql id="7.2/takma-ad-hata" title="Takma ad asıl adı gizler" caption="HINT doğru adı söylüyor: m." />
+
+Takma ad kolonlara da ad verebilir; tablonun bütün kolonlarını saymak gerekmez:
+
+<Sql id="7.2/kolon-takma" title="oda AS o(no, k)" caption="İlk iki kolon yeniden adlandırıldı; tip adını korudu." />
+
+## Alt sorgular ve tablo fonksiyonları
+
+FROM'da parantez içindeki bir sorgu, geçici bir tablo gibi kullanılır:
+
+<Sql id="7.2/alt-sorgu" title="Misafir başına toplam" />
+
+Bir `VALUES` listesi de tablo olabilir:
+
+<Sql id="7.2/values-tablo" title="İndirim tablosu, satır içinde" />
+
+Satır kümesi döndüren fonksiyonlar (tablo fonksiyonları) FROM'da tablo gibi kullanılır. `generate_series` ile bir takvim üretip rezervasyonlarla birleştirelim:
+
+<Sql id="7.2/fonksiyon" title="Gün gün dolu oda sayısı" caption="Takvimde olup rezervasyonu olmayan gün de görünürdü: LEFT JOIN." />
+
+`WITH ORDINALITY`, fonksiyonun döndürdüğü her satıra 1'den başlayan bir sıra numarası ekler:
+
+<Sql id="7.2/ordinality" title="WITH ORDINALITY" />
+
+`ROWS FROM (...)` birden çok fonksiyonu yan yana çalıştırır. Kısa kalan sonuç NULL ile tamamlanır:
+
+<Sql id="7.2/rows-from" title="ROWS FROM" caption="Üç oda, iki durum: üçüncü satırın durumu NULL." />
+
+### LATERAL
+
+FROM'daki bir alt sorgu normalde yanındaki tablolara bakamaz. `LATERAL` ile bakabilir; her soldaki satır için yeniden çalışır:
+
+<Sql id="7.2/lateral" title="Her misafirin son rezervasyonu" caption="Alt sorgu her misafir için ayrı çalıştı. LEFT JOIN ... ON true, rezervasyonu olmayan Deniz'i de korudu." />
+
+<Sql id="7.2/lateral-hata" title="LATERAL olmadan" caption="HINT ne yapman gerektiğini söylüyor." />
+
+## WHERE
+
+WHERE, FROM'un ürettiği tablodaki her satır için koşulu değerlendirir; yalnızca sonucu **doğru** olanlar kalır. Yanlış ve NULL olanlar elenir (bkz. 6.3'teki NULL tuzağı). Dış birleşimlerde ON koşulunun WHERE ile aynı şey olmadığını yukarıda gördük.
+
+## GROUP BY ve HAVING
+
+GROUP BY, aynı değerlere sahip satırları tek bir grup satırına indirger. Gruplanmayan bir kolon ancak bir toplama fonksiyonunun içinde kullanılabilir:
+
+<Sql id="7.2/group-hata" title="giris gruplanmadı" />
+
+Bir istisna var: tablonun **birincil anahtarına** göre gruplarsan, o tablonun diğer kolonları da kullanılabilir, çünkü anahtar onları tek başına belirler:
+
+<Sql id="7.2/group" title="misafir_id'ye göre grupla, ad'ı da göster" caption="m.ad GROUP BY'da yok, ama m.misafir_id birincil anahtar." />
+
+HAVING, gruplamadan sonra grupları eler:
+
+<Sql id="7.2/having" title="5000 TL'den fazla harcayanlar" />
+
+Toplama fonksiyonu olup GROUP BY olmayan bir sorgu her zaman **tek bir grup satırı** döndürür; hiç satır olmasa bile:
+
+<Sql id="7.2/tek-grup" title="Ocak rezervasyonları" caption="Hiç satır yok, ama sonuç bir satır: count 0, sum NULL." />
+
+PostgreSQL 19 dokümanı GROUP BY ifadelerinin toplama ya da pencere fonksiyonu içeremeyeceğini açıkça yazıyor:
+
+<Sql id="7.2/group-agg-hata" title="GROUP BY sum(...)" />
+
+## GROUPING SETS, ROLLUP, CUBE
+
+Tek sorguda birden çok gruplama yapmak için. `ROLLUP (kat, tip)` şu gruplamaları birlikte yapar: (kat, tip), (kat) ve () yani genel toplam:
+
+<Sql id="7.2/rollup" title="Kat ve tip cirosu, ara toplamlarla" caption="tip'i NULL olan satırlar kat toplamı; ikisi NULL olan genel toplam. Odası olmayan 5 numaralı rezervasyon iç birleşimde düştü. Sıralamada 'çift'in 'tek'ten sonra gelmesi, örnek veritabanının C.UTF-8 harmanlamasından: ç, z'den sonra sıralanıyor." />
+
+`GROUPING SETS` istediğin gruplamaları tek tek sayar. `GROUPING()` fonksiyonu bir satırın hangi gruplamadan geldiğini söyler; ara toplamdaki NULL ile verideki NULL'u ayırmanın yolu budur:
+
+<Sql id="7.2/grouping-sets" title="Kat bazında, tip bazında, genel" caption="g: 1 = tip toplanmış (kat satırı), 2 = kat toplanmış (tip satırı), 3 = ikisi de (genel toplam)." />
+
+`CUBE (kat, tip)` bütün alt kümeleri yapar: (kat, tip), (kat), (tip), ():
+
+<Sql id="7.2/cube" title="CUBE kaç satır üretir?" caption="4 ayrıntı + 2 kat + 3 tip + 1 genel = 10." />
+
+GROUP BY'da birden çok ROLLUP yazarsan, bunların çarpımı alınır ve aynı gruplama birden çok kez çıkabilir. `GROUP BY DISTINCT` tekrar eden gruplamaları atar:
+
+<Sql id="7.2/group-distinct" title="Tekrarlı ve DISTINCT" />
+
+<Derin title="Pencere fonksiyonları ne zaman çalışır?">
+Pencere fonksiyonları (3.5, 4.2.8) gruplama ve HAVING'den **sonra** çalışır. Sorguda GROUP BY varsa pencere fonksiyonu tek tek satırları değil, **grup satırlarını** görür. Bu yüzden `rank() OVER (ORDER BY sum(tutar) DESC)` geçerlidir:
+
+<Sql id="7.2/pencere" title="Misafirleri harcamaya göre sırala" />
+
+Pencere fonksiyonunun içindeki ORDER BY, sonucun sırasını belirlemez; sonuç sırası için sorgunun sonuna ayrıca ORDER BY yazılır.
+</Derin>
+
+<Zihin title="Zihnindeki resim: resepsiyon defterleri">
+- **CROSS JOIN:** Oda defterindeki her satırı misafir defterindeki her satırla yan yana koymak.
+- **INNER JOIN:** Yalnızca birbirine kaydı düşen sayfaları eşleştirmek.
+- **LEFT JOIN:** Oda defterinin her sayfasını masaya koy; eşi olan rezervasyonu yanına iliştir, olmayanın yanına boş bir kâğıt.
+- **ON ile WHERE:** ON, "hangi kâğıdı iliştireceğim?" sorusu; WHERE, "masadan hangi sayfaları kaldıracağım?" sorusu. Boş kâğıtlı sayfalar WHERE'e takılır.
+- **LATERAL:** Her oda sayfası için ayrı bir küçük arama yapmak.
+- **ROLLUP:** Raporun altına önce kat toplamlarını, en alta genel toplamı yazmak.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Tablo ifadesi: **FROM → WHERE → GROUP BY → HAVING**; her adım bir öncekinin tablosunu dönüştürür.
+- Virgül ve CROSS JOIN her satırı her satırla eşler. INNER yalnızca eşleşenleri, LEFT/RIGHT/FULL ilgili tarafın eşsiz satırlarını da (NULL ile) döndürür.
+- **Dış birleşimde ON ile WHERE aynı değildir**: ON birleşmeden önce, WHERE sonra uygulanır. Sağ tabloya WHERE koşulu LEFT JOIN'i INNER'a çevirebilir.
+- `USING` ortak kolonu bir kez verir. **NATURAL** eklenen bir kolonla sessizce bozulur; kalıcı kodda kullanma.
+- Takma ad tablonun asıl adını gizler.
+- FROM'da alt sorgu, VALUES ve tablo fonksiyonları (`generate_series`, `unnest`, `WITH ORDINALITY`, `ROWS FROM`) kullanılabilir. Soldaki tabloya bakan alt sorgu için **LATERAL**.
+- Gruplanmayan kolon yalnızca toplama içinde kullanılır; birincil anahtara göre gruplamak tablonun diğer kolonlarını serbest bırakır.
+- `ROLLUP`, `CUBE`, `GROUPING SETS` tek sorguda ara ve genel toplamlar üretir; `GROUPING()` hangi satırın toplam olduğunu söyler.
+</Ozet>
+
+<Mulakat>
+**"LEFT JOIN yaptım ama sonuçta sol tablonun bazı satırları yok. Neden olabilir?"**
+
+"En sık sebep, sağ tablonun bir kolonuna WHERE'de koşul yazmak. Eşi olmayan satırlarda sağ tarafın kolonları NULL olur ve WHERE r.tarih >= ... gibi bir koşul NULL için doğru olmadığından o satırlar elenir; LEFT JOIN fiilen INNER JOIN'e döner. Koşulu ON'a taşırım; eşi olmayan satırları da istiyorsam WHERE'de r.kolon IS NULL OR ... yazarım. Bir diğer sebep, sonradan eklenen başka bir INNER JOIN'in NULL'lu satırları düşürmesidir."
+</Mulakat>
+
+<Mulakat>
+**"Her müşterinin son siparişini nasıl getirirsin?"**
+
+"İki yaygın yol var. Birincisi LEFT JOIN LATERAL: her müşteri için ORDER BY tarih DESC LIMIT 1 olan bir alt sorgu; (musteri_id, tarih) üzerinde bir indeks varsa çok hızlıdır ve siparişi olmayan müşteriler de korunur. İkincisi pencere fonksiyonu: row_number() OVER (PARTITION BY musteri_id ORDER BY tarih DESC) ile numaralayıp 1 olanları almak; bütün tabloyu taramak gerektiğinde iyidir. PostgreSQL'e özgü DISTINCT ON (musteri_id) ... ORDER BY musteri_id, tarih DESC de kısa bir alternatiftir."
+</Mulakat>
+
+<Kaynak page="queries-table-expressions.html" label="7.2 Table Expressions" />
+
+<Gezinti id="7.2" />

@@ -1,0 +1,62 @@
+export const metadata = {
+  title: "8.4 İkili Veri Tipleri",
+  description: "bytea: ham baytları saklamak, hex gösterimi, metin ile bayt farkı, base64'e çevirme, sıfır baytı ve büyük dosyaları veritabanında tutmanın bedeli.",
+};
+
+<Baslik
+  id="8.4"
+  lead="bytea, ham baytlardan oluşan bir dizi saklar: bir resim, bir imza, şifrelenmiş bir değer. Metinden farkı, baytların hiçbir karakter kodlamasına uymak zorunda olmamasıdır."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da kurye, teslimatta alıcının imzasını alıyor; imza küçük bir PNG resmi olarak saklanıyor. Örnekteki 8 bayt, her PNG dosyasının başındaki imzadır.
+</Senaryo>
+
+<Sql id="8.4/kurulum" title="Teslim imzaları" />
+
+## Baytlar nasıl görünür?
+
+bytea değerleri varsayılan olarak **hex** biçiminde gösterilir: `\x` ve ardından her bayt için iki onaltılık rakam.
+
+<Sql id="8.4/hex" title="8 bayt" caption="Saklanan boyut: 8 bayt veri + 1 bayt başlık." />
+
+Bir metni bytea'ya çevirmek, onun karakter kodlamasındaki (burada UTF-8) baytlarını verir:
+
+<Sql id="8.4/metin-bayt" title="Bir harf, iki bayt" />
+
+Baytları JSON ya da e-posta gibi metin taşıyan bir ortama koymak için `encode` ve `decode` kullanılır:
+
+<Sql id="8.4/base64" title="base64'e ve geri" />
+
+## Metin neden yetmez?
+
+Metin tipleri yalnızca geçerli karakterleri saklayabilir. Ham veride rastgele baytlar olur; örneğin sıfır baytı (0x00). Bu bayt hiçbir metin değerinde bulunamaz:
+
+<Sql id="8.4/sifir-bayt" title="Sıfır baytı metne çevrilemiyor" />
+
+bytea ise her baytı kabul eder; karşılaştırma ve sıralama da yerel ayara değil, bayt değerlerine göre yapılır.
+
+<Tuzak>
+**Büyük dosyaları bytea'da tutmak.** bytea en fazla 1 GB olabilir, ama sorun sınırdan önce başlar. Her dosya tabloda, WAL'da, replikalarda ve her yedekte tekrar yer kaplar. Değer genelde bütün olarak okunup belleğe alınır. Kullanıcıların yüklediği resimler, PDF'ler gibi büyük dosyalar genelde bir dosya deposunda (nesne depolama) tutulur; veritabanında yalnızca yolu, boyutu ve özeti (hash) saklanır. bytea, imza, küçük resim ya da şifrelenmiş anahtar gibi küçük değerler için uygundur.
+</Tuzak>
+
+Çok büyük ikili veriyi parça parça okuyup yazmak gerekiyorsa PostgreSQL'in **büyük nesne** (large object) özelliği de vardır. Ama yönetimi zordur: büyük nesneler tablodan ayrı saklanır ve satır silinince kendiliğinden silinmez.
+
+## Akılda kalsın
+
+<Ozet>
+- bytea her baytı saklar; sıfır baytı dahil. Metin tipleri yalnızca geçerli karakterleri saklar.
+- Varsayılan gösterim hex'tir: `\x89504e47...`
+- `encode(veri, 'base64')` ve `decode(metin, 'base64')` ile metin ortamlarına taşınır.
+- Küçük ikili değerler için uygundur. Büyük dosyalar dışarıda tutulur, veritabanında yolu saklanır.
+</Ozet>
+
+<Mulakat>
+**"Kullanıcıların yüklediği profil resimlerini veritabanında mı tutarsın?"**
+
+"Genelde hayır. bytea ile tutulabilir, ama her resim tabloyu, WAL'ı, replikaları ve her yedeği büyütür. Yedekten geri dönme süresi de uzar. Resimleri bir nesne deposunda tutar, veritabanında anahtarını, boyutunu ve hash'ini saklarım. Resimler çok küçükse ve verinin işlemsel olarak tutarlı olması gerekiyorsa, örneğin bir teslim imzası, bytea mantıklıdır."
+</Mulakat>
+
+<Kaynak page="datatype-binary.html" label="8.4 Binary Data Types" />
+
+<Gezinti id="8.4" />

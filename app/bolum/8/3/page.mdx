@@ -1,0 +1,87 @@
+export const metadata = {
+  title: "8.3 Karakter Tipleri",
+  description: "text, varchar(n) ve char(n): uzunluk sınırı, karakter ve bayt farkı, sessiz kırpma, char(n)'in boşluk dolgusu, diskteki boyut ve sistem kataloglarındaki name tipi.",
+};
+
+<Baslik
+  id="8.3"
+  lead="PostgreSQL'de üç metin tipi var: sınırsız text, en fazla n karakterlik varchar(n) ve boşlukla n karaktere tamamlanan char(n). Performans farkları yoktur; aralarındaki fark kuralları ve davranışlarıdır."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in hayvan kartında üç metin alanı var: en fazla 10 karakterlik bir **ad**, eski sistemden kalma 5 karakterlik bir **tür** kodu ve serbest **notlar**.
+</Senaryo>
+
+<Sql id="8.3/kurulum" title="Hayvan kartı" />
+
+## Hangisi, ne zaman?
+
+| Tip | Davranış | Ne zaman |
+|---|---|---|
+| `text` | Uzunluk sınırı yok | Varsayılan seçim |
+| `varchar(n)` | En fazla n karakter | Gerçek bir iş kuralı varsa |
+| `char(n)` | Boşlukla n'e tamamlanır | Neredeyse hiçbir zaman |
+
+Üçü de diskte aynı biçimde saklanır; birinin diğerinden hızlı olduğu bir durum yoktur. Doküman, çoğu durumda `text` ya da `varchar` kullanılmasını önerir.
+
+## varchar(n)
+
+n, **karakter** sayısıdır, bayt değil. Fazla uzun bir değer hata verir:
+
+<Sql id="8.3/uzun-hata" title="13 karakterlik ad" />
+
+Tek istisna, fazlalığın yalnızca boşluk olmasıdır; o zaman değer n'e kırpılır. Kalan boşluklar ise değerin parçası olarak saklanır:
+
+<Sql id="8.3/fazla-bosluk" title="Sondaki boşluklar" caption="Fındık + 6 boşluk = 12 karakter; 10'a kırpıldı, 4 boşluk kaldı." />
+
+Açık bir dönüşüm ise hata vermeden kırpar:
+
+<Sql id="8.3/cast-kirpma" title="::varchar(10)" />
+
+<Tuzak>
+**`::varchar(n)` veriyi sessizce keser.** INSERT uzun bir değeri reddeder; ama sorgu içinde `ad::varchar(10)` yazılırsa fazlası uyarısız atılır. Bir göç (migration) betiğinde böyle bir dönüşüm, uzun isimleri kimse fark etmeden kısaltabilir. Uzunluk sınırını korumak istiyorsan dönüştürme; kolonun kendisinin hata vermesine izin ver ya da `CHECK (length(ad) <= 10)` kullan.
+</Tuzak>
+
+Karakter ile bayt aynı şey değildir. UTF-8'de ı, ş, ğ gibi harfler 2 bayttır:
+
+<Sql id="8.3/karakter-bayt" title="length ve octet_length" />
+
+## char(n)
+
+`char(n)`, kısa değerleri **boşlukla** n karaktere tamamlar. Bu boşluklar anlamsız sayılır: uzunluğa katılmaz, metne dönüştürülünce atılır, karşılaştırmada yok sayılır:
+
+<Sql id="8.3/char-dolgu" title="char(5) değerleri" caption="'kedi ' saklandı ama uzunluğu 4; birleştirmede boşluk kayboldu." />
+
+<Sql id="8.3/char-karsilastirma" title="Sondaki boşluklar eşit mi?" />
+
+Bu kurallar şaşırtıcıdır ve char(n) dolgu yüzünden daha fazla yer kaplar. Sabit uzunluklu kodlar için bile `text` ya da `varchar(n)` ile bir CHECK kısıtı daha açıktır.
+
+## Diskteki boyut
+
+126 bayta kadar olan değerler 1 baytlık bir başlıkla saklanır; daha uzunlarda başlık 4 bayttır. Çok uzun değerler sıkıştırılır ve gerekirse ayrı bir yere taşınır (TOAST). Bir değer en fazla yaklaşık 1 GB olabilir.
+
+<Sql id="8.3/boyut" title="Saklanan boyut" caption="'Pamuk': 5 bayt + 1 bayt başlık. 'kuş  ' dolgusuyla birlikte 7 bayt." />
+
+Sistem kataloglarında nesne adları için `name` adlı özel bir tip kullanılır: 64 baytlık sabit bir alan. Tablo ve kolon adlarının en fazla 63 bayt olmasının nedeni budur (4.1). Uzun adlar hata vermeden kırpılır:
+
+<Sql id="8.3/name-tipi" title="name tipi" />
+
+## Akılda kalsın
+
+<Ozet>
+- Varsayılan seçim `text`. `varchar(n)` yalnızca gerçek bir uzunluk kuralı varsa.
+- Üç tip arasında hız farkı yok; char(n) dolgu yüzünden daha fazla yer kaplar.
+- n karakter sayısıdır. Fazla uzun değer hata verir; ama `::varchar(n)` sessizce kırpar.
+- char(n)'deki sondaki boşluklar uzunlukta, birleştirmede ve karşılaştırmada yok sayılır.
+- Katalogdaki `name` tipi 63 bayttır; uzun nesne adları kırpılır.
+</Ozet>
+
+<Mulakat>
+**"text ile varchar(255) arasında performans farkı var mı? Hangisini seçersin?"**
+
+"PostgreSQL'de yok; ikisi de aynı biçimde saklanır, varchar(n) yalnızca bir uzunluk denetimi ekler. 255 gibi sınırlar başka veritabanlarından gelen bir alışkanlık. Gerçek bir iş kuralı yoksa text seçerim. Kural varsa varchar(n) ya da daha esnek olduğu için text ile bir CHECK kısıtı kullanırım: CHECK eklemek tabloyu yeniden yazmaz, yalnızca bir kez tarar. varchar(n)'in sınırını artırmak ya da text'e çevirmek de yeniden yazmaz; ama sınırı azaltmak bütün tabloyu yeniden yazar."
+</Mulakat>
+
+<Kaynak page="datatype-character.html" label="8.3 Character Types" />
+
+<Gezinti id="8.3" />

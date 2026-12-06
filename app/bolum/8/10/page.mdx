@@ -1,0 +1,50 @@
+export const metadata = {
+  title: "8.10 Bit Dizisi Tipleri",
+  description: "bit(n) ve bit varying(n): 1 ve 0'lardan oluşan diziler, bit işlemleriyle bayrak sorgulamak, uzunluk hatası ve çoğu durumda neden ayrı boolean kolonların daha iyi olduğu.",
+};
+
+<Baslik
+  id="8.10"
+  lead="Bit dizisi tipleri 1 ve 0'lardan oluşan dizileri saklar: bit(n) tam n bit, bit varying(n) en fazla n bit. Uygulama tablolarında nadiren gerekir."
+/>
+
+<Senaryo>
+**Martı Otel**'de her odanın dört özelliği var: deniz manzarası, balkon, jakuzi ve sigara içilebilir. Bir geliştirici bunları tek bir `bit(4)` kolonuna sığdırmayı öneriyor; her bit bir özellik.
+</Senaryo>
+
+<Sql id="8.10/bayraklar" title="Balkonlu odalar" caption="İkinci bit balkon. & ile o bit seçilip kontrol edildi." />
+
+`bit(n)` tam olarak n bit ister; eksik ya da fazla bit reddedilir:
+
+<Sql id="8.10/uzunluk-hata" title="Üç bitlik değer" />
+
+## Ne zaman, ne yerine?
+
+Çalışıyor, ama sorgu okunaksız: `B'0100'`'ün "balkon" olduğunu bilmek için bit sırasını ezberlemek gerekir. Yeni bir özellik eklemek kolonun uzunluğunu değiştirmek demektir. Özellikler genellikle şöyle saklanmalıdır:
+
+- Birkaç sabit evet-hayır özelliği: ayrı **boolean** kolonlar (8.6). `WHERE balkon` herkesin okuyabildiği bir sorgudur.
+- Sayısı değişen özellikler: bir **özellik tablosu** ve bağlantı tablosu, ya da bir **dizi** (8.15).
+
+Bit dizileri, verinin kendisi bit düzeyinde olduğunda anlamlıdır: bir protokolden gelen bayrak alanı ya da bir bit maskesi gibi.
+
+<Tuzak>
+**Yer kazanmak için boolean'ları bit dizisine paketlemek.** Kazanç çok küçüktür: PostgreSQL ardışık boolean kolonları zaten 1'er bayt saklar. Karşılığında sorgular okunaksızlaşır, planlayıcı her özellik için ayrı istatistik tutamaz ve bit sırasındaki tek bir karışıklık bütün veriyi yanlış yorumlatır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `bit(n)` tam n bit, `bit varying(n)` en fazla n bit saklar.
+- `&`, `|`, `#` gibi bit işlemleriyle tek tek bitler sorgulanabilir.
+- Evet-hayır özellikleri için ayrı boolean kolonlar çok daha okunaklıdır.
+</Ozet>
+
+<Mulakat>
+**"Bir tablodaki on evet-hayır alanını tek bir bit(10) kolonunda toplamak iyi bir fikir mi?"**
+
+"Genelde hayır. Yer kazancı küçük, çünkü boolean zaten 1 bayt. Buna karşılık her sorguda bit maskesi yazmak gerekir, planlayıcı her alan için ayrı istatistik tutamaz ve yeni bir alan eklemek kolonun tipini değiştirmek demektir. Ayrı boolean kolonlar kullanırım. Bit dizisini yalnızca veri gerçekten bit düzeyinde geliyorsa, örneğin bir cihazdan gelen bayrak alanı olarak düşünürüm."
+</Mulakat>
+
+<Kaynak page="datatype-bit.html" label="8.10 Bit String Types" />
+
+<Gezinti id="8.10" />

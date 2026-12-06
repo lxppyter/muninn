@@ -1,0 +1,59 @@
+export const metadata = {
+  title: "8.19 Nesne Tanımlayıcı Tipleri",
+  description: "oid, regclass, regtype ve diğer reg* tipleri: sistem kataloglarındaki nesne numaraları; ad ile OID arasında çeviri, pg_locks gibi görünümleri okunur hâle getirmek ve kendi tablolarında OID saklamamak.",
+};
+
+<Baslik
+  id="8.19"
+  lead="PostgreSQL her nesneye (tablo, indeks, tip, fonksiyon) bir OID numarası verir. Sistem katalogları birbirine bu numaralarla bağlanır. regclass, regtype gibi tipler bu numaraları adlara, adları numaralara çevirir. Bu, tamamen bir DBA tipidir."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun DBA'sı `gonderi` tablosunu sistem katalogları üzerinden inceliyor: kilit görünümünde hangi tablo kilitli, bir tip adının tam karşılığı ne?
+</Senaryo>
+
+<Sql id="8.19/kurulum" title="gonderi tablosu" />
+
+## regclass: adı OID'ye çevirmek
+
+Bir tablo adını `::regclass` ile çevirmek, `pg_class` içinde onu aramakla aynıdır. Sonuç bir OID'dir ama ad olarak gösterilir:
+
+<Sql id="8.19/regclass" title="'gonderi'::regclass" caption="Görünen ad gonderi, arkasındaki değer pg_class'taki OID." />
+
+Ters yönde de çalışır: kataloglarda bir OID kolonu `::regclass` ile çevrilince okunur bir ada dönüşür. `pg_locks` gibi görünümleri okurken bu sürekli kullanılır:
+
+<Sql id="8.19/kilitler" title="Hangi tablo kilitli?" caption="relation kolonu bir OID; ::regclass onu tablo adına çevirdi. Koşulda ters yönde, ad OID'ye çevrildi." />
+
+Var olmayan bir ad çevrilmek istenirse hata verir. Bu, yazım hatalarını erkenden yakalar:
+
+<Sql id="8.19/yok-hata" title="'gonderiler'" />
+
+## Diğer reg* tipleri
+
+`regtype` tip adlarını, `regproc` ve `regprocedure` fonksiyonları, `regrole` rolleri, `regnamespace` şemaları çevirir. Kısa ya da takma bir tip adının tam karşılığını görmek için kullanışlıdır:
+
+<Sql id="8.19/regtype" title="Tipin tam adı" />
+
+<Tuzak>
+**Kendi tablolarında OID saklamak.** OID'ler sunucunun iç numaralarıdır: dump alıp başka bir sunucuya yüklediğinde nesneler yeni OID'ler alır, saklanan numaralar artık hiçbir şeyi göstermez. Bir tabloya başvurman gerekiyorsa adını sakla; OID'leri yalnızca sorgu içinde, kataloglarla birleştirirken kullan. Ayrıca `::regclass` çevirisi `search_path`'e bağlıdır: başka bir şemadaki tablo için `'sema.tablo'::regclass` yaz.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Her nesnenin bir OID'si vardır; sistem katalogları birbirine bu numaralarla bağlanır.
+- `'ad'::regclass` adı OID'ye, `oid::regclass` OID'yi ada çevirir.
+- `pg_locks`, `pg_stat_*` gibi görünümleri okurken `relation::regclass` sürekli kullanılır.
+- regtype, regproc, regrole, regnamespace diğer nesneler içindir.
+- OID'leri kalıcı olarak saklama; dump/restore sonrası değişir.
+</Ozet>
+
+<Mulakat>
+**"pg_locks'ta relation kolonu bir sayı. Hangi tablonun kilitli olduğunu nasıl görürsün?"**
+
+"relation kolonu tablonun OID'sidir; relation::regclass yazınca tablo adı, gerekiyorsa şemasıyla birlikte görünür. Tersine, belirli bir tabloyu ararken WHERE relation = 'gonderi'::regclass yazarım; bu pg_class ile birleştirmekten kısadır ve ad yanlışsa hemen hata verir. Aynı yöntemi pg_stat_user_tables, pg_index gibi OID taşıyan bütün kataloglarda kullanırım. Fonksiyonlar için regprocedure, roller için regrole aynı işi görür."
+</Mulakat>
+
+<Kaynak page="datatype-oid.html" label="8.19 Object Identifier Types" />
+
+<Gezinti id="8.19" />

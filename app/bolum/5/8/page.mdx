@@ -1,0 +1,260 @@
+export const metadata = {
+  title: "5.8 Tabloları Değiştirme",
+  description: "ALTER TABLE ile kolon ve kısıt eklemek, silmek, varsayılanı ve tipi değiştirmek, yeniden adlandırmak; hangisi anında biter, hangisi tabloyu yeniden yazar.",
+};
+
+<Baslik
+  id="5.8"
+  lead="Tabloyu oluşturdun, içi doldu, uygulama yayında. Sonra istekler değişir: yeni bir kolon, yeni bir kural, daha geniş bir tip. Tabloyu silip yeniden oluşturmak, dolu bir tabloda ve başka nesnelerin ona bağlı olduğu bir veritabanında seçenek değil. ALTER TABLE, tablonun içindeki veriyi değil tanımını değiştirir."
+/>
+
+<Senaryo>
+**Cüzdan** büyüdü: 100.000 hesap var ve uygulama gece gündüz çalışıyor. Ürün ekibinden bir liste geldi:
+
+- Hesaplara e-posta ve para birimi eklensin. Bütün mevcut hesaplar TRY.
+- Bakiye hiçbir zaman eksi olmasın. (Eski bir hatadan kalma birkaç eksi hesap var.)
+- Telefon numaraları metin değil sayı olarak tutulsun.
+- `sahibi` kolonunun adı `musteri_adi` olsun.
+
+Veritabanı yöneticisi olarak her maddeye iki soru soruyorsun: **Bu komut ne yapar?** ve **Çalışırken uygulamayı ne kadar bekletir?**
+</Senaryo>
+
+Bu bölümün bütün örnekleri, 100.000 satırlık bu tablo üzerinde çalışıyor:
+
+<Sql id="5.8/kurulum" title="Cüzdan'ın hesap tablosu" />
+
+Doküman bu bölümde sekiz işlem sayıyor: kolon eklemek ve silmek, kısıt eklemek ve silmek, varsayılanı değiştirmek, tipi değiştirmek, kolonu ve tabloyu yeniden adlandırmak. Hepsi `ALTER TABLE` ile yapılıyor.
+
+## Kolon eklemek
+
+<Sql id="5.8/kolon-ekle" title="E-posta kolonu" caption="Varsayılan vermediğimiz için yeni kolon bütün satırlarda NULL." />
+
+Doküman yeni kolonun, verilen varsayılan değerle (varsayılan yoksa NULL) dolduğunu söylüyor. Para birimini bir varsayılanla ekleyelim:
+
+<Sql id="5.8/sabit-varsayilan" title="Para birimi, varsayılan TRY" caption="100.000 satırın hepsinde TRY var. NOT NULL kısıtı da sorunsuz eklendi, çünkü hiçbir satır boş kalmadı." />
+
+Bu komut 100.000 satırı tek tek güncelledi mi? Doküman bir ipucu veriyor: **sabit** bir varsayılanla kolon eklemek satırları güncellemez. Varsayılan, satır bir sonraki okunduğunda döndürülür ve tablo bir gün yeniden yazılınca satırlara işlenir. Bu yüzden komut büyük tablolarda bile çok hızlıdır.
+
+Değerin nerede durduğunu katalogda görebiliriz:
+
+<Sql id="5.8/missing-deger" title="Satırlarda olmayan değer" caption="para_birimi için PostgreSQL 'eksik değer' (missing value) olarak TRY'ı sakladı. Eski satırlarda bu kolon hiç yok; okunurken buradan dolduruluyor. eposta'nın varsayılanı NULL olduğu için saklanacak bir şey yok." />
+
+Değer **değişken** (volatile) olunca durum değişir. Doküman örnek olarak `clock_timestamp()`'ı veriyor: her satır, `ALTER TABLE` çalışırken hesaplanan kendi değeriyle güncellenmek zorunda.
+
+<Sql id="5.8/degisken-varsayilan" title="Her satıra ayrı zaman" caption="Satırlar farklı değerler aldı: her biri yazıldığı ana göre. Bunun için PostgreSQL bütün tabloyu yeniden yazdı." />
+
+`now()` ise 5.2'den hatırladığın gibi işlem başına **tek** bir değer verir. Değişken sayılmaz, sabit gibi davranır:
+
+<Sql id="5.8/now-varsayilan" title="now() ile" caption="100.000 satırda tek bir değer. Tablo yeniden yazılmadı." />
+
+Doküman bir öneri de ekliyor: değişken bir varsayılanla ekleyeceğin kolonu zaten çoğunlukla farklı değerlerle dolduracaksan, kolonu **varsayılansız** ekle, değerleri `UPDATE` ile yaz, varsayılanı sonra ekle.
+
+### Kolonla birlikte kısıt
+
+`CREATE TABLE`'da bir kolona yazabildiğin her şeyi burada da yazabilirsin. Ama varsayılan değer kısıta uymalı, yoksa ekleme başarısız olur:
+
+<Sql id="5.8/kisitli-kolon" title="Varsayılan 0, kısıt > 0" caption="5.5'teki kural burada da geçerli: kısıt, değer varsayılandan gelse de kontrol edilir." />
+
+<Sql id="5.8/kisitli-kolon-tamam" title="Varsayılan 5000" />
+
+## Hangi ALTER ne kadar iş yapar?
+
+Sabit ve değişken varsayılanın farkı, ALTER TABLE'ın asıl sorusunu gösteriyor: komut yalnızca **katalogu** mu değiştiriyor, yoksa **satırlara** da dokunuyor mu? Doküman yalnızca varsayılan için söylüyor; geri kalanını sunucuda ölçtük.
+
+Aşağıdaki her komut, 20.000 satırlık taze bir tablo kopyası üzerinde bir işlemde çalıştırılıp geri alındı. Tablonun disk dosyası değiştiyse **yeniden yazıldı**, tabloda sıralı tarama yapıldıysa **satırlar okundu**:
+
+<AlterCost />
+
+Üç tür iş var:
+
+- **Yalnızca katalog:** Anında biter. Kolon eklemek (sabit varsayılanla), silmek, varsayılan değiştirmek, yeniden adlandırmak, tipi diskteki biçimi değiştirmeden genişletmek.
+- **Satırları okur:** Mevcut veriyi kontrol etmesi gerekir. Kısıt eklemek ve `SET NOT NULL`. Tablo büyüdükçe uzar.
+- **Tabloyu yeniden yazar:** Her satır yeni bir dosyaya yazılır. Değişken varsayılan, STORED üretilen kolon, saklama biçimini değiştiren tip değişikliği. En pahalısı bu.
+
+<Tuzak>
+**Neredeyse her ALTER TABLE, tabloyu okumayı bile engelleyen bir kilit alır.** Görseldeki `AccessExclusiveLock` bu. Bir anlık bir katalog değişikliğinde bunu kimse fark etmez. Ama 100 milyon satırlık bir tabloyu yeniden yazan bir ALTER, yazma süresi boyunca o tabloya gelen **her sorguyu** bekletir. Uygulama "donmuş" görünür.
+
+Kilidi aynı işlemin içinden görebiliriz:
+
+<Sql id="5.8/kilit" title="Varsayılanı değiştirirken alınan kilit" caption="En masum görünen işlem bile en güçlü kilidi aldı. Kilitler ve bekleme 13. bölümün konusu." />
+
+Bu yüzden büyük tablolarda ALTER TABLE, trafiğin az olduğu bir saate planlanır ve önce "bu komut tabloyu yeniden yazacak mı?" sorusu sorulur.
+</Tuzak>
+
+## Kolon silmek
+
+<Sql id="5.8/kolon-sil" title="kayit_ani kolonunu silmek" caption="Kolon gitmedi, 'silindi' diye işaretlendi ve adı değişti. Satırlardaki veri tablo yeniden yazılana kadar diskte kalır. Bu yüzden DROP COLUMN anında biter, ama disk alanını hemen geri vermez." />
+
+Doküman: kolondaki veri kaybolur ve kolonu içeren tablo kısıtları da silinir. Ama kolona **başka bir tablonun yabancı anahtarı** bağlıysa PostgreSQL o kısıtı sessizce silmez.
+
+Patili Kliniği'nde hayvanlar sahiplerine TC numarasıyla bağlı:
+
+<Sql id="5.8/klinik-kurulum" title="Sahip ve hayvan" />
+
+<Sql id="5.8/fk-kolon-sil" title="Bağlı kolonu silmek" caption="DETAIL neyin bağlı olduğunu, HINT ne yapılabileceğini söylüyor." />
+
+`CASCADE`, kolona bağlı her şeyin de silinmesine izin verir:
+
+<Sql id="5.8/fk-kolon-cascade" title="CASCADE ile" caption="NOTICE: hayvan tablosundaki yabancı anahtar da silindi. Bağımlılık takibi 5.16'nın konusu." />
+
+<Tuzak>
+**CASCADE sessizce bir kuralı kaldırır.** Komut başarılı oldu ve yalnızca bir NOTICE bıraktı. Artık hayvan tablosunda kimse sahibin var olup olmadığını kontrol etmiyor:
+
+<Sql id="5.8/cascade-sonrasi" title="Olmayan sahibe hayvan" caption="999 numaralı bir sahip yok, yine de kabul edildi. CASCADE yazmadan önce, neyi sileceğini görmek için önce CASCADE'siz çalıştırıp DETAIL'i oku." />
+</Tuzak>
+
+## Kısıt eklemek
+
+Ürün ekibinin ikinci isteği: bakiye eksi olmasın. Doküman tablo kısıtı sözdizimini kullanıyor:
+
+<Sql id="5.8/kisit-ekle-hata" title="Kısıtı eklemek" caption="Doküman: kısıt hemen kontrol edilir; tablo verisi, kısıt eklenmeden önce ona uymalı. 42 numaralı hesap eksiye düşmüştü." />
+
+Hata hangi satırın sorunlu olduğunu söylemiyor. Bulmak sana düşüyor:
+
+<Sql id="5.8/eksi-hesaplar" title="Kurala uymayan hesaplar" />
+
+### NOT VALID: önce yeni satırları koru
+
+Gerçek hayatta sorunlu satırları düzeltmek zaman alabilir: müşteriyle konuşmak, muhasebeye sormak gerekir. Bu sırada yeni eksi hesapların oluşmasını durdurmak istersin. Bunun için `NOT VALID` var (doküman bu bölümde ondan söz etmiyor; ALTER TABLE başvuru sayfasında anlatılıyor):
+
+<Sql id="5.8/not-valid" title="NOT VALID ile eklemek" caption="Kısıt eklendi ama 'doğrulanmadı' (convalidated = f) olarak işaretlendi. Mevcut satırlara bakılmadı." />
+
+<Sql id="5.8/not-valid-yeni-satir" title="Yeni eksi hesap" caption="Yeni ve güncellenen satırlar kontrol ediliyor." />
+
+<Sql id="5.8/not-valid-eski-satir" title="Eski eksi hesaplar" caption="Eski satırlar yerinde duruyor." />
+
+Sorunlu satırlar düzeltilene kadar doğrulama başarısız olur:
+
+<Sql id="5.8/validate-hata" title="Doğrulamayı denemek" />
+
+<Sql id="5.8/validate-tamam" title="Düzeltip doğrulamak" caption="Artık kısıt bütün satırlar için garanti." />
+
+Görseldeki fark burada önemli: `VALIDATE CONSTRAINT` de bütün satırları okur, ama **okumaları ve yazmaları engellemeyen** daha hafif bir kilitle (`ShareUpdateExclusiveLock`). Büyük bir tabloya kısıt eklemenin güvenli yolu: önce `NOT VALID` ile ekle (anında), sonra `VALIDATE` et (uygulamayı durdurmadan).
+
+### Diğer kısıtlar ve NOT NULL
+
+Doküman diğer tablo kısıtlarını da aynı biçimde ekliyor:
+
+<Sql id="5.8/tablo-kisitlari" title="CHECK ve UNIQUE eklemek" caption="İsimsiz CHECK'e PostgreSQL hesap_sahibi_check adını verdi. telefon_tekil adını biz verdik." />
+
+NOT NULL normalde tablo kısıtı olarak yazılmaz; doküman özel bir sözdizimi veriyor: `ALTER COLUMN ... SET NOT NULL`. Bu da hemen kontrol edilir:
+
+<Sql id="5.8/set-not-null" title="E-postayı zorunlu yapmak" caption="UPDATE ilk 10 hesap dışındakilere e-posta yazdı; o 10 hesabın e-postası hâlâ boş. Hata, aynı işlemdeki UPDATE'i de geri aldı." />
+
+Kolonda zaten NOT NULL varsa komut **sessizce hiçbir şey yapmaz**:
+
+<Sql id="5.8/set-not-null-tekrar" title="İki kez SET NOT NULL" caption="sahibi zaten NOT NULL idi. İki komut da hatasız çalıştı ve kolonda hâlâ tek bir not-null kısıtı var." />
+
+## Kısıt silmek
+
+Doküman: bir kısıtı silmek için **adını** bilmen gerekir. İsim verdiysen kolay; vermediysen sistemin verdiği adı bulman gerekir. Doküman psql'deki `\d tablo` komutunu öneriyor; aynı bilgi `pg_constraint` kataloğunda da var, yukarıda kullandık.
+
+<Sql id="5.8/kisit-sil" title="İsimsiz CHECK'i silmek" />
+
+Kolon silmede olduğu gibi, başka bir şeyin bağlı olduğu bir kısıtı silmek için `CASCADE` gerekir. Doküman örnek veriyor: yabancı anahtar, başvurduğu birincil anahtara bağlıdır.
+
+<Sql id="5.8/pk-sil" title="Başvurulan birincil anahtarı silmek" caption="Hareket tablosunun yabancı anahtarı, birincil anahtarın indeksine bağlı." />
+
+NOT NULL için yine kısa bir sözdizimi var: `DROP NOT NULL`. Kolonda NOT NULL yoksa sessizce hiçbir şey yapmaz:
+
+<Sql id="5.8/drop-not-null" title="DROP NOT NULL" caption="telefon'da hiç NOT NULL yoktu, hata vermedi. Bir kolonda en fazla bir not-null kısıtı olabildiği için hangisinin silineceği hiçbir zaman belirsiz değil." />
+
+## Varsayılan değeri değiştirmek
+
+Cüzdan Avrupa'ya açıldı; yeni hesaplar EUR ile açılsın:
+
+<Sql id="5.8/default-degis" title="Varsayılan EUR" caption="Doküman: varsayılanı değiştirmek mevcut satırları etkilemez, yalnızca bundan sonraki INSERT'leri." />
+
+`DROP DEFAULT` varsayılanı kaldırır. Doküman bunun varsayılanı NULL yapmakla aynı olduğunu söylüyor; bu yüzden varsayılanı olmayan bir kolonda da hata vermez:
+
+<Sql id="5.8/default-sil" title="Varsayılanları kaldırmak" caption="eposta'nın hiç varsayılanı yoktu; komut yine de başarılı." />
+
+## Tipi değiştirmek
+
+Bakiyeler büyüyor, `numeric(10,2)` yetmeyecek:
+
+<Sql id="5.8/tip-genislet" title="Bakiyeyi genişletmek" />
+
+Doküman kuralı koyuyor: tip değişikliği, kolondaki her değer yeni tipe **örtük** (implicit) bir dönüşümle çevrilebiliyorsa başarılı olur. Telefon metinden sayıya kendiliğinden çevrilmez:
+
+<Sql id="5.8/tip-hata" title="Telefonu sayıya çevirmek" caption="HINT çözümü söylüyor: USING." />
+
+`USING`, yeni değerin eskisinden nasıl hesaplanacağını söyler:
+
+<Sql id="5.8/tip-using" title="USING ile" caption="Baştaki 0 gitti: 0532... sayı olarak 532... oldu. Telefon numarası aslında bir sayı değil, bir metin; bu dönüşüm iyi bir fikir değildi. Tipi değiştirmeden önce verinin anlamını düşün." />
+
+Dönüşüm bir satırda bile başarısız olursa komutun tamamı geri alınır:
+
+<Sql id="5.8/tip-veri-hata" title="Daha dar bir tip" caption="Bir müşterinin adı 12 karakterden uzun." />
+
+Doküman bir uyarı daha yapıyor: PostgreSQL kolonun **varsayılanını** ve kolona bağlı **kısıtları** da yeni tipe çevirmeye çalışır. Bu dönüşümler başarısız olabilir ya da **şaşırtıcı sonuçlar** verebilir.
+
+<Sql id="5.8/tip-default-hata" title="Varsayılan çevrilemiyor" caption="Satırlardaki '123' sayıya çevrilebiliyor, ama varsayılan 'yok' çevrilemiyor." />
+
+<Sql id="5.8/tip-default-cozum" title="Önce varsayılanı kaldırmak" />
+
+<Tuzak>
+**Şaşırtıcı sonuç: veri sessizce değişebilir.** Kupon oranları ondalık sayıydı. Biri tipi integer yaptı:
+
+<Sql id="5.8/tip-kisit-surpriz" title="numeric'ten integer'a" caption="Hiç hata yok. 0.25 yuvarlandı ve 0 oldu: veri kaybı. Kısıt da çevrildi: artık her kontrolde integer oran'ı numeric'e çevirip 0.5 ile karşılaştırıyor. numeric'ten integer'a örtük dönüşüm var, bu yüzden USING bile gerekmedi." />
+
+Doküman bu yüzden şunu öneriyor: tip değiştirmeden önce kolondaki kısıtları sil, tipi değiştir, sonra kısıtları yeni tipe uygun biçimde yeniden ekle.
+</Tuzak>
+
+## Yeniden adlandırmak
+
+Son istek: `sahibi` yerine `musteri_adi`. Önce bu kolonu kullanan bir görünüm (view) oluşturalım; görünümler 5.15'te:
+
+<Sql id="5.8/gorunum" title="Zengin hesaplar görünümü" />
+
+<Sql id="5.8/kolon-adi" title="Kolonu yeniden adlandırmak" caption="Görünüm hâlâ çalışıyor ve kolonu hâlâ 'sahibi' adıyla gösteriyor." />
+
+Neden bozulmadı? Görünüm kolonu adıyla değil, kimliğiyle hatırlıyor. Tanımına bakalım:
+
+<Sql id="5.8/gorunum-tanimi" title="Görünümün şimdiki tanımı" caption="PostgreSQL tanımı yeni adla yeniden yazdı ve eski adı korumak için AS sahibi ekledi." />
+
+Tablonun adını da değiştirelim:
+
+<Sql id="5.8/tablo-adi" title="Tabloyu yeniden adlandırmak" caption="Görünüm yine çalışıyor." />
+
+<Sql id="5.8/eski-ad" title="Eski adla sorgu" caption="Veritabanının içindeki nesneler ad değişikliğine uyum sağlıyor. Uygulamanın kodundaki SQL ise sağlamıyor." />
+
+<Sql id="5.8/kisit-adi-kalir" title="Kısıtın adı" caption="Tablo cuzdan_hesap oldu ama birincil anahtar hâlâ hesap_pkey. Kısıtlar ve indeksler kendiliğinden yeniden adlandırılmaz." />
+
+<Zihin title="Zihnindeki resim: dolu bir kütüphanede raf düzenlemek">
+Tablo, kitaplarla dolu bir kütüphane. ALTER TABLE'ın üç tür işi var:
+
+- **Katalog işi:** Kütüphanenin kartoteğinde bir kartı değiştirmek. Rafın adını değiştirmek, "bu rafa artık sözlük de konabilir" yazmak. Kapı bir saniye kapanır, kimse fark etmez.
+- **Okuma işi:** "Hiçbir kitabın sayfası eksik olmasın" kuralı koymak. Bütün kitapları tek tek kontrol etmek gerekir. NOT VALID, "bundan sonra gelen kitaplara bakarız, eskilere sonra" demek.
+- **Yeniden yazma işi:** Bütün kitapları yeni ciltlere geçirmek. Kütüphane bu iş bitene kadar kapalı.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- `ALTER TABLE` tablonun tanımını değiştirir: kolon ve kısıt ekle/sil, varsayılanı ve tipi değiştir, yeniden adlandır.
+- **Sabit varsayılanla kolon eklemek anında biter**: değer katalogda saklanır. **Değişken** varsayılan (`clock_timestamp()`) tabloyu yeniden yazar; `now()` sabit sayılır.
+- `DROP COLUMN` anında biter; veri diskte kalır. Başka tablonun yabancı anahtarı bağlıysa `CASCADE` gerekir ve o kısıtı **sessizce** siler.
+- Kısıtlar eklenirken **hemen kontrol edilir**. Büyük tablolarda: `NOT VALID` ile ekle, veriyi düzelt, `VALIDATE CONSTRAINT` ile doğrula; doğrulama okumaları engellemez.
+- `SET NOT NULL` / `DROP NOT NULL` ve `DROP DEFAULT` gereksizse sessizce hiçbir şey yapmaz.
+- Varsayılanı değiştirmek mevcut satırları etkilemez.
+- Tip değişikliği için örtük dönüşüm ya da `USING` gerekir. Varsayılan ve kısıtlar da çevrilir; sonuç şaşırtıcı olabilir (0.25 → 0). Önce kısıtları sil, sonra yeniden ekle.
+- Yeniden adlandırmaya görünümler uyum sağlar; uygulama kodu ve kısıt adları sağlamaz.
+- Neredeyse her ALTER, okumaları da durduran **AccessExclusiveLock** alır. Yeniden yazan bir ALTER büyük bir tabloyu dakikalarca kilitleyebilir.
+</Ozet>
+
+<Mulakat>
+**"100 milyon satırlık, 7/24 çalışan bir tabloya CHECK kısıtı eklemen gerekiyor. Nasıl yaparsın?"**
+
+"Doğrudan ADD CONSTRAINT yazarsam PostgreSQL bütün satırları kontrol eder ve bu sırada tabloyu AccessExclusiveLock ile kilitler; uygulama bütün kontrol boyunca bekler. Bunun yerine kısıtı NOT VALID ile eklerim: anında biter ve bundan sonraki yazmaları korur. Sonra kurala uymayan eski satırları bulup düzeltirim. En son VALIDATE CONSTRAINT çalıştırırım; bu da bütün satırları okur, ama okumaları ve yazmaları engellemeyen ShareUpdateExclusiveLock ile. Sonunda kısıt tam olarak doğrulanmış olur ve uygulama hiç durmamış olur."
+</Mulakat>
+
+<Mulakat>
+**"Büyük bir tabloya varsayılanı olan bir kolon eklemek tehlikeli midir?"**
+
+"Varsayılanın türüne bağlı. Sabit bir değer ya da now() gibi işlem başına tek değer veren bir ifadeyse, PostgreSQL 11'den beri tablo yeniden yazılmaz: değer katalogda saklanır ve satırlar okunurken oradan döner; komut anında biter. clock_timestamp() ya da random() gibi değişken bir ifadeyse her satır kendi değerini almak zorunda olduğu için tablo baştan yazılır ve bu süre boyunca AccessExclusiveLock tutulur. O durumda kolonu varsayılansız ekler, değerleri parça parça UPDATE ile doldurur, varsayılanı en son eklerim."
+</Mulakat>
+
+<Kaynak page="ddl-alter.html" label="5.8 Modifying Tables" />
+
+<Gezinti id="5.8" />

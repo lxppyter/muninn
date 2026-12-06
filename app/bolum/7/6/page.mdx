@@ -1,0 +1,118 @@
+export const metadata = {
+  title: "7.6 LIMIT ve OFFSET",
+  description: "Sonucun bir kısmını almak: LIMIT, OFFSET, LIMIT ALL ve NULL, SQL standardındaki FETCH FIRST ve WITH TIES, OFFSET ile sayfalamanın sorunları ve keyset sayfalama.",
+};
+
+<Baslik
+  id="7.6"
+  lead="LIMIT, sonuçtan en fazla kaç satır döneceğini; OFFSET, kaç satırın atlanacağını belirler. İkisi birlikte sonucun bir parçasını, örneğin bir sayfayı, almayı sağlar."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nın web sitesi en çok satanları listeliyor, her sayfada **üç kitap**. İlk sayfa kolay; ama ikinci sayfa nasıl alınır? Ziyaretçi sayfalar arasında gezerken yeni bir kitap listeye girerse ne olur?
+</Senaryo>
+
+<Sql id="7.6/kurulum" title="Sekiz kitap" />
+
+## LIMIT
+
+`LIMIT n`, sonucun ilk n satırını verir:
+
+<Sql id="7.6/limit" title="En çok satan üç kitap" />
+
+`ORDER BY satis DESC, kitap_id DESC`: aynı satışlı iki kitap (3 ve 4) var, sona eklenen `kitap_id` aralarındaki sırayı sabitliyor (7.5).
+
+## OFFSET
+
+`OFFSET n`, ilk n satırı atlar. LIMIT ile birlikte bir sayfa verir; n. sayfa için `OFFSET (n − 1) × sayfa_boyu`:
+
+<Sql id="7.6/sayfa-2" title="İkinci sayfa" />
+
+<Sql id="7.6/sayfa-3" title="Üçüncü sayfa" caption="Geriye iki satır kalmıştı; LIMIT 3 bir üst sınırdır." />
+
+OFFSET tek başına da kullanılabilir; atlananlardan sonraki bütün satırlar gelir:
+
+<Sql id="7.6/yalniz-offset" title="İlk altıdan sonrası" />
+
+`LIMIT ALL` ve `LIMIT NULL`, LIMIT yazmamakla aynıdır; `OFFSET 0` ve `OFFSET NULL` da OFFSET yazmamakla. Bu, uygulamanın sorguya her zaman bir LIMIT parametresi göndermesine izin verir:
+
+<Sql id="7.6/limit-null" title="LIMIT NULL: sınır yok" />
+
+`LIMIT 0` hiç satır döndürmez ama kolonları döndürür; bir sorgunun çıktı yapısını görmek için kullanılır:
+
+<Sql id="7.6/limit-sifir" title="LIMIT 0" />
+
+<Sql id="7.6/negatif-hata" title="LIMIT -1" />
+
+<Tuzak>
+**ORDER BY'sız LIMIT, rastgele satırlar verir.** Planlayıcı LIMIT'i hesaba katarak plan seçer; farklı LIMIT ve OFFSET değerleri farklı planlara, farklı planlar da farklı satır sırasına yol açabilir. ORDER BY yoksa, ya da ORDER BY benzersiz değilse, ikinci sayfa birinci sayfadaki bir satırı tekrar gösterebilir. Doküman bunu açıkça söylüyor: bu bir hata değil, SQL'in sırasız sonuç tanımının doğal sonucu.
+</Tuzak>
+
+## FETCH FIRST ve WITH TIES
+
+SQL standardının yazımı `FETCH FIRST n ROWS ONLY`'dir; LIMIT ile aynı işi yapar (`OFFSET n ROWS` da standart biçimdir):
+
+<Sql id="7.6/fetch-first" title="FETCH FIRST 3 ROWS ONLY" caption="Bu kez sıralama yalnızca satis'a göre; 80 satışlı iki kitaptan hangisinin geleceği belli değil. İlk LIMIT örneğinde bunu kitap_id belirliyordu." />
+
+`WITH TIES`, son satırla **eşit** olan satırları da getirir. Üçüncü sırada iki kitap 80 satışla berabere; ikisi de gelir:
+
+<Sql id="7.6/with-ties" title="FETCH FIRST 3 ROWS WITH TIES" caption="Dört satır: kimseyi keyfi olarak dışarıda bırakmadı." />
+
+WITH TIES neyin "eşit" olduğunu ORDER BY'dan anlar; ORDER BY olmadan kullanılamaz:
+
+<Sql id="7.6/with-ties-hata" title="ORDER BY'sız WITH TIES" />
+
+## OFFSET ile sayfalamanın sorunu
+
+OFFSET, bir sayfa okunduktan sonra listeye bir satır girerse ya da çıkarsa kayar. Aşağıda ziyaretçi ilk sayfayı okuduktan sonra listeye 100 satışlı yeni bir kitap giriyor:
+
+<PageDrift />
+
+Bunun çözümü **keyset sayfalama**dır: "3 satır atla" yerine "son gördüğüm satırdan sonrasını ver" denir. İlk sayfanın son satırı (satis 80, kitap_id 4) idi:
+
+<Sql id="7.6/keyset" title="Son görülen satırdan devam" caption="Satır karşılaştırması (satis, kitap_id) < (80, 4), ORDER BY ile aynı sırada çalışır (satır karşılaştırmaları 9. bölümde)." />
+
+<Tuzak>
+**Büyük OFFSET pahalıdır.** OFFSET ile atlanan satırlar yine de sunucuda hesaplanır, sıralanır ve sonra atılır. `OFFSET 100000 LIMIT 20` yüz bin yirmi satır üretip yirmisini döndürür; sayfa numarası büyüdükçe sorgu yavaşlar. Keyset sayfalamada ise `(satis, kitap_id)` üzerinde bir indeks varsa her sayfa, kaçıncı sayfa olursa olsun, indeksten doğrudan okunur.
+</Tuzak>
+
+<Derin title="Keyset sayfalamanın bedeli">
+- Keyset sayfalama "17. sayfaya atla" bağlantısına izin vermez; yalnızca sonraki (ve ters sıralamayla önceki) sayfaya gidilir. Sonsuz kaydırma ve "daha fazla göster" için idealdir.
+- Sıralama anahtarı benzersiz olmalıdır; bu yüzden sona birincil anahtar eklenir. `WHERE satis < 80` tek başına, 80 satışlı ikinci kitabı atlardı.
+- Satır karşılaştırması `(a, b) < (x, y)` iki kolon da aynı yönde sıralandığında çalışır. `ORDER BY satis DESC, kitap_id ASC` gibi karışık yönlerde koşul elle yazılır: `satis < 80 OR (satis = 80 AND kitap_id > 4)`.
+- Planda LIMIT bir **Limit** düğümüdür. Alt düğüm satır ürettikçe sayar ve yeterince satır gelince durur; bu yüzden indeksle sıralı okunan bir sorguda LIMIT, işin büyük kısmını hiç yapmadan bitirir.
+</Derin>
+
+<Zihin title="Zihnindeki resim: vitrindeki çok satanlar listesi">
+- **LIMIT:** Vitrine sığan kitap sayısı.
+- **OFFSET:** "İlk altısını geç, sonrakileri göster." Liste değişirse geçtiğin altı kitap artık aynı altı kitap değildir.
+- **Keyset:** "Tanpınar'ın kitabından sonrakileri göster." Araya ne girerse girsin kaldığın yer değişmez.
+- **WITH TIES:** Üçüncülükte berabere kalan iki kitabın ikisini de vitrine koymak.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- `LIMIT n` en fazla n satır verir, `OFFSET n` ilk n satırı atlar. OFFSET önce, LIMIT sonra uygulanır.
+- LIMIT ALL / NULL ve OFFSET 0 / NULL, hiç yazmamakla aynıdır. LIMIT 0 yalnızca kolonları döndürür.
+- LIMIT ve OFFSET'i her zaman benzersiz bir ORDER BY ile kullan; yoksa sayfalar tutarsız olur.
+- Standart yazım: `OFFSET n ROWS FETCH FIRST n ROWS ONLY`. `WITH TIES` son satırla berabere olanları da getirir ve ORDER BY ister.
+- OFFSET'te atlanan satırlar yine hesaplanır; büyük OFFSET yavaştır ve liste değişince sayfalar kayar.
+- Keyset sayfalama son görülen satırdan devam eder: `WHERE (satis, kitap_id) < (80, 4)`.
+</Ozet>
+
+<Mulakat>
+**"Bir API'de sayfalama OFFSET ile yapılıyor ve ileri sayfalar çok yavaş. Ne önerirsin?"**
+
+"OFFSET'te atlanan satırlar yine sunucuda üretilip sıralanıyor; 5000. sayfa için yüz binlerce satır işlenip atılıyor. Keyset sayfalamaya geçmeyi öneririm: istemci son gördüğü satırın sıralama anahtarını gönderir, sorgu WHERE (olusturma, id) < ($1, $2) ORDER BY olusturma DESC, id DESC LIMIT 20 olur. (olusturma, id) üzerinde bir indeks varsa her sayfa aynı hızda gelir. Bedeli, rastgele bir sayfa numarasına atlayamamak; ama sonsuz kaydırma gibi arayüzlerde buna zaten gerek yoktur."
+</Mulakat>
+
+<Mulakat>
+**"LIMIT 3 ile FETCH FIRST 3 ROWS WITH TIES arasındaki fark nedir?"**
+
+"LIMIT 3 tam olarak en fazla üç satır döndürür; üçüncü sırada berabere kalan satırlar varsa hangisinin geleceği belirsizdir. WITH TIES ise üçüncü satırla ORDER BY'a göre eşit olan bütün satırları da getirir, bu yüzden üçten fazla satır dönebilir. Bir yarışmada ilk üçü listelerken berabere kalanları keyfi olarak dışarıda bırakmamak için WITH TIES kullanırım. WITH TIES ORDER BY gerektirir ve PostgreSQL 13'ten beri vardır."
+</Mulakat>
+
+<Kaynak page="queries-limit.html" label="7.6 LIMIT and OFFSET" />
+
+<Gezinti id="7.6" />

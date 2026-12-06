@@ -1,0 +1,135 @@
+export const metadata = {
+  title: "7.3 Seçim Listeleri",
+  description: "SELECT listesi: tablo.* ve nitelikli kolon adları, hesaplanan kolonlar, AS ile kolon etiketleri, anahtar kelimeler ve tırnak, DISTINCT ve PostgreSQL'e özgü DISTINCT ON.",
+};
+
+<Baslik
+  id="7.3"
+  lead="Tablo ifadesi (7.2) sanal bir tablo üretir. Seçim listesi, bu tablonun hangi kolonlarının çıktıya gireceğini belirler; kolon seçebilir, değer hesaplayabilir, çıktı kolonlarına ad verebilir ve tekrar eden satırları atabilir."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasının işlem tablosu aynı; ama her ekran onu farklı biçimde istiyor. Müşteri ekranı birkaç kolon ve okunaklı başlıklar istiyor. Raporlama "hangi işlem türleri var?" diye soruyor. Destek ekibi her müşterinin **son** işlemini görmek istiyor.
+
+Hepsi seçim listesinin işi: `SELECT` ile `FROM` arasındaki kısım.
+</Senaryo>
+
+<Sql id="7.3/kurulum" title="Müşteriler ve işlemler" />
+
+## Seçim listesindeki öğeler
+
+`*`, tablo ifadesinin bütün kolonları demektir. `tablo.*` yalnızca o tablonun kolonlarını alır:
+
+<Sql id="7.3/tablo-yildiz" title="m.* ve bir kolon" />
+
+Birleşimde iki tabloda aynı adlı bir kolon varsa, hangisini istediğini söylemen gerekir:
+
+<Sql id="7.3/belirsiz-hata" title="Hangi musteri_id?" />
+
+<Sql id="7.3/nitelikli" title="Tablo adıyla nitelemek" caption="m.musteri_id: artık belirsizlik yok." />
+
+Seçim listesindeki öğe bir kolon olmak zorunda değil; herhangi bir değer ifadesi (4.2) olabilir.
+
+## Kolon etiketleri
+
+Hesaplanan bir kolona ad vermezsen PostgreSQL bir ad uydurur:
+
+<Sql id="7.3/adsiz" title="Adsız kolonlar" caption="Bir işlemin adı ?column?, bir fonksiyon çağrısının adı fonksiyonun adı." />
+
+`AS` ile çıktı kolonuna ad verilir:
+
+<Sql id="7.3/etiket" title="AS" />
+
+`AS` kelimesi isteğe bağlıdır:
+
+<Sql id="7.3/as-siz" title="AS olmadan" />
+
+Ama etiket bir SQL anahtar kelimesiyse, AS olmadan ayrıştırıcı onu anahtar kelime olarak okur:
+
+<Sql id="7.3/anahtar-hata" title="tutar order" caption="Hata 'order'da değil 'FROM'da: ayrıştırıcı ORDER BY'ın başladığını sandı ve BY bekledi." />
+
+AS ile yazınca anahtar kelimeler de etiket olabilir:
+
+<Sql id="7.3/anahtar-as" title="AS order, AS from" />
+
+Boşluk, büyük harf ya da Türkçe karakter içeren bir başlık için çift tırnak kullanılır (4.1.1):
+
+<Sql id="7.3/tirnak" title="Çift tırnaklı etiketler" />
+
+<Tuzak>
+**AS'siz etiket, yeni bir sürümde kırılabilir.** Bugün anahtar kelime olmayan bir ad, PostgreSQL'in sonraki bir sürümünde anahtar kelime olabilir. Doküman bu yüzden ya her zaman `AS` yazmayı ya da etiketi çift tırnağa almayı öneriyor. Ayrıca unutulan bir virgül hata vermez: `SELECT tutar, kanal` yazacakken `SELECT tutar kanal` yazarsan, tek bir kolon gelir ve adı `kanal` olur.
+</Tuzak>
+
+Kolon etiketi çıktıyı adlandırır; ORDER BY'da kullanılabilir ama WHERE'de kullanılamaz (7.1'deki işlenme sırası).
+
+## DISTINCT
+
+Seçim listesi işlendikten sonra `DISTINCT` tekrar eden satırları atar:
+
+<Sql id="7.3/distinct" title="Hangi işlem türleri var?" caption="Sıralamada çekme sona düştü: örnek veritabanı C.UTF-8 harmanlamasını kullanıyor, ç z'den sonra geliyor." />
+
+DISTINCT bütün satıra bakar; birden çok kolon varsa birlikte karşılaştırılır:
+
+<Sql id="7.3/distinct-coklu" title="Müşteri ve tür çiftleri" />
+
+DISTINCT için iki NULL **aynı** sayılır. `=` ile karşılaştırmada NULL hiçbir şeye eşit değildi; burada durum farklı:
+
+<Sql id="7.3/distinct-null" title="Kanallar" caption="İki NULL kanal tek satıra indi." />
+
+Varsayılan davranış `ALL`'dur (tekrarlar kalır); `SELECT ALL` yazmak hiçbir şeyi değiştirmez.
+
+## DISTINCT ON
+
+PostgreSQL'e özgü `DISTINCT ON (ifade)`, ifadenin her değeri için **bir satır** tutar: ORDER BY'a göre ilk gelen satırı. "Her müşterinin son işlemi" gibi sorular için kısa bir yoldur:
+
+<Sql id="7.3/distinct-on" title="Her müşterinin son işlemi" caption="Her musteri_id için tarih DESC sırasındaki ilk satır." />
+
+DISTINCT ON ifadeleri, ORDER BY'ın en soldaki ifadeleriyle aynı olmak zorundadır:
+
+<Sql id="7.3/distinct-on-hata" title="ORDER BY musteri_id ile başlamıyor" />
+
+<DistinctPicker />
+
+<Tuzak>
+**ORDER BY'sız DISTINCT ON, rastgele bir satır seçer.** Her grubun "ilk" satırı, ORDER BY'a göre ilktir. ORDER BY yoksa ya da yalnızca DISTINCT ON kolonunu içeriyorsa, gruptan hangi satırın kalacağı tanımsızdır: bugün en yeni işlem, yarın başka bir işlem. Hangi satırı istediğini her zaman ORDER BY'ın devamında belirt.
+</Tuzak>
+
+<Derin title="DISTINCT ON, SQL standardında yok">
+- DISTINCT ON bir PostgreSQL eklentisidir. Taşınabilir bir sorgu için aynı iş `row_number() OVER (PARTITION BY musteri_id ORDER BY tarih DESC)` ile numaralayıp 1 olanları almakla, ya da LATERAL (7.2) ile yapılır.
+- Doküman, sonucu belirsiz olabildiği için DISTINCT ON'un bazen kötü bir yazım sayıldığını da söylüyor. GROUP BY ve FROM'daki alt sorgularla ondan kaçınılabilir; ama çoğu zaman en pratik yol odur.
+- DISTINCT, sıralama ya da hash ile yapılır ve büyük sonuçlarda pahalıdır. Sonuçta tekrar görüyorsan, önce birleşimin neden satır çoğalttığına bak; DISTINCT ile örtmek hatayı gizler.
+</Derin>
+
+<Zihin title="Zihnindeki resim: hesap dökümü">
+- **Seçim listesi:** Dökümde hangi sütunların basılacağı ve başlıkları.
+- **AS:** Sütun başlığını değiştirmek: "tutar" yerine "Tutar (TL)".
+- **DISTINCT:** Dökümdeki aynı satırları tek satıra indirmek.
+- **DISTINCT ON:** Her müşteri için tek bir satır bırakmak; hangisinin kalacağını dökümün sıralaması belirler.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- `*` bütün kolonlar, `tablo.*` bir tablonun kolonları. Belirsiz kolon adlarını tablo adı ya da takma adıyla nitele.
+- Seçim listesinde herhangi bir ifade olabilir. Adsız ifadeler `?column?` ya da fonksiyonun adıyla adlandırılır.
+- `AS` isteğe bağlıdır ama anahtar kelime etiketleri için gerekir. Güvenli yol: her zaman `AS` ya da çift tırnak.
+- Etiket ORDER BY'da kullanılabilir, WHERE'de kullanılamaz.
+- `DISTINCT` bütün satıra bakar; NULL'ları eşit sayar.
+- `DISTINCT ON (ifade)` her değer için ORDER BY'a göre **ilk** satırı tutar; ifade ORDER BY'ın başında olmalıdır. ORDER BY yoksa hangi satırın kalacağı tanımsızdır.
+</Ozet>
+
+<Mulakat>
+**"Bir sorgu beklediğinden fazla satır döndürüyor ve biri 'DISTINCT ekle' diyor. Ne yaparsın?"**
+
+"Önce satırların neden çoğaldığını bulurum. Genelde sebep bir birleşimin bire-çok olması: örneğin müşteriyi işlemlerle birleştirince her müşteri işlem sayısı kadar tekrar eder. DISTINCT bu tekrarları gizler ama sorgu yine bütün satırları üretir, üstüne bir de sıralama veya hash maliyeti ekler; toplamlar da yanlış kalabilir. Doğru çözüm genelde birleşimi düzeltmek, EXISTS kullanmak ya da çok tarafı önce bir alt sorguda gruplamaktır."
+</Mulakat>
+
+<Mulakat>
+**"DISTINCT ile DISTINCT ON arasındaki fark nedir?"**
+
+"DISTINCT seçim listesindeki bütün kolonlara bakar ve tamamen aynı satırları teke indirir. DISTINCT ON (ifade) yalnızca verilen ifadeye bakar ve her değer için ORDER BY'a göre ilk satırı tutar; diğer kolonlar o satırdan gelir. Örneğin her müşterinin son siparişi için DISTINCT ON (musteri_id) ... ORDER BY musteri_id, tarih DESC yazarım. DISTINCT ON PostgreSQL'e özgüdür ve ORDER BY'ın başı DISTINCT ON ifadesiyle aynı olmalıdır."
+</Mulakat>
+
+<Kaynak page="queries-select-lists.html" label="7.3 Select Lists" />
+
+<Gezinti id="7.3" />

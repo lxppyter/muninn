@@ -1,0 +1,60 @@
+export const metadata = {
+  title: "8.8 Geometrik Tipler",
+  description: "point, line, lseg, box, path, polygon ve circle: düz bir düzlemdeki şekiller, uzaklık ve içerme operatörleri; enlem-boylam için neden PostGIS kullanılmalı.",
+};
+
+<Baslik
+  id="8.8"
+  lead="Geometrik tipler, düz bir düzlemdeki noktaları ve şekilleri saklar. Dünya üzerindeki konumlar için değil, iki boyutlu çizimler ve planlar için tasarlanmışlardır."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in iki kliniği var: Kadıköy ve Beşiktaş. Klinikleri bir haritada göstermek ve "hangi klinik daha yakın?" sorusunu cevaplamak istiyoruz. Akla ilk gelen, koordinatları `point` tipinde saklamak.
+</Senaryo>
+
+## Hangi tipler var?
+
+| Tip | Ne saklar |
+|---|---|
+| `point` | Bir nokta (x,y) |
+| `line`, `lseg` | Sonsuz doğru, doğru parçası |
+| `box` | Dikdörtgen |
+| `path`, `polygon` | Açık/kapalı çizgi, çokgen |
+| `circle` | Merkez ve yarıçap |
+
+Bu tiplerle uzaklık (`<->`), içerme (`@>`, `<@`) ve kesişme gibi sorular sorulabilir:
+
+<Sql id="8.8/duzlem" title="Düzlemde uzaklık ve içerme" caption="(3,4) ile (0,0) arasındaki uzaklık 5. Nokta kutunun ve çemberin içinde." />
+
+## Haritada ne olur?
+
+Aynı operatörü iki kliniğin boylam-enlem koordinatlarına uygulayalım:
+
+<Sql id="8.8/harita" title="Kadıköy – Beşiktaş" caption="Sonuç kilometre değil: düz bir düzlemde 'derece' cinsinden bir uzaklık." />
+
+Bu sayı anlamlı bir mesafe değildir. Geometrik tipler Öklid düzleminde hesap yapar: Dünya'nın yuvarlaklığını bilmez ve bir boylam derecesinin enleme göre kaç kilometre olduğunu hesaba katmaz.
+
+Konum verisi için doğru araç **PostGIS** eklentisidir. `geography` tipi mesafeyi metre olarak hesaplar, koordinat sistemlerini bilir ve mekânsal indeksleri (GiST) destekler. Yerleşik geometrik tipler ise CAD çizimleri, kat planları ya da bir oyun haritası gibi gerçekten düz olan alanlar içindir.
+
+<Tuzak>
+**Enlem-boylamı point'te saklayıp `<->` sonucunu kilometre sanmak.** Sonuç derece cinsindendir ve enleme göre farklı ölçeklenir; yakınlık sıralaması bile uzun mesafelerde yanlış çıkabilir. Bir de sıra sorunu var: `point` (x,y) alır, yani **(boylam, enlem)**. Haritalardan kopyalanan koordinatlar çoğunlukla (enlem, boylam) sırasındadır ve sessizce ters girilir. Konum verisi için PostGIS kullan.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Geometrik tipler (`point`, `box`, `circle`, `polygon`…) düz bir düzlemdeki şekilleri saklar.
+- `<->` uzaklığı, `@>` ve `<@` içermeyi verir.
+- Dünya üzerindeki konumlar için uygun değildir: sonuç kilometre değil, düzlemdeki birimdir.
+- Konum verisi için PostGIS'in `geography` tipini kullan.
+</Ozet>
+
+<Mulakat>
+**"Mağazaların konumlarını saklayıp en yakın mağazayı bulmamız gerekiyor. Hangi tipi kullanırsın?"**
+
+"PostgreSQL'in yerleşik point tipini değil, PostGIS'i. point düz bir düzlemde Öklid hesabı yapar; enlem-boylam ile kullanınca mesafe derece cinsinden çıkar ve Dünya'nın yuvarlaklığı hesaba katılmaz. PostGIS'in geography tipi mesafeyi metre olarak verir, ST_DWithin gibi fonksiyonlarla 'şu kadar metre içindekiler' sorulabilir ve GiST indeksiyle en yakın komşu sorguları hızlı çalışır. Yerleşik geometrik tipleri yalnızca gerçekten düz bir koordinat sistemi için, örneğin bir depo kat planı için düşünürüm."
+</Mulakat>
+
+<Kaynak page="datatype-geometric.html" label="8.8 Geometric Types" />
+
+<Gezinti id="8.8" />

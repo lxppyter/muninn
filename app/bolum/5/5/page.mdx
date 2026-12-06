@@ -1,0 +1,374 @@
+export const metadata = {
+  title: "5.5 Kısıtlar",
+  description: "CHECK, NOT NULL, UNIQUE, PRIMARY KEY, FOREIGN KEY ve EXCLUDE: veritabanının kendisinin koruduğu kurallar.",
+};
+
+<Baslik
+  id="5.5"
+  lead="Bir kolonun tipi, içine ne tür bir değer girebileceğini söyler; ama 'bakiye eksi olamaz' ya da 'aynı oda aynı gece iki kez satılamaz' gibi kuralları bilemez. Kısıtlar bu kuralları tablonun kendisine yazmanın yoludur. Bir kısıt ihlal edilirse PostgreSQL satırı kabul etmez: değer nereden gelirse gelsin, varsayılan değerden bile."
+/>
+
+<Senaryo>
+Bu bölümde üç ayrı işletmeye uğruyoruz. Üçünü de ileriki bölümlerde tekrar göreceksin.
+
+- **Cüzdan**: bir dijital cüzdan uygulaması. Deniz ve Arda'nın hesapları var. Kural: **bakiye hiçbir zaman eksiye düşmez.**
+- **Patili Veteriner Kliniği**: sahipler, evcil hayvanlar, veterinerler, muayeneler. Kurallar: her hayvanın bir sahibi olmalı, bir çip numarası iki hayvana verilemez, bir sahip silinirken hayvanları ortada kalmamalı.
+- **Martı Otel**: odalar ve rezervasyonlar. Kural: **aynı oda, aynı gece iki misafire satılamaz.**
+
+Hepsinde aynı soru var: bu kuralı uygulamanın kodu mu korusun, veritabanı mı? Uygulamada bir hata, bir gece çalışan bir betik ya da elle yazılmış tek bir `UPDATE` kuralı delebilir. Kısıt ise kimseyi istisna tutmaz.
+</Senaryo>
+
+## 5.5.1 CHECK: bakiye eksiye düşmez
+
+**CHECK** kısıtı en genel kısıttır: her satır için doğru olması gereken bir ifade yazarsın. Kolon tipinden sonra `CHECK (ifade)` yazılır.
+
+Cüzdan'ın hesap tablosu:
+
+<Sql id="5.5/cuzdan-kurulum" title="Hesap tablosu" />
+
+Arda'nın 40 lirası var. 100 lira harcamaya çalışsın:
+
+<Sql id="5.5/eksi-bakiye" title="Bakiyeden fazlasını harcamak" caption="Satır yazılmadan önce bakiye >= 0 kontrol edildi: -60 bu koşulu sağlamıyor. DETAIL, reddedilen satırın tamamını gösteriyor." />
+
+Şimdi Arda'dan Deniz'e 100 lira transfer yapalım. Önce Deniz'e ekleyip sonra Arda'dan düşüyoruz, ikisi aynı işlemde (transaction):
+
+<Sql id="5.5/transfer-yarim" title="Yarım kalan transfer" caption="İlk UPDATE başarılı oldu ama ikincisi kısıta takıldı." />
+
+<Sql id="5.5/transfer-sonrasi" title="Transferden sonra hesaplar" caption="Deniz'e eklenen 100 lira da geri alındı. Hata bütün işlemi geri aldığı için para yoktan var olmadı. İşlemler (transaction) 13. bölümün konusu; burada kısıtın işlemle nasıl birlikte çalıştığını görmek yeterli." />
+
+### Kısıta isim vermek
+
+Yukarıdaki hatada kısıtın adı `hesap_bakiye_check` idi. Bu adı PostgreSQL seçti: tablo adı, kolon adı ve kısıt türü. Kendin isim vermek için `CONSTRAINT isim` yazarsın:
+
+<Sql id="5.5/isimli-kisit" title="İsimli kısıt" />
+
+<Sql id="5.5/isimli-kisit-hata" title="İsimli kısıtın hatası" caption="Hata artık kuralın kendisini söylüyor. Uygulama bu adı yakalayıp kullanıcıya 'Bakiyeniz yetersiz' diyebilir." />
+
+Doküman iki faydasını sayıyor: hata mesajları daha anlaşılır olur, ve kısıtı değiştirmek ya da silmek gerektiğinde ona adıyla başvurulur (5.8).
+
+### Birden fazla kolona bakan kural
+
+Cüzdan'da her kartın bir günlük limiti ve tek işlem limiti var. Tek işlem limiti günlük limiti aşamaz. Bu kural iki kolona bakıyor, bu yüzden kolonların altına **tablo kısıtı** olarak yazılır:
+
+<Sql id="5.5/limit-kurulum" title="Kart limitleri" caption="İlk iki CHECK kolon kısıtı, sonuncusu tablo kısıtı. Tablo kısıtı virgülle ayrılıp ayrı bir satır olarak yazılıyor." />
+
+<Sql id="5.5/limit-hata" title="Tek işlem limiti günlük limitten büyük" />
+
+Tablonun bütün kısıtlarını `pg_constraint` kataloğundan görebilirsin:
+
+<Sql id="5.5/kisit-listesi" title="kart tablosunun kısıtları" caption="İsim verilmeyenler tablo_kolon_check biçiminde adlandırılmış. PostgreSQL 0'ı numeric'e çevirip sakladı." />
+
+<Derin title="Kolon kısıtı mı, tablo kısıtı mı?">
+Doküman ikisi için şöyle diyor: kolon kısıtı her zaman tablo kısıtı olarak yazılabilir, tersi her zaman mümkün değil. PostgreSQL bir kolon kısıtının yalnızca kendi kolonuna bakmasını zorlamaz, ama taşınabilir SQL için buna uymak iyidir. Gerisi zevk meselesi.
+
+Aynı kuralları tek bir CHECK'te de birleştirebilirsin: `CHECK (tek_islem > 0 AND tek_islem <= gunluk_limit)`. Ayrı yazmanın faydası, hata mesajının hangi kuralın bozulduğunu tam olarak söylemesi.
+</Derin>
+
+<Tuzak>
+**CHECK, NULL'u durdurmaz.** Doküman: kısıt, ifade **true ya da NULL** olduğunda sağlanmış sayılır. Bakiyesi bilinmeyen bir hesap açalım:
+
+<Sql id="5.5/check-null" title="Bakiye NULL" caption="NULL >= 0 ifadesi false değil NULL verir (4.2'deki üç değerli mantık). CHECK yalnızca false'u reddeder, bu yüzden satır kabul edildi." />
+
+Bakiyenin boş kalmasını da engellemek istiyorsan CHECK yetmez, `NOT NULL` gerekir. Az sonra göreceğiz.
+</Tuzak>
+
+Kısıt, değer nereden gelirse gelsin çalışır. Varsayılan değerin kendisi kuralı bozuyorsa satır yine reddedilir:
+
+<Sql id="5.5/varsayilan-ihlal" title="Varsayılan değer kısıtı bozuyor" caption="indirim için değer vermedik, varsayılan 0 geldi; 0 > 0 false. 5.2'deki varsayılanlar kısıtlardan muaf değil." />
+
+### CHECK yalnızca kendi satırına bakar
+
+"Bir işlem, cüzdanlardaki toplam paradan büyük olamaz" gibi başka satırlara bakan bir kural yazmaya çalışalım:
+
+<Sql id="5.5/baska-satir-hata" title="CHECK içinde alt sorgu" />
+
+Doküman bu konuda net: PostgreSQL, yeni ya da güncellenen satır dışında bir veriye bakan CHECK kısıtlarını **desteklemez**. Bunu bir fonksiyonun içine saklayarak hatayı atlatmak mümkün, ama doküman uyarıyor: kısıt yalnızca o satır yazılırken kontrol edilir; diğer satırlar değişince kural sessizce bozulur ve yedekten geri yükleme (25. bölüm) başarısız olabilir. Satırlar arası kurallar için doğru araçlar **UNIQUE**, **EXCLUDE** ve **FOREIGN KEY**; hepsini bu bölümde göreceğiz.
+
+<Tuzak>
+**PostgreSQL, CHECK ifadesinin değişmez olduğunu varsayar.** Kısıt yalnızca satır eklenirken ve güncellenirken kontrol edilir. İfadedeki bir fonksiyonu sonradan değiştirirsen eski satırlar yeniden kontrol edilmez.
+
+Cüzdan TRY ve EUR kabul ediyordu. Sonra kural yalnızca TRY olarak değişti ve fonksiyon güncellendi:
+
+<Sql id="5.5/fonksiyon-degisti" title="Fonksiyon değişti, eski satırlar kaldı" caption="EUR'luk ödeme tabloda duruyor ve artık kurala uymuyor. Hiçbir hata alınmadı." />
+
+Doküman bunun için bir yol öneriyor: kısıtı silip yeniden ekle. Eklenirken bütün satırlar kontrol edilir:
+
+<Sql id="5.5/yeniden-dogrula" title="Kısıtı yeniden eklemek" caption="Bu sefer bozuk satır yakalandı. Önce EUR'luk satırı düzeltmek ya da silmek gerekiyor." />
+</Tuzak>
+
+## 5.5.2 NOT NULL: boş geçilemez
+
+Patili Kliniği'ne geçelim. Bir sahibi ararken telefonu olmadan bir işe yaramaz. **NOT NULL** kısıtı kolonun NULL olamayacağını söyler:
+
+<Sql id="5.5/sahip-notnull" title="Sahip tablosu" />
+
+<Sql id="5.5/notnull-hata" title="Telefonsuz sahip" caption="telefon'u hiç yazmadık; varsayılanı olmadığı için NULL geldi ve reddedildi." />
+
+PostgreSQL 18'den beri NOT NULL da diğerleri gibi `pg_constraint` kataloğunda isimli bir kısıt olarak durur:
+
+<Sql id="5.5/notnull-katalog" title="sahip tablosunun NOT NULL kısıtları" caption="tur sütunundaki n, not-null demek. İsimler tablo_kolon_not_null biçiminde. İstersen sen de verebilirsin: ad text CONSTRAINT sahip_ad_zorunlu NOT NULL." />
+
+Doküman NOT NULL'u `CHECK (kolon IS NOT NULL)` ile işlevsel olarak eşdeğer sayıyor, ama açık bir NOT NULL kısıtının **daha verimli** olduğunu söylüyor. Farkın bir kısmını katalogda görebiliriz:
+
+<Sql id="5.5/notnull-check-farki" title="NOT NULL mı, CHECK mi?" caption="Yalnızca NOT NULL, kolonun kendisini 'null olamaz' diye işaretliyor (attnotnull). PostgreSQL bu işareti doğrudan kontrol eder ve sorgu planlarken de kullanabilir. CHECK ise her yazmada değerlendirilen genel bir ifade olarak kalır." />
+
+<Derin title="NULL kısıtı ve dokümanın tavsiyesi">
+NOT NULL'un tersi olarak `NULL` yazılabilir: kolonun NULL olabileceğini söyler. Bu zaten varsayılan davranış. Doküman bunun SQL standardında olmadığını ve yalnızca diğer veritabanlarıyla uyumluluk için var olduğunu söylüyor.
+
+Bir kolonda en fazla bir açık NOT NULL kısıtı olabilir. Kısıtların yazılış sırası, kontrol edilme sırasını belirlemez.
+
+Doküman kısa bir de tavsiye veriyor: çoğu veritabanı tasarımında kolonların **çoğu** NOT NULL olmalı. Bir kolonun boş kalabilmesi için iyi bir sebep olmalı, tersi için değil.
+</Derin>
+
+## 5.5.3 UNIQUE: bir çip, bir hayvan
+
+Klinikteki her hayvanın bir mikroçip numarası var. Aynı numara iki hayvana verilemez:
+
+<Sql id="5.5/cip-kurulum" title="Hayvan tablosu" />
+
+<Sql id="5.5/cip-tekrar" title="Aynı çip numarası" />
+
+Ama her hayvanın çipi yok. Kuşa ve hamstere çip takılmamış:
+
+<Sql id="5.5/cip-null" title="İki çipsiz hayvan" caption="İki satırda da cip_no NULL ve ikisi de kabul edildi." />
+
+Doküman bunu açıklıyor: varsayılan olarak iki NULL **eşit sayılmaz**. NULL "bilinmiyor" demek; iki bilinmeyenin aynı olduğu söylenemez. Çip örneği için istenen davranış da bu.
+
+Bazen ise NULL'un da bir kez kullanılabilmesi istenir. `NULLS NOT DISTINCT` bu durumda NULL'ları eşit sayar:
+
+<Sql id="5.5/nulls-not-distinct" title="NULLS NOT DISTINCT" caption="İkinci NULL reddedildi. Varsayılan davranışı açıkça yazmak istersen NULLS DISTINCT yazılır." />
+
+Benzersizlik birden fazla kolonun **birlikte** olması da olabilir. Bir hayvana aynı aşı aynı yıl iki kez yapılmaz:
+
+<Sql id="5.5/coklu-unique" title="Aşı kayıtları" caption="Pamuk iki kez kuduz aşısı olmuş, ama farklı yıllarda. Tek başına hiçbir kolon benzersiz değil; üçünün birlikte tekrarı yasak." />
+
+<Sql id="5.5/coklu-unique-hata" title="Aynı yıl aynı aşı" />
+
+UNIQUE kısıtı eklemek kendiliğinden bir **B-tree indeks** oluşturur. PostgreSQL tekrarı bu indeks üzerinden hızlıca kontrol eder:
+
+<Sql id="5.5/unique-indeks" title="Kısıtın arkasındaki indeks" />
+
+<Derin title="Yalnızca bazı satırlar için benzersizlik">
+Klinikte bir hayvanın aynı anda en fazla **bir açık** randevusu olabilir; kapanmış randevular ise istenildiği kadar olabilir. Bu kural yalnızca bazı satırlara uygulanıyor. Doküman bunun UNIQUE kısıtı olarak yazılamayacağını, bunun yerine **kısmi benzersiz indeks** (11. bölüm) kullanılması gerektiğini söylüyor:
+
+<Sql id="5.5/kismi-unique" title="Yalnızca açık randevular benzersiz" caption="İki kapanmış randevu sorun değil; indeks yalnızca durum = 'açık' satırlarını kapsıyor." />
+
+<Sql id="5.5/kismi-unique-hata" title="İkinci açık randevu" />
+</Derin>
+
+## 5.5.4 PRIMARY KEY: her satırın kimliği
+
+**Birincil anahtar**, bir satırı tanımlayan kolondur. Doküman ne olduğunu tek cümleyle söylüyor: değerleri hem **benzersiz** hem **NULL olmayan** kolon.
+
+<Sql id="5.5/pk-kurulum" title="Veteriner tablosu" />
+
+<Sql id="5.5/pk-null" title="Numarasız veteriner" caption="vet_id için NOT NULL yazmadık. PRIMARY KEY bunu kendiliğinden ekledi." />
+
+<Sql id="5.5/pk-tekrar" title="Aynı numara" caption="Kısıt adı veteriner_pkey: birincil anahtarın arkasında da bir benzersiz indeks var." />
+
+`UNIQUE NOT NULL` ile `PRIMARY KEY` aynı veriyi kabul eder. Fark nerede? Katalogda yan yana bakalım:
+
+<Sql id="5.5/pk-esdeger" title="UNIQUE NOT NULL ve PRIMARY KEY" caption="İkisi de NOT NULL ve ikisinin de benzersiz indeksi var. Tek fark, PRIMARY KEY'in 'bu tablonun kimliği bu' diye işaretlenmesi (indisprimary)." />
+
+Bu işaret neden önemli? Doküman üç sebep sayıyor: tasarımı belgeler; tabloyla çalışan araçlar (örneğin satır düzenleyen arayüzler) satırları bununla tanır; ve başka tablolar bu tabloya **yabancı anahtarla** bağlanırken varsayılan olarak bu kolonları kullanır.
+
+Bir tablonun en fazla **bir** birincil anahtarı olabilir. UNIQUE kısıtı ise istediğin kadar:
+
+<Sql id="5.5/pk-ikinci" title="İki birincil anahtar" />
+
+Birincil anahtar birden fazla kolondan da oluşabilir: `PRIMARY KEY (a, c)`. Doküman bir öneri de ekliyor: teoride her tablonun bir birincil anahtarı olmalı. PostgreSQL bunu zorlamaz, ama uymak genellikle en iyisidir. 5.3'teki kimlik kolonları bunun için tasarlandı.
+
+## 5.5.5 FOREIGN KEY: sahipsiz hayvan olmaz
+
+**Yabancı anahtar** (foreign key), bir kolondaki değerin başka bir tablodaki bir satırla eşleşmesini zorunlu kılar. Buna **bilgi tutarlılığı** (referential integrity) denir.
+
+Kliniğin tamamını kuralım. Her evcil hayvan bir müşteriye, her muayene bir hayvana ve bir veterinere bağlı:
+
+<Sql id="5.5/fk-kurulum" title="Klinik tabloları" caption="REFERENCES musteri yazdık ama kolon adı vermedik: PostgreSQL musteri tablosunun birincil anahtarını kullandı. ON DELETE kısımlarını aşağıda açacağız." />
+
+Olmayan bir müşteriye hayvan kaydetmeye çalışalım:
+
+<Sql id="5.5/fk-olmayan" title="99 numaralı müşteri yok" />
+
+Başvuran tabloya (evcil) **çocuk**, başvurulan tabloya (musteri) **ebeveyn** dersek: çocuğa yazarken ebeveyn kontrol edilir. Asıl ilginç soru ise tersi: **ebeveyn silinince çocuğa ne olacak?**
+
+### ON DELETE: silmenin yankısı
+
+Doküman beş seçenek sayıyor:
+
+| Seçenek | Ebeveyn silinince | Klinikte |
+|---|---|---|
+| `NO ACTION` (varsayılan) | Çocuk varsa hata. Kontrol, işlemin sonuna ertelenebilir. | |
+| `RESTRICT` | Çocuk varsa hata. Ertelenemez. | Hayvanın sahibi |
+| `CASCADE` | Çocuklar da silinir. | Hayvanın muayeneleri |
+| `SET NULL` | Çocuğun kolonu NULL olur. | Muayeneyi yapan veteriner |
+| `SET DEFAULT` | Çocuğun kolonu varsayılan değerine döner. | |
+
+Aşağıdaki her silme, sunucuda kendi işleminde çalıştırılıp geri alındı. Hangi satırın silindiğini, hangisinin değiştiğini gör:
+
+<DeleteRipple />
+
+Aynı sonuçları tek tek görelim. RESTRICT:
+
+<Sql id="5.5/fk-restrict" title="Hayvanı olan müşteriyi silmek" />
+
+CASCADE: Pamuk silinince muayeneleri de gider:
+
+<Sql id="5.5/fk-cascade" title="Pamuk'u silmek" caption="100 ve 101 numaralı muayeneler Pamuk'undu; tablodan kalktılar." />
+
+SET NULL: veteriner ayrılınca muayene geçmişi kalır:
+
+<Sql id="5.5/fk-set-null" title="Dr. Murat'ı silmek" caption="Bu örnek bir öncekinin üzerine çalıştı, bu yüzden 100 ve 101 zaten yok. 103'ün vet_id'si boşaldı." />
+
+Hangisini seçmeli? Doküman bir yol gösteriyor: çocuk ebeveyn olmadan anlam taşımıyorsa (**bir hayvanın muayenesi**) CASCADE; çocuk kendi başına önemliyse (**bir müşterinin hayvanı**) RESTRICT ya da NO ACTION; ilişki isteğe bağlıysa (**muayeneyi yapan veteriner**) SET NULL ya da SET DEFAULT.
+
+Hiçbir şey yazmazsan NO ACTION geçerlidir. Fatura tablosu muayeneye ON DELETE yazmadan bağlansın:
+
+<Sql id="5.5/fk-no-action" title="Faturası kesilmiş muayeneyi silmek" caption="RESTRICT'tekiyle aynı sonuç, ama mesaj farklı. NO ACTION ile RESTRICT'in farkı yalnızca kontrolün ertelenip ertelenemeyeceğinde; erteleme bu bölümün konusu değil." />
+
+Seçilen kuralları katalogdan okuyabilirsin:
+
+<Sql id="5.5/fk-katalog" title="Kliniğin yabancı anahtarları" />
+
+<Zihin title="Zihnindeki resim: ebeveyn kapıyı kapatırken">
+Yabancı anahtarı, çocuk satırın ebeveyne bağlı bir **ip** olarak düşün. Çocuk eklenirken ipin öbür ucunda biri var mı diye bakılır: yoksa çocuk içeri alınmaz.
+
+Ebeveyn ayrılmak istediğinde ipin üzerindeki etiket ne olacağını söyler:
+- **RESTRICT / NO ACTION:** "Bana bağlı biri varken gidemem." Kapı kilitli.
+- **CASCADE:** "Giderken bana bağlı olanları da götürürüm."
+- **SET NULL:** "İpi keserim; çocuk kalır, ama artık kimseye bağlı değildir."
+</Zihin>
+
+### Yabancı anahtar ve NULL
+
+Bir muayene henüz bir veterinere atanmamış olabilir:
+
+<Sql id="5.5/fk-null-gecer" title="Veterineri belli olmayan muayene" caption="vet_id NULL ve kabul edildi. NULL, 'henüz bağlı değil' demek; kontrol edilecek bir değer yok." />
+
+Kolon NULL olmamalıysa yabancı anahtara ek olarak `NOT NULL` yazmak gerekir. Klinikte evcil.musteri_id ve muayene.evcil_id böyle tanımlandı: sahipsiz hayvan, hayvansız muayene olmaz.
+
+<Tuzak>
+**Birden fazla kolonlu yabancı anahtarda NULL bir kaçış kapısıdır.** Kliniğin yatış bölümünde kafesler blok ve numarayla tanımlanıyor. Bir yatış, olmayan bir bloğa ("Z") ama numarası boş olarak yazılsın:
+
+<Sql id="5.5/match-simple" title="Z bloğu, numara NULL" caption="Z diye bir blok yok, yine de kabul edildi. Varsayılan eşleşme kuralında (MATCH SIMPLE) kolonlardan biri NULL ise kontrol hiç yapılmaz." />
+
+`MATCH FULL` bunu kapatır: ya bütün kolonlar NULL olmalı ya da hiçbiri:
+
+<Sql id="5.5/match-full" title="Aynı satır, MATCH FULL" />
+
+Doküman bir adım daha ileri gidiyor: NULL'larla kaçışı tamamen engellemek istiyorsan kolonları NOT NULL yap.
+</Tuzak>
+
+<Tuzak>
+**Yabancı anahtar, çocuk tarafta indeks oluşturmaz.** UNIQUE ve PRIMARY KEY kendi indekslerini oluşturuyordu; yabancı anahtar oluşturmaz:
+
+<Sql id="5.5/fk-indeks-yok" title="Klinik tablolarındaki indeksler" caption="Yalnızca birincil anahtar indeksleri var. evcil.musteri_id ve muayene.evcil_id için indeks yok." />
+
+Neden önemli? Bir müşteri silinirken PostgreSQL ona bağlı hayvan var mı diye **evcil tablosunu tarar**. Birkaç bin satırda fark edilmez, milyonlarca satırda her silme yavaşlar. Doküman bu yüzden yabancı anahtar kolonlarına indeks koymanın çoğu zaman iyi bir fikir olduğunu söylüyor. İndeksler 11. bölümün konusu.
+</Tuzak>
+
+### Kendine başvuran tablo
+
+Yabancı anahtar aynı tabloya da başvurabilir. Hızlı Kargo'nun şubeleri bir ağaç gibi birbirine bağlı:
+
+<Sql id="5.5/oz-referans" title="Şube ağacı" caption="Merkez'in bağlı olduğu şube yok (NULL): ağacın kökü. Doküman bu kalıbı ağaç yapıları için gösteriyor." />
+
+<Derin title="SET NULL yalnızca bazı kolonlar için">
+Birden fazla kolonlu bir yabancı anahtarda SET NULL varsayılan olarak **bütün** kolonları NULL yapar. Bu bazen istenmeyen bir sonuç verir.
+
+Dokümandaki örneğin klinik versiyonu: bir zincir kliniğin her şubesinin hekimleri ve notları var. Not, yazan hekime (klinik_id, yazan) çiftiyle bağlı. klinik_id aynı zamanda notun birincil anahtarının bir parçası. Hekim ayrılınca yalnızca yazan'ı boşaltalım:
+
+<Sql id="5.5/set-null-kolon" title="ON DELETE SET NULL (yazan)" caption="Hekim 7 silindi; 1 numaralı notun yazan'ı boşaldı, klinik_id yerinde kaldı." />
+
+Kolon listesi vermeseydik klinik_id de NULL olmaya çalışırdı:
+
+<Sql id="5.5/set-null-tum-kolon" title="Kolon listesi olmadan" caption="klinik_id birincil anahtarın parçası, NULL olamaz. Silme tamamen reddedildi." />
+
+Kolon listesi yalnızca `ON DELETE` için var; `ON UPDATE SET NULL` ve `ON UPDATE SET DEFAULT` kolon listesi kabul etmez.
+</Derin>
+
+<Derin title="Dokümandaki diğer yabancı anahtar notları">
+- **ON UPDATE:** Ebeveynin anahtarı değişince ne olacağını söyler. Seçenekler aynı. CASCADE, yeni değeri çocuklara kopyalar.
+- **NO ACTION ve RESTRICT'in ince farkı:** ON UPDATE RESTRICT, güncelleme sonrası durum kısıtı sağlasa bile güncellemeyi engeller. Doküman örnek olarak büyük-küçük harfe duyarsız bir sıralamada yalnızca harf büyüklüğünün değiştiği güncellemeyi veriyor.
+- **SET DEFAULT** kısıtı atlamaz: varsayılan değer ebeveynde yoksa işlem yine reddedilir.
+- **Başvurulan kolonlar** bir birincil anahtar, bir UNIQUE kısıtı ya da kısmi olmayan bir benzersiz indeks olmalı.
+- **Çoka çok ilişkiler** için iki yabancı anahtarı olan ara bir tablo kullanılır. Doküman `order_items` örneğini veriyor; klinikte muayene tablosu tam olarak bu: bir hayvan birçok veterinere, bir veteriner birçok hayvana bağlanıyor.
+</Derin>
+
+## 5.5.6 EXCLUDE: aynı oda, aynı gece
+
+Martı Otel'e geçelim. Kural basit: aynı odada iki rezervasyon **çakışamaz**. İlk akla gelen UNIQUE:
+
+<Sql id="5.5/otel-unique-yetmez" title="UNIQUE (oda, kalis)" caption="İki rezervasyon 4 Temmuz gecesi çakışıyor ama kabul edildi. UNIQUE yalnızca eşitliğe bakar; bu iki aralık eşit değil." />
+
+Gereken kural "eşit değil" değil, "**örtüşmüyor**". Bunu **EXCLUDE** (dışlama) kısıtı söyler. Doküman şöyle tanımlıyor: herhangi iki satır, belirtilen operatörlerle karşılaştırıldığında operatörlerden en az biri false ya da NULL vermeli.
+
+Otelin kuralı: iki satırda oda **eşit** (`=`) **ve** kalış aralıkları **örtüşüyor** (`&&`) olamaz:
+
+<Sql id="5.5/otel-kurulum" title="Rezervasyon tablosu" caption="Ece Kaya, Yılmaz ailesinin çıktığı gün girdi: [1,5) ve [5,8) aralıkları örtüşmüyor. btree_gist eklentisi, oda gibi sıradan bir integer kolonun gist indeksinde = ile kullanılabilmesi için gerekiyor." />
+
+<Sql id="5.5/otel-cakisma" title="Çakışan rezervasyon" caption="DETAIL, çakıştığı rezervasyonu da gösteriyor." />
+
+Farklı rezervasyonları dene. Her biri sunucuda gerçekten eklenip sonra geri alındı:
+
+<HotelTimeline />
+
+EXCLUDE kısıtı da kendi indeksini oluşturur. Bu sefer B-tree değil, kısıtta adı geçen türde:
+
+<Sql id="5.5/otel-indeks" title="Kısıtın arkasındaki indeks" caption="Bu indeks benzersiz (UNIQUE) değil. Çakışmayı GiST indeksindeki arama bulur." />
+
+Dokümanın kendi örneği daireler: iki daire üst üste binemez.
+
+<Sql id="5.5/circles" title="Dokümanın örneği" />
+
+<Sql id="5.5/circles-hata" title="Üst üste binen daire" caption="Merkezi (1,0) olan daire, (0,0) merkezli daireyle örtüşüyor." />
+
+<Derin title="UNIQUE, EXCLUDE'un özel bir hâli">
+Tanıma tekrar bak: "iki satır karşılaştırıldığında operatörlerden en az biri false vermeli". Bütün operatörleri `=` yaparsan bu, "iki satır tamamen eşit olamaz" demek; yani UNIQUE. EXCLUDE bu fikri her operatöre genelleştiriyor: örtüşme, eşitlik, hatta kendi tanımladığın operatörler.
+
+Aralıklar (range) 8. bölümün, GiST indeksleri 11. bölümün konusu.
+
+PostgreSQL 18 aynı fikri birincil anahtara da taşıdı. Martı Otel her odanın fiyatını dönem dönem tutuyor; bir oda için iki fiyat dönemi örtüşemez:
+
+<Sql id="5.5/without-overlaps" title="PRIMARY KEY ... WITHOUT OVERLAPS" caption="Hata yine bir dışlama kısıtından geliyor: WITHOUT OVERLAPS arka planda EXCLUDE kullanıyor. Ayrıntılar 5.7 Zamansal Tablolar bölümünde." />
+</Derin>
+
+## Hangi kural, hangi kısıt?
+
+| Kural | Kısıt | Örnek |
+|---|---|---|
+| Satırın kendi değerleri hakkında bir koşul | `CHECK` | Bakiye eksi olamaz |
+| Değer boş olamaz | `NOT NULL` | Sahibin telefonu |
+| İki satırda aynı değer olamaz | `UNIQUE` | Çip numarası |
+| Satırın kimliği | `PRIMARY KEY` | vet_id |
+| Değer başka bir tabloda olmalı | `FOREIGN KEY` | Hayvanın sahibi |
+| İki satır belli bir şekilde çakışamaz | `EXCLUDE` | Aynı oda, aynı gece |
+
+## Akılda kalsın
+
+<Ozet>
+- Kısıt ihlal edilirse satır reddedilir; değer varsayılandan gelse bile. Hata bütün işlemi geri alır.
+- **CHECK** yalnızca kendi satırına bakar ve **false**'u reddeder; NULL geçer. Alt sorgu kullanılamaz. İfadenin değişmez olduğu varsayılır: fonksiyonu sonradan değiştirmek eski satırları kontrol etmez.
+- Kısıtlara `CONSTRAINT isim` ile ad ver; hata mesajları kuralı anlatır.
+- **NOT NULL** artık katalogda isimli bir kısıt. `CHECK (x IS NOT NULL)`'dan daha verimli. Kolonların çoğu NOT NULL olmalı.
+- **UNIQUE** birden fazla NULL'a izin verir; `NULLS NOT DISTINCT` bunu değiştirir. Bir B-tree indeks oluşturur. Yalnızca bazı satırlar için kısmi benzersiz indeks kullanılır.
+- **PRIMARY KEY** = UNIQUE + NOT NULL + "bu tablonun kimliği" işareti. Tabloda en fazla bir tane.
+- **FOREIGN KEY** çocuğu ebeveyne bağlar. ON DELETE: NO ACTION (varsayılan), RESTRICT, CASCADE, SET NULL, SET DEFAULT. NULL kontrolü atlatır; birden fazla kolonda `MATCH FULL` ya da NOT NULL kullan. Çocuk tarafta indeks **oluşturmaz**.
+- **EXCLUDE** "bu iki satır şu operatörlerle eşleşemez" der. Örtüşen aralıklar için doğru araç; UNIQUE yetmez.
+</Ozet>
+
+<Mulakat>
+**"Bir müşteri tablosuyla sipariş tablosu arasında yabancı anahtar var. Müşteri silinince ne olmalı?"**
+
+"İş kuralına bağlı. Siparişler muhasebe kaydıysa müşteri silinince kaybolmamalı; RESTRICT ya da varsayılan NO ACTION kullanırım ve müşteriyi silmek yerine pasif hale getiririm. Siparişin müşteri olmadan anlamı yoksa, örneğin bir sepet tablosuysa, CASCADE uygun. İlişki isteğe bağlıysa, örneğin siparişi alan satış temsilcisi, SET NULL. Hangisini seçersem seçeyim, sipariş tablosundaki müşteri kolonuna indeks koyarım: PostgreSQL yabancı anahtar için bunu kendiliğinden yapmaz ve her müşteri silmede sipariş tablosu taranır."
+</Mulakat>
+
+<Mulakat>
+**"Bir otelde aynı odanın aynı tarihlerde iki kez satılmasını veritabanı düzeyinde nasıl engellersin?"**
+
+"Uygulamada 'önce kontrol et, sonra ekle' yapmak yetmez: aynı anda gelen iki istek ikisi de boş oda görüp ikisi de ekleyebilir. Kalış süresini daterange olarak tutup bir dışlama kısıtı tanımlarım: EXCLUDE USING gist (oda WITH =, kalis WITH &&). Oda eşit ve aralıklar örtüşüyorsa ikinci satır reddedilir. oda gibi sıradan bir kolonu gist'te kullanabilmek için btree_gist eklentisi gerekir. UNIQUE bu işi göremez, çünkü yalnızca eşitliğe bakar. PostgreSQL 18'den beri aynı kural PRIMARY KEY (oda, kalis WITHOUT OVERLAPS) ile de yazılabiliyor."
+</Mulakat>
+
+<Kaynak page="ddl-constraints.html" label="5.5 Constraints" />
+
+<Gezinti id="5.5" />

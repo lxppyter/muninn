@@ -1,0 +1,137 @@
+export const metadata = {
+  title: "7.5 Satırları Sıralamak (ORDER BY)",
+  description: "ORDER BY: ASC ve DESC, birden çok anahtar, eşitlikler, NULLS FIRST ve NULLS LAST, çıktı kolonu adı ve numarası, seçilmeyen kolonla sıralama ve Türkçe harmanlama.",
+};
+
+<Baslik
+  id="7.5"
+  lead="Sorgu çıktı tablosunu ürettikten sonra satırlar sıralanabilir. ORDER BY yazılmazsa satırlar belirsiz bir sırayla gelir; bugünkü sıra yarın değişebilir."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun gönderi listesi her masada başka bir sırayla isteniyor. Yükleme ekibi en ağırı başta görmek istiyor. Teslimat ekibi henüz teslim edilmemiş gönderileri en üstte istiyor. Raporlama ekibi şehirleri Türk alfabesine göre sıralı istiyor.
+
+Üçünün de cevabı ORDER BY.
+</Senaryo>
+
+<Sql id="7.5/kurulum" title="Yedi gönderi" />
+
+## ASC, DESC ve birden çok anahtar
+
+Varsayılan yön `ASC`, yani küçükten büyüğe:
+
+<Sql id="7.5/artan" title="En hafiften en ağıra" />
+
+`DESC` büyükten küçüğe sıralar:
+
+<Sql id="7.5/azalan" title="En ağır başta" />
+
+Birden çok anahtar yazılabilir. İkinci anahtar, yalnızca ilk anahtarda eşit olan satırların sırasını belirler. Her anahtarın yönü ayrıdır: aşağıda `DESC` yalnızca `agirlik_kg` için geçerli, `sehir` artan sırada:
+
+<Sql id="7.5/coklu" title="Şehir, sonra en ağır" caption="Ankara'nın iki gönderisi kendi içinde ağırlığa göre sıralandı. Çorum ve İzmir'in neden sonda olduğu aşağıda." />
+
+İlk örneğe bak: 101 ve 103 aynı ağırlıkta ve 103 önce geldi. Eşit satırların sırası **tanımsızdır**. Belirli bir sıra istiyorsan bir eşitlik kırıcı ekle:
+
+<Sql id="7.5/esitlik" title="Eşitlik kırıcı: gonderi_no" />
+
+<Tuzak>
+**Eşitlikler ve sayfalama.** `ORDER BY agirlik_kg LIMIT 2` ile `OFFSET 2 LIMIT 2` aynı satırı iki sayfada gösterebilir ya da bir satırı hiç göstermeyebilir, çünkü eşit satırların sırası iki sorgu arasında değişebilir. Sayfalamada sıralamanın sonuna her zaman benzersiz bir kolon (genelde birincil anahtar) ekle.
+</Tuzak>
+
+## NULL'lar nereye düşer?
+
+Sıralamada NULL, **her değerden büyük** sayılır. Bu yüzden ASC'de sona düşer:
+
+<Sql id="7.5/null-artan" title="Teslim tarihine göre" />
+
+DESC'te ise başa:
+
+<Sql id="7.5/null-azalan" title="Teslim tarihi, DESC" />
+
+`NULLS FIRST` ve `NULLS LAST` bunu yönden bağımsız olarak belirler. "En son teslim edilenler başta, bekleyenler sonda":
+
+<Sql id="7.5/nulls-last" title="DESC NULLS LAST" />
+
+<SortBuilder />
+
+## Neye göre sıralanabilir?
+
+Sıralama anahtarı, seçim listesinde yazılabilecek herhangi bir ifade olabilir. Ayrıca bir **çıktı kolonunun adı**:
+
+<Sql id="7.5/etiket" title="Etiketle sıralamak" />
+
+ya da **numarası** da kullanılabilir:
+
+<Sql id="7.5/numara" title="ORDER BY 2" />
+
+Ama çıktı kolonunun adı tek başına yazılmalıdır; bir ifadenin içinde kullanılamaz. İfade içinde PostgreSQL yalnızca giriş tablosunun kolonlarına bakar:
+
+<Sql id="7.5/etiket-ifade-hata" title="ORDER BY kg_ucreti * 2" />
+
+Seçim listesinde olmayan bir kolona göre de sıralanabilir:
+
+<Sql id="7.5/secilmeyen" title="Ücrete göre, ücreti göstermeden" />
+
+DISTINCT kullanıldığında bu yapılamaz. Aynı şehirden farklı ücretli iki satır teke indiğinde hangi ücretin sıralamada kullanılacağı belli değildir:
+
+<Sql id="7.5/distinct-hata" title="DISTINCT ve seçilmeyen kolon" />
+
+Bir boolean ifade de anahtar olabilir. `false`, `true`'dan önce gelir; teslim edilmemişler başta:
+
+<Sql id="7.5/ifade" title="Önce bekleyenler" />
+
+<Tuzak>
+**ORDER BY 2, kolon eklenince kayar.** Numarayla sıralama kısa ama kırılgandır: biri seçim listesinin başına bir kolon eklerse, sorgu hata vermeden başka bir kolona göre sıralamaya başlar. Kalıcı sorgularda adı ya da ifadeyi yaz; numarayı psql'de hızlı denemelere bırak.
+</Tuzak>
+
+## Türkçe sıralama
+
+Metin, kolonun **harmanlamasına** (collation) göre sıralanır. Bu sitedeki örnek veritabanı C.UTF-8 kullanıyor; bu harmanlama bayt değerine bakar ve Ç ile İ'yi Z'den sonraya koyar:
+
+<Sql id="7.5/harmanlama-c" title="C.UTF-8 sırası" />
+
+`COLLATE` ile sıralama için başka bir harmanlama seçilebilir:
+
+<Sql id="7.5/harmanlama-tr" title="Türk alfabesi sırası" caption="tr-TR-x-icu, PostgreSQL ICU desteğiyle derlendiğinde gelir (23.2)." />
+
+<Derin title="Sıralamanın maliyeti ve indeksler">
+- ORDER BY planda bir **Sort** düğümüdür. Veri `work_mem`'e sığmazsa sıralama geçici dosyalara taşar (EXPLAIN ANALYZE'da "external merge"). Bunu 14. bölümde göreceksin.
+- Sıralamanın anahtarına uyan bir B-tree indeksi varsa, planlayıcı satırları indeksten **zaten sıralı** okuyabilir ve Sort düğümüne gerek kalmaz. Bunun için indeksin yönü ve NULLS ayarı da uymalıdır (11.4).
+- `ORDER BY ... LIMIT n` sorgularında PostgreSQL bütün sonucu sıralamaz; yalnızca ilk n satırı tutan bir **top-N heapsort** yapar.
+- `ORDER BY x USING >` gibi bir sıralama operatörü de yazılabilir; `USING <` ASC, `USING >` DESC ile aynıdır.
+</Derin>
+
+<Zihin title="Zihnindeki resim: kargo masasındaki liste">
+- **ORDER BY:** Listeyi masaya koymadan önce sıraya dizmek. Dizmezsen depodan geldiği gibi, rastgele gelir.
+- **İkinci anahtar:** Aynı şehirdeki paketleri kendi içinde dizmek.
+- **NULLS LAST:** Teslim tarihi boş olan paketleri yığının sonuna koymak.
+- **COLLATE:** Hangi alfabeye göre dizeceğini seçmek.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- ORDER BY yoksa satır sırası tanımsızdır. Sıra önemliyse her zaman ORDER BY yaz.
+- Varsayılan ASC. Her anahtarın yönü ayrıdır: `ORDER BY a, b DESC`'de DESC yalnızca b için geçerlidir.
+- Eşit satırların sırası tanımsızdır; benzersiz bir eşitlik kırıcı ekle.
+- NULL en büyük değer sayılır: ASC'de sonda, DESC'te başta. NULLS FIRST / LAST bunu değiştirir.
+- Anahtar bir ifade, bir çıktı kolonunun adı ya da numarası olabilir. Çıktı adı bir ifadenin içinde kullanılamaz.
+- Seçilmeyen kolonla sıralanabilir, ama DISTINCT varken sıralanamaz.
+- Metin harmanlamaya göre sıralanır; Türkçe sıra için `COLLATE "tr-TR-x-icu"`.
+</Ozet>
+
+<Mulakat>
+**"Sayfalama yapan bir sorguda bazı kayıtlar iki sayfada görünüyor, bazıları hiç görünmüyor. Neden olabilir?"**
+
+"Büyük ihtimalle ORDER BY benzersiz değil. Örneğin ORDER BY olusturma_tarihi ile sayfalanıyorsa ve aynı tarihte birden çok satır varsa, bu satırların sırası tanımsızdır ve her sorguda farklı gelebilir. OFFSET ile alınan sayfalar bu yüzden kayar. Çözüm, sıralamanın sonuna birincil anahtar gibi benzersiz bir kolon eklemek: ORDER BY olusturma_tarihi, id. Büyük tablolarda OFFSET yerine son görülen değerden devam eden keyset sayfalamayı da düşünürüm."
+</Mulakat>
+
+<Mulakat>
+**"ORDER BY tarih DESC yazdım ama tarihi boş olan satırlar en üstte çıktı. Neden?"**
+
+"PostgreSQL sıralamada NULL'u her değerden büyük kabul eder. ASC'de NULL'lar sona düşer, DESC'te başa. Boş tarihleri sonda istiyorsam ORDER BY tarih DESC NULLS LAST yazarım. Bu sorgu sık çalışıyorsa indeksi de aynı sırayla, DESC NULLS LAST olarak tanımlarım ki planlayıcı sıralamayı indeksten alabilsin."
+</Mulakat>
+
+<Kaynak page="queries-order.html" label="7.5 Sorting Rows (ORDER BY)" />
+
+<Gezinti id="7.5" />

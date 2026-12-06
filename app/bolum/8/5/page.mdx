@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "8.5 Tarih ve Saat Tipleri",
+  description: "date, timestamptz, timestamp ve interval: bir anı saklamak için neden timestamptz, saat dilimleri, AT TIME ZONE, DateStyle ve gg.aa.yyyy tuzağı, tarih aritmetiği ve ay sonu.",
+};
+
+<Baslik
+  id="8.5"
+  lead="Tarih ve saat tipleri dört soruya cevap verir: hangi gün (date), hangi an (timestamptz), saat dilimi olmadan bir tarih-saat (timestamp) ve ne kadar süre (interval). En sık yapılan hata, bir anı timestamp ile saklamaktır."
+/>
+
+<Senaryo>
+**Martı Otel**'in misafirleri dünyanın farklı yerlerinden ödeme yapıyor. İstanbul'daki bir misafir saat 14:00'te, New York'taki bir misafir kendi saatiyle 09:30'da ödüyor. Rapor sunucusu UTC'de, muhasebe Tokyo'daki ana şirkette. Herkes aynı ödemenin **aynı an** olduğunu görmeli.
+</Senaryo>
+
+<Sql id="8.5/kurulum" title="Aynı ödemeler, iki tipte" caption="an timestamptz, an_dilimsiz timestamp. Oturumun saat dilimi İstanbul." />
+
+## Hangi tip, ne zaman?
+
+| Tip | Ne saklar | Ne için |
+|---|---|---|
+| `date` | Takvim günü | Doğum günü, giriş tarihi |
+| `timestamptz` | Zamandaki bir an | Ödeme, giriş, log kaydı |
+| `timestamp` | Dilimsiz tarih-saat | Nadiren; aşağıya bak |
+| `interval` | Süre | Konaklama süresi, zaman aşımı |
+
+`timestamptz`, `timestamp with time zone`'un kısa adıdır. `time` ve `timetz` yalnızca günün saatini tutar; tek başına nadiren gerekir.
+
+<Sql id="8.5/boyut" title="Diskte kaç bayt?" />
+
+## timestamptz ve timestamp
+
+Adı yanıltıcıdır: `timestamptz` saat dilimini **saklamaz**. Girişteki dilimi kullanarak anı UTC'ye çevirir ve öyle saklar. Okurken, oturumun `TimeZone` ayarına göre yerel saate çevirip gösterir.
+
+`timestamp` ise girişteki dilim bilgisini **sessizce atar** ve yalnızca yazılan tarih-saati saklar:
+
+<Sql id="8.5/istanbul" title="İstanbul'dan bakınca" caption="2. ödeme New York'ta 09:30'da (−05) yapıldı. timestamptz bunu İstanbul saatiyle 17:30 gösteriyor; timestamp ise −05'i atmış." />
+
+Aynı satırlara Tokyo'dan bakalım:
+
+<Sql id="8.5/tokyo" title="Tokyo'dan bakınca" caption="timestamptz aynı anları Tokyo saatiyle gösterdi. timestamp değişmedi: artık hangi dilimin saati olduğu bilinmiyor." />
+
+<TimeZones />
+
+Bir anı belirli bir dilimin yerel saatiyle görmek için `AT TIME ZONE` kullanılır:
+
+<Sql id="8.5/at-time-zone" title="New York saatiyle" caption="Sonuç timestamp tipinde: New York'taki duvar saati." />
+
+<Tuzak>
+**Bir anı timestamp ile saklamak.** Sunucu, uygulama ve kullanıcılar aynı saat dilimindeyken hata görünmez. Sunucu UTC'ye taşındığında, yurtdışından ilk kullanıcı geldiğinde ya da yaz saati değişiminde saatler kayar ve hangi kaydın hangi dilime göre yazıldığı artık bilinemez. Bir olayın anını her zaman `timestamptz` ile sakla. `timestamp`, "her ülkede yerel saatle 09:00'da açıl" gibi gerçekten dilimden bağımsız tarih-saatler içindir.
+</Tuzak>
+
+## Tarih yazmak
+
+Gün ve ayın sırası `DateStyle` ayarına bağlıdır. Çoğu kurulumda varsayılan olan `MDY` (ay-gün-yıl), Türkiye'deki gg.aa.yyyy alışkanlığıyla çelişir:
+
+<Sql id="8.5/datestyle-mdy" title="05.12.2026, varsayılan ayarla" caption="5 Aralık değil, 12 Mayıs." />
+
+<Sql id="8.5/datestyle-dmy" title="DMY ayarıyla" />
+
+En güvenli yol, her ayardan bağımsız olan ISO 8601 biçimidir: yıl-ay-gün.
+
+<Sql id="8.5/iso" title="2026-12-05" />
+
+## Tarih aritmetiği
+
+`date + integer` gün ekler; iki tarihin farkı gün sayısıdır; iki zaman damgasının farkı bir `interval`'dir:
+
+<Sql id="8.5/tarih-hesap" title="Gün ekle, fark al" />
+
+Ay eklemek takvime göre yapılır. Ayın son günü yoksa, ayın son gününe düşer:
+
+<Sql id="8.5/ay-sonu" title="31 Ocak + 1 ay" caption="Geri çıkınca 31 Ocak'a değil 28 Ocak'a dönüldü." />
+
+Geçersiz tarihler reddedilir; 2026 artık yıl değil:
+
+<Sql id="8.5/gecersiz" title="29 Şubat 2026" />
+
+`now()` ve `CURRENT_TIMESTAMP`, saatin o anki değerini değil, **işlemin başladığı anı** verir; aynı işlem içinde hep aynıdır. Gerçek anı veren fonksiyon `clock_timestamp()`'tir (9. bölüm).
+
+## Akılda kalsın
+
+<Ozet>
+- Gün için `date`, bir an için `timestamptz`, süre için `interval`.
+- timestamptz saat dilimini saklamaz: anı UTC olarak saklar, oturumun TimeZone ayarına göre gösterir.
+- timestamp girişteki dilimi sessizce atar; bir anı saklamak için kullanma.
+- `AT TIME ZONE` bir anı belirli bir dilimin yerel saatine çevirir.
+- Tarihleri ISO biçiminde (2026-12-05) yaz; gg.aa.yyyy DateStyle'a göre yanlış okunabilir.
+- Ay eklemek ayın son gününe düşebilir; now() işlemin başladığı anı verir.
+</Ozet>
+
+<Mulakat>
+**"timestamp ile timestamptz arasındaki fark nedir? Hangisini kullanırsın?"**
+
+"timestamptz bir anı temsil eder: girişteki saat dilimiyle UTC'ye çevrilip saklanır, okunurken oturumun TimeZone ayarına göre gösterilir. Adına rağmen dilimi saklamaz. timestamp ise dilim bilgisini atar ve yalnızca duvar saatini tutar; aynı değer farklı dilimlerde farklı anlara karşılık gelir. Ödeme, giriş, log gibi olayların anları için her zaman timestamptz kullanırım. Sunucu taşınsa ya da kullanıcılar farklı ülkelerden gelse de değerler doğru kalır. İkisi de 8 bayt, yani timestamptz'nin ek bir maliyeti yok."
+</Mulakat>
+
+<Kaynak page="datatype-datetime.html" label="8.5 Date/Time Types" />
+
+<Gezinti id="8.5" />

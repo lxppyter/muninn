@@ -1,0 +1,247 @@
+export const metadata = {
+  title: "5.1 Tablo Temelleri",
+  description: "Tablo nedir, satırların neden sırası yoktur, kolon tipleri neyi korur, CREATE TABLE ve DROP TABLE.",
+};
+
+<Baslik
+  id="5.1"
+  lead="4. bölümde SQL'in dilini öğrendik. 5. bölümde verinin duracağı yeri kuruyoruz. İlk adım tablo: kolonlardan ve satırlardan oluşan, ilk bakışta tablolama programındaki bir sayfaya benzeyen yapı. Benzerlik ilk bakışta kalıyor; farklar bu bölümün konusu."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının stok listesi yıllardır bir tablolama dosyasında duruyor. Patron artık her şeyin PostgreSQL'e taşınmasını istiyor. Dosyayı açıyorsun ve şunları görüyorsun:
+
+- Fiyat kolonunda bir kitap için "yok" yazılmış.
+- Adet kolonunda biri rakam yerine "iki" yazmış.
+- Aynı kitap iki satırda birebir aynı bilgilerle duruyor.
+- Bir tarih "06.12.2026" diye girilmiş.
+
+Tablolama programı bunların hepsini sorgusuz kabul etmiş. PostgreSQL hangilerini kabul edecek, hangilerini reddedecek? Kabul ettiklerini nasıl saklayacak? Bölüm boyunca bu soruların cevabını sunucuya sorarak bulacağız.
+</Senaryo>
+
+## Tablo: kolonlar sabit, satırlar değişken
+
+Doküman tabloyu kâğıttaki bir tabloya benzetiyor: satırlar ve kolonlar. Kurallar şunlar:
+
+- Kolonların **sayısı ve sırası sabittir**, her kolonun bir **adı** vardır.
+- Satırların sayısı **değişkendir**; o an ne kadar veri saklandığını gösterir.
+- Her kolonun bir **veri tipi** vardır.
+
+<SheetVsTable />
+
+Bu karşılaştırmadaki iki fark ilk bakışta şaşırtıcı: PostgreSQL tablosunun satırlarının **sırası yok** ve **numarası yok**. İkisini de sunucuda görelim.
+
+## Satırların sırası yoktur
+
+Doküman açıkça söylüyor: SQL, tablodaki satırların sırası hakkında **hiçbir garanti vermez**. Sıralama istemezsen satırlar "belirsiz" bir sırayla gelir.
+
+Üç kitabı sırayla ekleyip okuyalım:
+
+<Sql id="5.1/sira-kurulum" title="Üç kitap" caption="Eklendikleri sırayla geldiler. Bu bir tesadüf; garanti değil." />
+
+Şimdi ilk kitabın adını düzeltelim ve aynı sorguyu tekrar çalıştıralım:
+
+<Sql id="5.1/sira-update" title="Bir satırı güncelleyince" caption="Hiçbir satır eklenmedi ya da silinmedi; yine de Dune en sona geçti." />
+
+Neden? Çünkü `SELECT *` satırları **diskte durdukları sırayla** okur ve `UPDATE` satırın yerini değiştirebilir. Aşağıda adım adım bak. Her adımdaki yerleşim sunucudan alındı (`ctid`, satırın diskteki adresi; 5.6'da ayrıntısıyla göreceğiz).
+
+<HeapOrder />
+
+Son adıma dikkat: **en son eklenen satır, listenin en başına çıktı.** "Yeni kayıtlar hep sona eklenir" varsayımıyla yazılmış bir kod burada yanılır.
+
+Belirli bir sıra istiyorsan bunu sorguda söylemelisin:
+
+<Sql id="5.1/sira-order-by" title="Sıra istemek" caption="ORDER BY varsa sıra garanti. Yoksa hiçbir şey garanti değil. Sıralamayı 7. bölümde ayrıntılı göreceğiz." />
+
+<Tuzak>
+Testte 10 satırlık tabloyla her şey eklenme sırasıyla geliyor gibi görünür. Canlı sistemde güncellemeler, silmeler, `VACUUM` ve paralel okuma bu sırayı bozar. "Son 10 kaydı göster" ya da "ilk satırı al" gibi her iş için `ORDER BY` yaz. `LIMIT 1` tek başına "ilk" satırı değil, **herhangi bir** satırı verir.
+</Tuzak>
+
+## Satırların kimliği yoktur
+
+Doküman ikinci bir şey daha söylüyor: SQL satırlara **benzersiz bir kimlik vermez**. Bu yüzden bir tabloda birebir aynı birden fazla satır olabilir.
+
+<Sql id="5.1/ayni-satir" title="İki kez aynı satır" caption="İki Dune satırı birbirinden ayırt edilemiyor." />
+
+Bunun pratik sonucu: bu iki satırdan **yalnızca birini** silmek istediğinde, onu tarif edecek bir yol yoktur. `WHERE` ikisine de uyar:
+
+<Sql id="5.1/ayni-satir-sil" title="Birini silmek istedik" caption="DELETE 2: iki Dune satırı birden gitti. Bir tanesini tarif edecek bir kolon yoktu." />
+
+<Derin title="Yine de birini silmek zorundaysan">
+Her satırın diskte bir adresi var: `ctid`. Kalıcı bir kimlik değil (az önce `UPDATE` ile değiştiğini gördük) ama tek bir komutun içinde bir satırı ötekinden ayırmaya yeter:
+
+<Sql id="5.1/ctid-sil" title="ctid ile yalnızca birini silmek" caption="İki Dune ekledik, adresi küçük olanı sildik. Bir Dune kaldı. Bu bir acil durum çaresi; asıl çözüm bir anahtar kolon." />
+</Derin>
+
+<Zihin title="Zihnindeki resim: iki ikiz">
+Sınıfta tıpatıp aynı giyinmiş iki ikiz var, ikisinin de adı yok. Öğretmen "mavi tişörtlü olan dışarı çıksın" derse ikisi birden kalkar. Birini çağırmak için ona bir ad (bir **anahtar**) vermen gerekir.
+
+Doküman bu durumun SQL'in matematiksel modelinden geldiğini ama genellikle **istenmediğini** söylüyor. Çözüm aynı bölümde geliyor: 5.3'te otomatik artan kimlik kolonları, 5.5'te birincil anahtar (primary key).
+</Zihin>
+
+## Her kolonun bir tipi var
+
+Kolonun veri tipi iki iş yapar:
+
+1. **Kapı bekçisi:** kolona girebilecek değerleri sınırlar.
+2. **Anlam verir:** değerin nasıl kullanılabileceğini belirler. Sayıyla hesap yapılır, metinle birleştirme.
+
+Önce dokümanın örnek tablosunu kuralım ve iki ürün ekleyelim:
+
+<Sql id="5.1/products" title="products tablosu" caption="Tablo kuruldu ama henüz satırı yok. Kolonlar var, satır sayısı sıfır." />
+
+<Sql id="5.1/products-dolu" title="İki ürün" />
+
+Şimdi senaryodaki "yok" yazılmış fiyatı deneyelim:
+
+<Sql id="5.1/tip-korur" title="Fiyat: 'ucuz'" caption="price numeric tipinde. 'ucuz' bir sayı olarak okunamadı ve satır hiç eklenmedi." />
+
+Tip kapısını daha yakından görelim. Bir formdan ya da CSV dosyasından **metin olarak** gelen değeri seç; dört farklı tipin kapısında ne olduğuna bak. Her sonuç sunucuda denendi.
+
+<TypeGate />
+
+Kapının ince bir yanı var. `'3.7'` **metni** `integer`'a girmedi. Peki aynı değeri tırnaksız, **sayı** olarak verirsek?
+
+<Sql id="5.1/tip-metin-3-7" title="Metin olarak '3.7'" />
+
+<Sql id="5.1/tip-yuvarlar" title="Sayı olarak 3.7" caption="Hata yok: 3.7 sayısı integer'a yuvarlanarak girdi ve Silgi'nin numarası 4 oldu. Sayıdan sayıya dönüşümde PostgreSQL yuvarlar; metni sayıya çevirirken kesirli bir tam sayı kabul etmez." />
+
+<Tuzak>
+**Sessiz yuvarlama.** Kesirli bir sayıyı `integer` kolona yazarsan PostgreSQL hata vermez, yuvarlar. Fiyatı, ağırlığı ya da oranı `integer` kolonda tutarsan veri sessizce bozulur. Kesirli olabilecek her şey için `numeric`.
+
+**Tarih biçimi.** `'06.12.2026'` Türkiye'de 6 Aralık demek. Ama sunucunun `DateStyle` ayarı `MDY` ise (ay-gün-yıl) PostgreSQL bunu 12 Haziran olarak okur ve **hata vermez**:
+
+<Sql id="5.1/tarih-stili" title="Aynı metin, iki ayar" caption="Ayar MDY iken 12 Haziran, DMY iken 6 Aralık. Tarihleri her zaman ISO biçiminde (2026-12-06) yazarsan ayardan bağımsız olarak aynı okunur." />
+</Tuzak>
+
+Tipin ikinci işi anlam vermek. Sayı kolonunda hesap yapılır, metin kolonunda birleştirme:
+
+<Sql id="5.1/tip-anlam" title="Her tip kendi işlemini bilir" />
+
+<Sql id="5.1/tip-anlam-hata" title="Metni 2 ile çarpmak" caption="text için * işlemi tanımlı değil. HINT tip dönüşümünü öneriyor; 10. bölümün konusu." />
+
+Doküman şunu da ekliyor: metin tipi "neredeyse her şeyi" kabul eder. Bu yüzden "sayıyı da metne yazarım, nasılsa girer" diye düşünmek kolay. Sonuç:
+
+<Sql id="5.1/metin-sayi" title="Aynı rakamlar, iki tip" caption="Metin olarak '9', '10'dan küçük değil! Metinler karakter karakter karşılaştırılır: '9' ile '1' karşılaştırılınca 9 büyük." />
+
+<Sql id="5.1/metin-sayi-sirala" title="Sıralama da bozuluyor" caption="Metne göre 10, 100, 9. Sayıya göre 9, 10, 100. Telefon numarası ya da posta kodu gibi hesap yapılmayan kodlar text olabilir; miktar ve fiyat asla." />
+
+## Sık kullanılan tipler
+
+PostgreSQL'de çok sayıda yerleşik tip var (8. bölüm) ve kendi tipini de tanımlayabilirsin. Doküman en sık kullanılanları sayıyor:
+
+| Tip | Ne saklar | Örnek |
+|---|---|---|
+| `integer` | Tam sayı | `4` |
+| `numeric` | Kesirli olabilen sayı (para için uygun) | `250.00` |
+| `text` | Metin | `'Dune'` |
+| `date` | Tarih | `'2026-12-01'` |
+| `time` | Günün saati | `'09:30'` |
+| `timestamp` | Tarih ve saat birlikte | `'2026-12-01 09:31:12'` |
+
+Stok tablomuzu bu tiplerle kuralım. Her tipin kendi işlemlerine dikkat et:
+
+<Sql id="5.1/sik-tipler" title="Sayfa'nın stok tablosu" caption="adet * fiyat bir sayı. gelis + 30 bir tarih (30 gün sonrası). kayit - gelis bir süre: kitap rafa geldiği günün başından kaydın yapıldığı ana kadar geçen zaman." />
+
+Doküman küçük bir ayrıntıya da değiniyor: tip adları genellikle tanımlayıcıdır (4.1.1) ama istisnalar var. Bazı tiplerin adı **birden fazla kelimedir**:
+
+<Sql id="5.1/cok-kelimeli-tip" title="Çok kelimeli tip adları" caption="double precision, character varying, timestamp with time zone: hepsi SQL standardından gelen tip adları." />
+
+## CREATE TABLE
+
+Tablo kurmak için `CREATE TABLE` kullanılır. En az şunları yazarsın: tablonun adı, kolonların adları ve her kolonun tipi. Kolon listesi **parantez içinde, virgülle ayrılır**. Dokümanın ilk örneği:
+
+<Sql id="5.1/ilk-tablo" title="my_first_table" caption="Tabloyu kurduktan sonra PostgreSQL'e kolonlarını sorduk (psql'de \d my_first_table aynı bilgiyi verir). Kolon sırası (ordinal_position) tanımdaki sırayla aynı." />
+
+Doküman bu örneğin "fazlasıyla yapay" olduğunu kabul ediyor: tablo ve kolon adları ne sakladıklarını anlatmalı. `products`, `name`, `price` bu yüzden daha iyi.
+
+Tablo ve kolon adları 4.1.1'deki tanımlayıcı kurallarına uyar. Tırnaksız adlar küçük harfe çevrilir, çift tırnaklı adlar olduğu gibi kalır:
+
+<Sql id="5.1/ad-katlama" title="Kitaplar ve &quot;Yazarlar&quot;" caption="Kitaplar tırnaksız yazıldı ve kitaplar olarak kaydedildi. &quot;Yazarlar&quot; çift tırnakla yazıldı ve büyük harfiyle kaldı." />
+
+<Sql id="5.1/ad-katlama-hata" title="Tırnaksız Yazarlar" caption="Tırnaksız Yazarlar küçük harfe çevrildi ve yazarlar diye bir tablo arandı. Büyük harfli bir adı her seferinde çift tırnakla yazmak zorundasın. Bu yüzden adları baştan küçük harfle vermek en rahatı." />
+
+<Derin title="Tekil mi çoğul mu?">
+Doküman bir ipucu veriyor: birbirine bağlı çok sayıda tablo kuruyorsan **tutarlı bir adlandırma düzeni** seç. Örneğin tablo adları tekil mi (`kitap`) çoğul mu (`kitaplar`) olacak? Doküman iki seçeneğin de savunucuları olduğunu söylüyor.
+
+Hangisini seçtiğin, bir kez seçip **her yerde aynısını** kullanmak kadar önemli değil. Bu sitedeki örneklerde tekil Türkçe adlar kullanıyoruz: `satis`, `sube`, `stok`.
+</Derin>
+
+## Kolon sayısının sınırı
+
+Bir tablonun kaç kolonu olabileceğinin sınırı var. Doküman bu sınırın kolon tiplerine göre **250 ile 1600** arasında değiştiğini söylüyor. Sunucuda deneyelim. 1600 kolonlu bir tablo kurulabiliyor:
+
+<Sql id="5.1/kolon-1600" title="1600 kolon" caption="1600 kolonu elle yazmamak için CREATE TABLE komutunu bir DO bloğu içinde ürettik. DO bloklarını PL/pgSQL bölümünde göreceğiz." />
+
+1601 olunca kurulamıyor:
+
+<Sql id="5.1/kolon-1601" title="1601 kolon" />
+
+Peki "250" nereden geliyor? Tablo kurulabiliyor ama **satır sığmayabilir**. Bir satır diskteki bir sayfaya (8 kB) sığmak zorunda. 1600 `bigint` kolonun hepsini doldurursak:
+
+<Sql id="5.1/satir-sigmaz" title="1600 kolonun hepsi dolu" caption="Satır 12.824 bayt, bir sayfaya en fazla 8160 bayt sığıyor. Her bigint 8 bayt tutuyor." />
+
+Aynı tabloya yalnızca iki kolonu dolu bir satır ise sorunsuz giriyor, çünkü NULL değerler neredeyse hiç yer kaplamıyor:
+
+<Sql id="5.1/satir-sigar" title="Sadece iki kolon dolu" caption="k2 ve k1599 NULL. Satırın boyutunu dolu kolonlar belirliyor." />
+
+<Derin title="Tipler sınırı neden değiştiriyor?">
+`bigint` gibi sabit boyutlu tipler satırın içinde durmak zorundadır. `text` gibi değişken boyutlu tiplerin büyük değerleri ise satırdan dışarı taşınıp ayrı bir yerde saklanabilir (TOAST); satırda yalnızca küçük bir işaretçi kalır. Bu yüzden çok sayıda geniş sabit boyutlu kolon sınırı aşağıya çeker, değişken boyutlu kolonlar ise 1600'e kadar yaklaşmaya izin verir.
+
+Doküman net bir uyarı da ekliyor: bu sayılara yakın kolonu olan bir tablo **olağandışıdır ve çoğu zaman tasarımda bir sorun olduğunu gösterir.** 100 kolonlu bir tablo görürsen, aslında birkaç tabloya bölünmesi gereken bir yapı olabilir.
+</Derin>
+
+## DROP TABLE
+
+Artık gerekmeyen tabloyu `DROP TABLE` siler. Tablo, içindeki bütün satırlarla birlikte gider:
+
+<Sql id="5.1/drop" title="İki tabloyu silmek" />
+
+Olmayan bir tabloyu silmeye çalışmak hatadır:
+
+<Sql id="5.1/drop-yok" title="Zaten silinmiş" />
+
+`IF EXISTS` eklersen hata yerine bir bilgi notu (NOTICE) alırsın ve komut başarıyla biter:
+
+<Sql id="5.1/drop-if-exists" title="IF EXISTS ile" caption="Doküman bir notu da hatırlatıyor: IF EXISTS SQL standardında yok, PostgreSQL'e özgü." />
+
+Kurulum betiklerinde sık kullanılan kalıp: her tabloyu kurmadan önce `DROP TABLE IF EXISTS` ile silmek. Böylece betik, tablo olsa da olmasa da hatasız çalışır:
+
+<Sql id="5.1/betik" title="İki kez çalışan betik" caption="Aynı iki satırı arka arkaya iki kez çalıştırdık. İlk DROP bir NOTICE verdi (tablo yoktu), ikincisi tabloyu sessizce sildi. Sonunda bir tane kampanya tablosu var." />
+
+<Tuzak>
+`DROP TABLE` geri alınamaz; çöp kutusu yoktur. `IF EXISTS` kalıbı kurulum betikleri için kullanışlıdır ama canlı veritabanında çalışan bir betikte **içi dolu bir tabloyu sessizce siler.** Bir betiği çalıştırmadan önce hangi veritabanına bağlı olduğuna bak.
+</Tuzak>
+
+Mevcut bir tabloyu silmeden değiştirmek (kolon eklemek, adını değiştirmek) 5.8'in konusu. Doküman şunu da söylüyor: buraya kadar gördüklerimizle tamamen çalışan tablolar kurabilirsin. Bölümün geri kalanı tabloya veri bütünlüğü, güvenlik ve kolaylık katan özellikleri ekliyor.
+
+## Akılda kalsın
+
+<Ozet>
+- Tablonun kolonları **sabit** (ad, sıra, tip), satırları **değişkendir**.
+- `ORDER BY` yoksa satır sırası **garanti değildir**. `UPDATE` ve `VACUUM` sonrası sıra değişebilir; en son eklenen satır başa çıkabilir.
+- SQL satırlara kimlik vermez; birebir aynı satırlar olabilir ve birini tek başına silemezsin. Çözüm 5.3 ve 5.5'te.
+- Tip **kapı bekçisidir**: `numeric` kolona `'ucuz'` girmez. Tip **anlam verir**: sayıyla hesap, metinle birleştirme.
+- `integer` kolona kesirli **sayı** yazarsan sessizce yuvarlanır; kesirli **metin** ise reddedilir.
+- `'06.12.2026'` `DateStyle`'a göre okunur. Tarihleri ISO biçiminde yaz: `'2026-12-06'`.
+- Sayıyı metin olarak saklama: `'9' > '10'`.
+- Tablo ve kolon adları tanımlayıcıdır: tırnaksız adlar küçük harfe çevrilir.
+- Kolon sınırı 1600; satır bir sayfaya (8160 bayt) sığmalı. Bu kadar geniş tablo genellikle tasarım sorunudur.
+- `DROP TABLE` geri alınamaz. `IF EXISTS` hatayı NOTICE'a çevirir ama standart değildir.
+</Ozet>
+
+<Mulakat>
+**"SELECT * FROM tablo LIMIT 10 ile son eklenen 10 kaydı alabilir miyim?"**
+
+"Hayır. SQL'de `ORDER BY` olmadan satır sırası garanti değildir. PostgreSQL satırları diskte durdukları sırayla okur. Bir `UPDATE` satırın yeni sürümünü başka bir yere yazar, `VACUUM` sonrası yeni satırlar sayfanın ortasındaki boşluklara yerleşebilir. Son eklenen 10 kaydı istiyorsam bir zaman damgası ya da artan bir kimlik kolonu üzerinden `ORDER BY ... DESC LIMIT 10` yazarım."
+</Mulakat>
+
+<Mulakat>
+**"Bir tabloda birebir aynı iki satır varsa yalnızca birini nasıl silersin?"**
+
+"Satırı tarif edecek bir kolon yoksa `WHERE` ikisine de uyar ve ikisi birden silinir. Bu durum tabloda bir birincil anahtar olmadığını gösterir. Acil durumda satırın fiziksel adresi olan `ctid` ile birini silebilirim, ama asıl çözüm tabloya bir kimlik kolonu ve birincil anahtar eklemektir. Her tablonun satırları ayırt eden bir anahtarı olmalı."
+</Mulakat>
+
+<Kaynak page="ddl-basics.html" label="5.1 Table Basics" />
+
+<Gezinti id="5.1" />

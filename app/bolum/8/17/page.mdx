@@ -1,0 +1,69 @@
+export const metadata = {
+  title: "8.17 Aralık Tipleri",
+  description: "tstzrange, daterange, int4range: başlangıç ve bitişi tek bir değerde tutmak; @> ve && operatörleri, yarı açık aralıklar, EXCLUDE kısıtıyla çakışan randevuları veritabanında engellemek.",
+};
+
+<Baslik
+  id="8.17"
+  lead="Aralık tipleri bir başlangıç ve bir bitişi tek bir değerde tutar: bir zaman dilimi, bir tarih aralığı, bir sayı aralığı. Asıl güçleri, 'çakışıyor mu?' sorusunu bir kısıta dönüştürebilmeleridir."
+/>
+
+<Senaryo>
+**Patili Veteriner**'de bir hekimin aynı anda iki randevusu olamaz. Bu kural uygulamada kontrol ediliyor, ama iki resepsiyon görevlisi aynı anda kayıt girince yine de çakışan randevular oluşuyor. Kural veritabanına taşınmalı.
+</Senaryo>
+
+<Sql id="8.17/kurulum" title="Randevular ve çakışma kısıtı" caption="EXCLUDE: aynı hekim (=) için zaman aralıkları çakışamaz (&&). btree_gist eklentisi, text kolonunun = ile GiST indeksine girebilmesi için gerekli." />
+
+## Aralık tipleri
+
+| Tip | Aralık |
+|---|---|
+| `int4range`, `int8range` | Tamsayı |
+| `numrange` | numeric |
+| `daterange` | Tarih |
+| `tstzrange`, `tsrange` | Zaman damgası |
+
+Bir anı saklarken `timestamptz` seçildiği gibi (8.5), bir zaman dilimi için de `tstzrange` seçilir.
+
+## Sorgulamak
+
+`@>` "bu aralık şu anı içeriyor mu?" diye sorar:
+
+<Sql id="8.17/icerir" title="10:15'te kimin randevusu var?" />
+
+`&&` iki aralığın çakışıp çakışmadığını sorar. Kısıt tam olarak bunu kullanır:
+
+<Sql id="8.17/cakisma-hata" title="Dr. Aras'a 10:15–10:45" caption="10:00–10:30 randevusuyla çakışıyor; satır reddedildi." />
+
+## Yarı açık aralıklar
+
+`[` sınırı dahil, `)` hariç demektir. `[10:00, 10:30)` randevusu 10:30'da biter ama 10:30'u **içermez**; bu yüzden 10:30'da başlayan randevu onunla çakışmaz:
+
+<Sql id="8.17/ard-arda" title="10:30–11:00 kabul edildi" caption="lower ve upper aralığın sınırlarını verir." />
+
+Tamsayı ve tarih aralıkları her zaman `[a,b)` biçimine çevrilir:
+
+<Sql id="8.17/sinirlar" title="Sınırlar" caption="[1,5) 5'i içermez; [1,5] yazılan, [1,6) olarak saklandı. [1,5) ile [5,9) çakışmaz." />
+
+<Tuzak>
+**Çakışma kontrolünü uygulamada yapmak.** "Önce SELECT ile çakışan randevu var mı bak, yoksa INSERT et" yaklaşımı, iki işlem aynı anda çalıştığında ikisinin de boş sonuç görmesine ve iki çakışan randevunun da girmesine yol açar. Başlangıç ve bitiş iki ayrı kolondaysa da çakışma koşulu (`yeni_baslangic < bitis AND yeni_bitis > baslangic`) her sorguda elle yazılır ve kolayca yanlış kurulur. Bir aralık kolonu ve `EXCLUDE` kısıtı, kuralı her durumda veritabanında uygular.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Aralık tipleri başlangıç ve bitişi tek değerde tutar: `tstzrange`, `daterange`, `int4range`…
+- `@>` içerme, `&&` çakışma sorgusudur; GiST indeksiyle hızlanır.
+- `[` dahil, `)` hariç: ard arda gelen aralıklar çakışmaz.
+- `EXCLUDE USING gist (hekim WITH =, zaman WITH &&)` çakışan kayıtları veritabanında engeller.
+</Ozet>
+
+<Mulakat>
+**"Bir odanın aynı tarihlerde iki kez rezerve edilmesini nasıl engellersin?"**
+
+"Uygulamadaki SELECT-sonra-INSERT kontrolü eşzamanlı işlemlerde yetmez; ikisi de boş görüp ikisi de ekleyebilir. Rezervasyonu bir daterange (ya da saat önemliyse tstzrange) kolonunda tutarım ve EXCLUDE USING gist (oda_no WITH =, tarihler WITH &&) kısıtı tanımlarım. oda_no gibi skaler bir kolonu GiST'e koymak için btree_gist eklentisi gerekir. Aralıkları [giriş, çıkış) olarak yarı açık tutarım; böylece bir misafirin çıktığı gün diğerinin girmesi çakışma sayılmaz. Kural veritabanında olduğu için hangi uygulama yazarsa yazsın uygulanır."
+</Mulakat>
+
+<Kaynak page="rangetypes.html" label="8.17 Range Types" />
+
+<Gezinti id="8.17" />

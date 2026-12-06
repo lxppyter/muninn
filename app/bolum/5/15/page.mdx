@@ -1,0 +1,144 @@
+export const metadata = {
+  title: "5.15 Diğer Veritabanı Nesneleri",
+  description: "Tabloların yanında yaşayan nesnelere kısa bir tur: görünümler, fonksiyonlar, prosedürler, operatörler, enum ve domain tipleri, tetikleyiciler ve kurallar. Her biri katalogda nerede duruyor?",
+};
+
+<Baslik
+  id="5.15"
+  lead="İlişkisel bir veritabanının merkezinde tablolar durur, çünkü veriyi onlar tutar. Ama veritabanında başka nesneler de vardır; veriyi kullanmayı ve yönetmeyi daha verimli ya da daha rahat hale getirmek için oluşturulurlar. Doküman bu bölümde onları yalnızca sayar; her birinin ayrıntısı Kısım V'te (Sunucu Programlama) ve ilgili SQL komutlarında anlatılır. Burada her biriyle bir kez tanışacağız."
+/>
+
+<Senaryo>
+**Patili Veteriner Kliniği**'nde iki tablo var: `hayvan` ve `asi`. Klinik birkaç küçük şey istiyor: bir sonraki aşı tarihini gösteren hazır bir liste, hayvanları boyuna göre sınıflandıran bir kural, aşı kaydını tek komutla yapan bir yol, sadece belli değerleri kabul eden bir "durum" kolonu, eksi kilo girilmesini imkânsız kılan bir tip, kilo değişince otomatik tutulan bir geçmiş ve hiç silinmemesi gereken aşı kayıtları.
+
+Bunların hiçbiri yeni bir tablo değil. Hepsi tabloların **etrafında** duran nesneler.
+</Senaryo>
+
+<Sql id="5.15/kurulum" title="Kliniğin iki tablosu" />
+
+Doküman bu nesneleri dört grupta topluyor:
+
+| Grup | Ne işe yarar | Ayrıntı |
+|---|---|---|
+| Görünüm (view) | Kayıtlı bir sorgu; tablo gibi sorgulanır | 3.2, 39. bölüm, `CREATE VIEW` |
+| Fonksiyon, prosedür, operatör | Sunucuda çalışan kod | 36. bölüm, `CREATE FUNCTION` |
+| Veri tipi ve domain | Yeni tipler; kısıtlı tipler | 8. bölüm, `CREATE TYPE`, `CREATE DOMAIN` |
+| Tetikleyici ve kural | Bir komut çalışınca devreye giren mantık | 37 ve 39. bölümler |
+
+## Görünümler
+
+Görünüm (view), bir adla kaydedilmiş bir sorgudur. Kendisi veri tutmaz; sorgulandığında tanımındaki sorgu çalışır:
+
+<Sql id="5.15/gorunum" title="Bir sonraki doz" caption="asi_takvimi'nde veri yok. Her SELECT'te hayvan ve asi tabloları yeniden birleştiriliyor." />
+
+PostgreSQL görünümün tanımını senin yazdığın metin olarak değil, **ayrıştırılmış** haliyle saklar. Geri istediğinde sunucu onu yeniden yazar:
+
+<Sql id="5.15/gorunum-tanimi" title="pg_get_viewdef" caption="Satır sonları, girintiler ve takma adlar sunucunun biçimi. Senin yazdığın boşluklar ve yorumlar saklanmadı." />
+
+## Fonksiyonlar, prosedürler, operatörler
+
+Fonksiyon bir değer döndürür ve bir ifadenin içinde kullanılır:
+
+<Sql id="5.15/fonksiyon" title="boy_sinifi()" caption="SELECT listesinde, her satır için bir kez çağrıldı." />
+
+Prosedür ise değer döndürmez; bir **iş yapar** ve `CALL` ile çağrılır:
+
+<Sql id="5.15/prosedur" title="asi_yap()" caption="Limon'un aşısı prosedürün içindeki INSERT ile kaydedildi." />
+
+<Sql id="5.15/prosedur-select-hata" title="Prosedürü SELECT ile çağırmak" caption="Sunucu adını tanıyor ama prosedür olduğunu söylüyor: CALL kullan." />
+
+Operatör de aslında bir fonksiyondur, sadece `=`, `+`, `<` gibi bir sembolle çağrılır. Kendi operatörünü tanımlayabilirsin:
+
+<Sql id="5.15/operator" title="=== : büyük/küçük harf duyarsız eşitlik" caption="ad === 'PAMUK', arkada ayni_ad(ad, 'PAMUK') çağrısına dönüşüyor." />
+
+<Tuzak>
+**Prosedür SELECT ile çağrılmaz.** Fonksiyonlar `SELECT f()` ile çağrılır ve bir değer döndürür; prosedürler `CALL p()` ile çağrılır. İkisi aynı katalogda (`pg_proc`) durur ama `prokind` kolonu ayırır: `f` fonksiyon, `p` prosedür. Prosedürün asıl farkı, içinde COMMIT ve ROLLBACK ile işlemi kontrol edebilmesi (PL/pgSQL ile yazıldığında); fonksiyon bunu yapamaz.
+</Tuzak>
+
+## Veri tipleri ve domain'ler
+
+`CREATE TYPE` yeni bir tip oluşturur. En sık kullanılan çeşidi **enum**: sadece listedeki değerleri kabul eden bir tip.
+
+<Sql id="5.15/enum" title="Ziyaret durumu" caption="İlk sorgu enum sırasıyla: randevulu, muayenede, taburcu. İkincisi değeri metne çevirip alfabetik sıralıyor: muayenede önce geliyor." />
+
+<Sql id="5.15/enum-hata" title="Listede olmayan değer" />
+
+**Domain** ise var olan bir tipe kısıt ekler. Kısıt tabloya değil tipe bağlıdır, yani o tipi kullanan her kolonu korur:
+
+<Sql id="5.15/domain" title="kilo_t" />
+
+<Sql id="5.15/domain-hata" title="Negatif kilo" caption="Hata mesajı tabloyu değil, domain'i ve onun kısıtını söylüyor." />
+
+<Tuzak>
+**Enum değerleri alfabetik değil, tanım sırasıyla sıralanır.** `ORDER BY durum` "randevulu, muayenede, taburcu" verdi; kolon metin olsaydı "muayenede" en başta olurdu. Bu bir özellik: iş akışının sırası. Ama `durum::text` ile ya da enum'u metin kolona taşıyınca bu sıra sessizce kaybolur. Ama listeye sonradan değer eklerken (`ALTER TYPE ... ADD VALUE ... BEFORE/AFTER`) yerini düşünmen gerekir. Bir değeri silmek ise doğrudan mümkün değil.
+</Tuzak>
+
+## Tetikleyiciler ve kurallar
+
+**Tetikleyici** (trigger), bir tabloda bir olay olunca bir fonksiyonu çalıştırır. Burada kilo değişince eski ve yeni değeri bir geçmiş tablosuna yazıyoruz:
+
+<Sql id="5.15/tetikleyici" title="Kilo geçmişi" caption="İki UPDATE çalıştı ama geçmişte tek satır var. İkinci UPDATE kilo kolonuna dokunmadı, tetikleyici hiç çalışmadı." />
+
+**Kural** (rule) ise komutu çalışmadan önce **yeniden yazar**. Görünümler de aslında kurallarla çalışır. Burada aşı kayıtlarına gelen her DELETE'i "hiçbir şey yapma" ile değiştiriyoruz:
+
+<Sql id="5.15/kural" title="Silinmeyen aşı kayıtları" caption="DELETE 0. Hata yok, uyarı yok; dört aşı da yerinde." />
+
+<Tuzak>
+**DO INSTEAD NOTHING kuralı sessizdir.** Uygulama DELETE'in başarılı olduğunu düşünür; sadece etkilenen satır sayısı 0'dır. Bir silmeyi engellemek istiyorsan, hata veren bir tetikleyici ya da yetki (REVOKE DELETE) genelde daha anlaşılırdır. Doküman da çoğu durumda kural yerine tetikleyiciyi önerir; kuralların davranışı karmaşık sorgularda şaşırtıcı olabilir.
+</Tuzak>
+
+Aşağıda her komutu ayrı bir işlemde çalıştırıp geri aldık. Hangi nesnenin devreye girdiğine ve tablolardaki satır sayılarına bak:
+
+<ObjectMap />
+
+## Hepsi katalogda
+
+Bu nesnelerin her biri bir sistem kataloğunda bir satırdır:
+
+<Sql id="5.15/katalog" title="Nerede duruyorlar?" caption="Görünüm pg_class'ta tablolarla yan yana (relkind v). Fonksiyonlar ve prosedürler pg_proc'ta, prokind ile ayrılıyor. Enum e, domain d tipi." />
+
+<Derin title="Tetikleyici mi, kural mı?">
+- **Tetikleyici** satır satır (ya da komut başına) çalışır ve satırı görür: `OLD` ve `NEW`. Kontrol, kayıt ve başka tabloları güncellemek için doğal yerdir.
+- **Kural** sorgu ağacını yeniden yazar, satırları görmez. Bir `INSERT ... SELECT` milyon satır ekliyorsa kural bir kez çalışır, tetikleyici milyon kez. Bu bazen kuralı hızlı yapar, ama davranışını tahmin etmek zordur.
+- PostgreSQL görünümleri `_RETURN` adlı bir SELECT kuralıyla uygular. Basit görünümler bugün kural yazmadan güncellenebilir (otomatik güncellenebilir görünümler); karmaşık olanlar için `INSTEAD OF` tetikleyicileri var.
+- Pratikte yeni bir tasarımda kural yazmak nadirdir.
+</Derin>
+
+<Zihin title="Zihnindeki resim: kliniğin bekleme salonu">
+Tablolar dosya dolapları. Diğer nesneler, dolapların etrafında çalışan personel ve kurallar.
+
+- **Görünüm:** Duvardaki aşı takvimi panosu. Kendi kaydı yok; her bakışta dosyalardan yeniden hazırlanıyor.
+- **Fonksiyon:** Bir soruya cevap veren hemşire: "Bu kedi küçük mü?"
+- **Prosedür:** Bir işi baştan sona yapan görevli: "Aşıyı kaydet."
+- **Operatör:** Hemşireye kısa bir işaretle sormak.
+- **Enum ve domain:** Formdaki onay kutuları ve "sıfırdan büyük olmalı" uyarısı.
+- **Tetikleyici:** Kilo değişince deftere not düşen asistan.
+- **Kural:** Arşiv dolabının kilidi: "sil" dediğinde kimse bir şey yapmıyor, ama kimse de itiraz etmiyor.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Tablolar veriyi tutar; **diğer nesneler** onu kullanmayı ve korumayı kolaylaştırır.
+- **Görünüm** kayıtlı bir sorgudur, veri tutmaz. Tanımı ayrıştırılmış halde saklanır, senin yazdığın metin olarak değil.
+- **Fonksiyon** değer döndürür (`SELECT`), **prosedür** iş yapar (`CALL`). İkisi de `pg_proc`'ta, `prokind` ile ayrılır.
+- **Operatör**, bir fonksiyonun sembolle çağrılan adıdır.
+- **Enum** sabit bir değer listesidir ve tanım sırasıyla sıralanır. **Domain**, var olan bir tipe kısıt ekler; kısıt tipi kullanan her kolonu korur.
+- **Tetikleyici** bir olayda fonksiyon çalıştırır; `UPDATE OF` ve `WHEN` ile ne zaman çalışacağı daraltılabilir. **Kural** komutu yeniden yazar; `DO INSTEAD NOTHING` sessizce hiçbir şey yapmaz.
+</Ozet>
+
+<Mulakat>
+**"Fonksiyon ile prosedür arasındaki fark nedir?"**
+
+"Fonksiyon bir değer döndürür ve SELECT içinde, bir ifadenin parçası olarak çağrılır. Prosedür değer döndürmek için değil, bir iş yapmak için var ve CALL ile çağrılır. Asıl önemli fark işlem kontrolü: PL/pgSQL ile yazılmış bir prosedür içinde COMMIT ve ROLLBACK kullanabilirim, örneğin büyük bir veri taşımayı parçalara bölüp her parçayı commit edebilirim. Fonksiyon her zaman çağıranın işlemi içinde çalışır. Katalogda ikisi de pg_proc'ta; prokind kolonu f ya da p der."
+</Mulakat>
+
+<Mulakat>
+**"Bir tabloda bir kolonun değeri her değiştiğinde eski değeri bir geçmiş tablosuna yazmak istiyorsun. Nasıl yaparsın?"**
+
+"AFTER UPDATE OF kolon ... FOR EACH ROW bir tetikleyici yazarım; fonksiyonu OLD ve NEW değerlerini geçmiş tablosuna ekler. UPDATE OF sayesinde başka kolonları değiştiren UPDATE'ler tetikleyiciyi çalıştırmaz; WHEN (OLD.kolon IS DISTINCT FROM NEW.kolon) ile de değeri aynı bırakan güncellemeleri atlarım. Uygulamanın her yerinde bunu yazmaktan daha güvenli: kim, hangi araçla güncellerse güncellesin kayıt düşer. Kural kullanmam; satırları görmez ve davranışı daha zor tahmin edilir."
+</Mulakat>
+
+<Kaynak page="ddl-others.html" label="5.15 Other Database Objects" />
+
+<Gezinti id="5.15" />

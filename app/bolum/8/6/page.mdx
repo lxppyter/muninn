@@ -1,0 +1,67 @@
+export const metadata = {
+  title: "8.6 Boolean Tipi",
+  description: "boolean: true, false ve NULL; kabul edilen yazımlar, WHERE'de doğrudan kullanım, NOT ile IS NOT TRUE farkı, sıralama ve boyut.",
+};
+
+<Baslik
+  id="8.6"
+  lead="boolean, evet-hayır sorularının tipidir. Üç durumu vardır: true, false ve bilinmiyor anlamına gelen NULL."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nda her kitabın iki sorusu var: **stokta mı?** ve **indirimde mi?** Stok durumu her zaman bilinir. İndirim kararı ise bazı kitaplar için henüz verilmedi.
+</Senaryo>
+
+<Sql id="8.6/kurulum" title="Stok ve indirim" caption="stokta NOT NULL; indirimde boş kalabilir." />
+
+## Değerleri yazmak
+
+SQL'de `TRUE` ve `FALSE` anahtar kelimeleri kullanılır. Metin olarak da birçok yazım kabul edilir: `'yes'`, `'on'`, `'1'`, `'t'` ve karşılıkları:
+
+<Sql id="8.6/girisler" title="Kabul edilen yazımlar" caption="Sonuç her zaman t ya da f olarak gösterilir." />
+
+Türkçe karşılıklar kabul edilmez; dönüşüm uygulamanın işidir:
+
+<Sql id="8.6/gecersiz" title="'evet'" />
+
+## Sorgularda
+
+Bir boolean kolon koşulun kendisidir; `= true` yazmaya gerek yoktur:
+
+<Sql id="8.6/where" title="Stokta ve indirimde" />
+
+NULL, "bilinmiyor" demektir ve bilinmeyenin değili de bilinmiyordur: NULL'a NOT uygulanınca sonuç yine NULL olur (üç değerli mantık, 9.1). Bu yüzden `NOT indirimde`, kararı verilmemiş kitabı **getirmez**. "İndirimde olmayan ya da bilinmeyen" için `IS NOT TRUE` kullanılır:
+
+<Sql id="8.6/not-null" title="NOT ile IS NOT TRUE" caption="Tutunamayanlar'ın indirim durumu NULL: NOT ile sayılmadı, IS NOT TRUE ile sayıldı." />
+
+Sıralamada `false`, `true`'dan önce gelir; NULL'lar her zamanki gibi sona düşer (7.5):
+
+<Sql id="8.6/siralama" title="ORDER BY indirimde" />
+
+Bir boolean değer diskte 1 bayt yer kaplar:
+
+<Sql id="8.6/boyut" title="Boyut" />
+
+<Tuzak>
+**Evet-hayır için metin ya da sayı kullanmak.** `'E'/'H'` metni ya da `0/1` integer, `'e'`, `'Evet'`, `2` gibi geçersiz değerlere kapı açar ve her sorguda `= 'E'` yazmayı gerektirir. boolean bu değerleri kendisi reddeder. Ayrıca "henüz bilinmiyor" gerçekten bir durum değilse kolonu `NOT NULL` tanımla; yoksa her sorguda üç değerli mantığı hesaba katmak gerekir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- boolean üç değer alır: true, false, NULL. Diskte 1 bayttır.
+- `'yes'`, `'on'`, `'1'`, `'t'` gibi yazımlar kabul edilir; `'evet'` edilmez.
+- `WHERE stokta` yeterlidir; `= true` gereksizdir.
+- `NOT kolon` NULL satırları getirmez; onları da istiyorsan `IS NOT TRUE`.
+- Durum her zaman biliniyorsa kolonu `NOT NULL` yap.
+</Ozet>
+
+<Mulakat>
+**"WHERE NOT aktif sorgusu, aktif durumu bilinmeyen kullanıcıları neden getirmiyor?"**
+
+"Çünkü aktif kolonu NULL olan satırlarda NOT aktif de NULL olur ve WHERE yalnızca true olan satırları tutar. Bunları da istiyorsam WHERE aktif IS NOT TRUE yazarım; IS NOT TRUE, false ve NULL için true döner. Ama asıl soruyu tasarımda sorarım: bu kolonun bilinmeyen bir durumu gerçekten var mı? Yoksa kolonu NOT NULL ve bir varsayılan değerle tanımlarım; böylece sorun hiç çıkmaz."
+</Mulakat>
+
+<Kaynak page="datatype-boolean.html" label="8.6 Boolean Type" />
+
+<Gezinti id="8.6" />

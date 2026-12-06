@@ -1,0 +1,62 @@
+export const metadata = {
+  title: "8.20 pg_lsn Tipi",
+  description: "pg_lsn: WAL içindeki bir konum. İki LSN'nin farkıyla yazılan WAL miktarını ve replika gecikmesini bayt olarak ölçmek; LSN'leri metin olarak karşılaştırma tuzağı.",
+};
+
+<Baslik
+  id="8.20"
+  lead="pg_lsn, WAL (write-ahead log) içindeki bir konumu tutar: Log Sequence Number. Kendi tablolarında neredeyse hiç kullanmazsın, ama replikasyon ve WAL izleme sorgularında her yerdedir."
+/>
+
+<Senaryo>
+**Martı Otel**'in DBA'sı iki şey öğrenmek istiyor: gece çalışan toplu yükleme ne kadar WAL üretiyor, ve replika ana sunucunun ne kadar gerisinde?
+</Senaryo>
+
+## LSN nedir?
+
+LSN, `16/B374D848` gibi iki onaltılık sayıyla yazılır ve WAL'in başından itibaren bir bayt konumunu gösterir. İki LSN karşılaştırılabilir ve birbirinden çıkarılabilir; fark **bayt** sayısıdır:
+
+<Sql id="8.20/hesap" title="Karşılaştırma ve fark" />
+
+## Yazılan WAL'i ölçmek
+
+Bir işlemden önce ve sonra WAL konumu kaydedilir, fark alınır:
+
+<Sql id="8.20/kurulum" title="Başlangıç konumu" caption="pg_current_wal_insert_lsn, WAL'e en son eklenen kaydın konumunu verir." />
+
+<Sql id="8.20/toplu-yukleme" title="10 000 satırlık yükleme" caption="Fark numeric tipinde bir bayt sayısı; pg_size_pretty onu okunur hâle getirdi. Kesin değer çalıştırmadan çalıştırmaya biraz değişebilir." />
+
+## Replika gecikmesi
+
+`pg_stat_replication` görünümündeki `sent_lsn`, `write_lsn`, `flush_lsn` ve `replay_lsn` kolonları pg_lsn tipindedir. Ana sunucunun konumundan çıkarılınca replikanın kaç bayt geride olduğu bulunur:
+
+<Sql id="8.20/replika" title="Replika ne kadar geride?" caption="Bu sunucunun replikası olmadığı için satır yok. Replikası olan bir sunucuda her replika için bir satır gelir." />
+
+Aynı hesap `pg_replication_slots` üzerinde de yapılır: bir slotun `restart_lsn`'i ile güncel konum arasındaki fark, o slot yüzünden silinemeyen WAL miktarıdır. Unutulmuş bir slot diski doldurabilir; bu sorgu onu erkenden gösterir.
+
+<Tuzak>
+**LSN'leri metin olarak karşılaştırmak.** İzleme betiklerinde LSN'ler metin olarak taşınıp karşılaştırılırsa, karakter karakter karşılaştırma yanlış sonuç verir:
+
+<Sql id="8.20/metin-karsilastirma" title="9/A0000000 ile 16/B374D848" caption="Metin olarak '9', '1'den büyük; ama gerçek konumda 9, 16'dan (0x16) öncedir." />
+
+LSN'leri her zaman pg_lsn olarak karşılaştır ve farkı `-` operatörüyle ya da `pg_wal_lsn_diff()` ile al.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- pg_lsn, WAL içindeki bir bayt konumudur: `16/B374D848`.
+- İki LSN'nin farkı bayttır; `pg_size_pretty` ile okunur hâle gelir.
+- `pg_stat_replication` ve `pg_replication_slots` içindeki LSN kolonlarıyla replika gecikmesi ve tutulan WAL ölçülür.
+- LSN'leri metin olarak değil, pg_lsn olarak karşılaştır.
+</Ozet>
+
+<Mulakat>
+**"Bir replikanın ana sunucunun ne kadar gerisinde olduğunu nasıl ölçersin?"**
+
+"Ana sunucuda pg_stat_replication'a bakarım. pg_current_wal_lsn() - replay_lsn, replikanın uygulamadığı WAL'i bayt olarak verir; sent_lsn, write_lsn ve flush_lsn ile aynı hesap gecikmenin ağda mı, diskte mi, yoksa uygulamada mı olduğunu gösterir. Zaman cinsinden gecikme için aynı görünümdeki replay_lag kolonuna bakarım. Replikasyon slotlarında da restart_lsn ile güncel konumun farkı, o slot yüzünden tutulan WAL'i gösterir; bunu izlemek unutulmuş bir slotun diski doldurmasını önler."
+</Mulakat>
+
+<Kaynak page="datatype-pg-lsn.html" label="8.20 pg_lsn Type" />
+
+<Gezinti id="8.20" />

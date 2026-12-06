@@ -1,0 +1,56 @@
+export const metadata = {
+  title: "8.16 Bileşik Tipler",
+  description: "CREATE TYPE ... AS (...): birkaç alanı tek bir değerde toplamak, ROW ile yazmak, (kolon).alan erişimi ve parantez hatası, her tablonun aynı zamanda bir satır tipi olması ve neden çoğu zaman ayrı kolonlar.",
+};
+
+<Baslik
+  id="8.16"
+  lead="Bileşik tip, adlandırılmış alanlardan oluşan bir değerdir; bir tablo satırının yapısına benzer. Kolon tipi olarak nadiren kullanılır, ama her tablo aynı zamanda bir bileşik tiptir ve DBA bu tiple fonksiyonlarda sık karşılaşır."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nda teslimat adresi her yerde aynı üç parçadan oluşuyor: şehir, ilçe, posta kodu. Bir geliştirici bunu tek bir `adres` tipi olarak tanımlamayı öneriyor.
+</Senaryo>
+
+<Sql id="8.16/kurulum" title="adres tipi" caption="Değer ROW(...) ile ya da yalnızca parantezle yazılabilir. Sonuç tek bir değer olarak gösterilir." />
+
+## Alanlara erişim
+
+Bir alan `(kolon).alan` biçiminde okunur:
+
+<Sql id="8.16/alan" title="(teslimat).sehir" />
+
+Parantez zorunludur. Yazılmazsa PostgreSQL `teslimat`'ı bir tablo adı sanar:
+
+<Sql id="8.16/parantez-hata" title="Parantezsiz" />
+
+## DBA nerede karşılaşır?
+
+Her tablo, aynı adla bir bileşik tip de tanımlar. Sorguda tablonun takma adı tek başına yazılırsa, bütün satır tek bir değer olarak gelir:
+
+<Sql id="8.16/satir-tipi" title="Satırın kendisi" caption="Tipi musteri: tablonun satır tipi. İçindeki adres de iç içe bir bileşik değer." />
+
+Bu, fonksiyonlarda sık görülür: `RETURNS musteri` ya da `RETURNS SETOF musteri` yazan bir fonksiyon, tablonun satırlarını döner. Tetikleyicilerdeki `NEW` ve `OLD` da tablonun satır tipindedir.
+
+<Tuzak>
+**Bileşik tipi kolon tipi olarak kullanmak.** Alanlara NOT NULL ya da CHECK kısıtı tanımlanamaz, bir alanı yabancı anahtar yapamazsın, her sorguda `(teslimat).sehir` yazmak gerekir ve tipe bir alan eklemek, onu kullanan bütün tabloları etkiler. Çoğu durumda adresi **ayrı kolonlarla** (teslimat_sehir, teslimat_ilce…) ya da ayrı bir adres tablosuyla tutmak daha iyidir. Bileşik tipler en çok, birden çok değer döndüren fonksiyonlarda işe yarar.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `CREATE TYPE ad AS (alan tip, ...)` bir bileşik tip tanımlar; değer `ROW(...)` ile yazılır.
+- Alan erişimi `(kolon).alan`; parantez olmadan tablo adı sanılır.
+- Her tablo aynı adlı bir satır tipidir; fonksiyonlar ve tetikleyiciler bunu kullanır.
+- Kolon tipi olarak nadiren doğru seçimdir; ayrı kolonlar kısıt ve indeks için daha esnektir.
+</Ozet>
+
+<Mulakat>
+**"Adres bilgisini bir bileşik tip kolonu olarak mı saklarsın, ayrı kolonlar olarak mı?"**
+
+"Ayrı kolonlar ya da ayrı bir adres tablosu. Bileşik tipin alanlarına NOT NULL, CHECK ya da yabancı anahtar tanımlanamıyor, sorgularda her seferinde (kolon).alan yazmak gerekiyor ve tipi değiştirmek onu kullanan bütün tabloları etkiliyor. Bileşik tipleri daha çok fonksiyonlarda görürüm: her tablo aynı adlı bir satır tipidir, RETURNS SETOF tablo yazan fonksiyonlar ve tetikleyicilerdeki NEW/OLD bu tipi kullanır. Birden çok değer döndüren bir fonksiyon için de küçük bir bileşik tip tanımlarım."
+</Mulakat>
+
+<Kaynak page="rowtypes.html" label="8.16 Composite Types" />
+
+<Gezinti id="8.16" />

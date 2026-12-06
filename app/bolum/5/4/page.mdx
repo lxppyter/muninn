@@ -1,0 +1,230 @@
+export const metadata = {
+  title: "5.4 Üretilen Kolonlar",
+  description: "Başka kolonlardan hesaplanan kolonlar: STORED ve VIRTUAL farkı, varsayılandan farkları, ifade kuralları, kalıtım.",
+};
+
+<Baslik
+  id="5.4"
+  lead="5.2'de varsayılan değerin başka bir kolona başvuramadığını gördük: KDV'yi tutardan hesaplamak istediğimizde hata almıştık. Üretilen kolonlar tam olarak bu iş için var. Değeri her zaman aynı satırdaki diğer kolonlardan hesaplanır ve elle yazılamaz."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısında raflardaki fiyatlar KDV dahil yazılıyor. Bugüne kadar tabloda iki kolon vardı: `net` ve `kdvli`. İkisini de uygulama yazıyordu.
+
+Geçen hafta bir kampanyada net fiyatlar güncellendi ama `kdvli` kolonu unutuldu. Raflara eski fiyatlar basıldı, kasada başka fiyat çıktı.
+
+İstek açık: KDV dahil fiyat **hiçbir zaman** net fiyattan kopmasın. Kimse onu elle yazamasın, unutamasın.
+</Senaryo>
+
+## Üretilen kolon nedir?
+
+Doküman şöyle tanımlıyor: üretilen kolon (generated column), **her zaman diğer kolonlardan hesaplanan** özel bir kolondur. Ardından bir benzetme yapıyor: üretilen kolon, kolonlar için neyse görünüm (view) de tablolar için odur.
+
+Önce dokümanın örneği: santimetreden inç hesaplayan bir kolon.
+
+<Sql id="5.4/dok-people" title="height_in, height_cm'den hesaplanıyor" caption="height_in için hiçbir değer vermedik. PostgreSQL her satır için height_cm / 2.54'ü hesapladı." />
+
+Tanım `GENERATED ALWAYS AS (ifade)` ile yapılır. 5.3'teki kimlik kolonlarıyla aynı kelimeleri paylaşıyor ama işleri farklı: kimlik kolonu bir diziden numara alır, üretilen kolon bir ifadeden değer alır.
+
+## İki tür: STORED ve VIRTUAL
+
+Doküman iki tür tanımlıyor:
+
+- **STORED** (saklanan): satır **yazılırken** (eklenirken ya da güncellenirken) hesaplanır ve normal bir kolon gibi diskte yer kaplar.
+- **VIRTUAL** (sanal): diskte **yer kaplamaz**, satır **okunurken** hesaplanır.
+
+Doküman ikisini de bir benzetmeyle bağlıyor: sanal kolon bir görünüme (view), saklanan kolon ise kendiliğinden güncellenen bir somutlaştırılmış görünüme (materialized view) benzer.
+
+Tür yazmazsan PostgreSQL **VIRTUAL** seçer. Dokümanın örneğinde tür yazılmamıştı:
+
+<Sql id="5.4/varsayilan-tur" title="height_in hangi türde?" caption="pg_attribute kataloğunda attgenerated 'v' (virtual) ya da 's' (stored) olur. Seçimi açıkça yapmak için VIRTUAL ya da STORED yaz." />
+
+Şimdi Sayfa'nın fiyat tablosunu kuralım. Bir STORED, bir VIRTUAL kolon koyuyoruz:
+
+<Sql id="5.4/kurulum" title="Fiyat tablosu" caption="kdvli STORED: net ve kdv_orani'ndan hesaplanıp diske yazılıyor. raf_etiketi VIRTUAL: okunduğu anda hesaplanıyor. SEFILLER'deki noktasız I'yı 4.2'den hatırlarsın: upper Türkçe kurallarını bilmiyor." />
+
+Hangi kolonun hangi türde olduğunu katalogdan görelim:
+
+<Sql id="5.4/tur-bilgisi" title="Kolonların türü" />
+
+Senaryodaki sorun bir daha yaşanabilir mi? Net fiyatı ve bir kitabın KDV oranını değiştirelim:
+
+<Sql id="5.4/guncelleme" title="Taban kolonları değiştirmek" caption="Dune'un net fiyatı değişti; kdvli ve raf_etiketi kendiliğinden güncellendi. Sefiller'in KDV oranı değişti; kdvli onu da izledi. Hiçbir UPDATE kdvli'ye dokunmadı." />
+
+İki türün farkını adım adım gör. Değerler yukarıdaki iki örneğin sunucu çıktısından alındı:
+
+<StoredVsVirtual />
+
+Okurken farkı PostgreSQL'in kendi planında da görebiliriz. `EXPLAIN VERBOSE` sorgunun hangi değerleri ürettiğini (Output) gösterir:
+
+<Sql id="5.4/plan" title="Okuma planı" caption="kdvli bir kolon olarak okunuyor: değer diskte hazır. raf_etiketi'nin yerinde ise ifadenin kendisi var: okuma sırasında hesaplanıyor." />
+
+Bir tablonun üretilen kolonlarını ve ifadelerini görmek için:
+
+<Sql id="5.4/kolon-bilgisi" title="Üretilen kolonlar ve ifadeleri" caption="is_generated ALWAYS olanlar üretilen kolonlar. İfade, PostgreSQL'in sakladığı biçimde: tip dönüşümleri ve parantezler açıkça yazılmış." />
+
+## Üretilen kolona yazılamaz
+
+Doküman: üretilen kolona doğrudan yazılamaz. `INSERT` ya da `UPDATE` içinde ona bir değer verilemez, ama `DEFAULT` kelimesi yazılabilir.
+
+<Sql id="5.4/yazma-hata" title="kdvli'yi elle yazmak" caption="Senaryodaki 'unutulan kolon' sorunu böylece imkânsız hale geldi: kimse kdvli'ye kendi değerini yazamıyor." />
+
+<Sql id="5.4/yazma-default" title="DEFAULT yazmak" caption="DEFAULT kabul ediliyor ve 'ifadeyi hesapla' demek." />
+
+<Sql id="5.4/guncelleme-hata" title="kdvli'yi güncellemek" />
+
+Taban kolon NULL ise ifadenin sonucu da genellikle NULL olur. Buradaki ifadelerde NULL ile yapılan her işlem NULL verdi:
+
+<Sql id="5.4/null-taban" title="Net fiyatı bilinmeyen kitap" />
+
+## Varsayılan mı, üretilen kolon mu?
+
+Doküman ikisinin farkını üç maddede topluyor. 5.2'de gördüklerimizle birlikte:
+
+| | Varsayılan değer (5.2) | Üretilen kolon |
+|---|---|---|
+| Ne zaman hesaplanır? | Satır **ilk eklenirken**, değer verilmediyse, bir kez | Satır her değiştiğinde (STORED) ya da her okunduğunda (VIRTUAL) |
+| Elle değer verilebilir mi? | Evet, varsayılanı ezer | Hayır |
+| Başka kolona başvurabilir mi? | Hayır | Evet, genellikle bunun için kullanılır |
+| `random()`, `now()` gibi değişken fonksiyonlar? | Evet | Hayır |
+
+<Zihin title="Zihnindeki resim: matbu form ve hesap makinesi">
+5.2'de varsayılan değeri matbu bir formdaki önceden basılmış değere benzetmiştik: müşteri bir şey yazmazsa basılı değer kalır, isterse üstüne yazar. Form bir kez doldurulur; sonradan diğer kutular değişse de o kutu aynı kalır.
+
+Üretilen kolon ise formun köşesine yapıştırılmış bir **hesap makinesi ekranı**. Kimse o ekrana yazamaz. Ekran her zaman formdaki diğer kutulardan hesaplanan sonucu gösterir. STORED'da ekran her değişiklikte güncellenip donar; VIRTUAL'da birisi baktığı anda hesaplanır.
+</Zihin>
+
+## İfadenin kuralları
+
+Doküman üretilen kolonun ifadesine bir dizi kısıt koyuyor. Hepsinin ortak sebebi şu: değer, satırın **yalnızca kendisine** bağlı olmalı ve her hesaplamada aynı sonucu vermeli.
+
+**Yalnızca değişmez (immutable) fonksiyonlar.** Aynı girdiye her zaman aynı sonucu veren fonksiyonlar. `random()` bunlardan biri değil:
+
+<Sql id="5.4/volatile-hata" title="Rastgele kupon kodu" caption="5.2'de varsayılan değer olarak sorunsuz çalışan ifade burada reddedildi." />
+
+Zamana bağlı fonksiyonlar da değişmez değil. "Siparişin üzerinden kaç gün geçti" bir üretilen kolon olamaz; bugün 3 olan değer yarın 4 olur:
+
+<Sql id="5.4/zaman-hata" title="Geçen gün sayısı" />
+
+<Tuzak>
+Bu kural en çok **tarihi metne çevirirken** şaşırtır. Bir etkinliğin adıyla tarihini birleştirmek masum görünüyor:
+
+<Sql id="5.4/tarih-metin-hata" title="Ad ve tarih birleştirme" caption="ad || ' ' || tarih, tarihi metne çeviriyor. Bu çevirinin sonucu DateStyle ayarına bağlı (5.1'de 06.12.2026'nın iki farklı okunduğunu görmüştük). Aynı satır farklı ayarlarda farklı metin üretebileceği için çeviri değişmez sayılmıyor." />
+
+Tarihin yalnızca bir parçası gerekiyorsa, ayara bağlı olmayan bir yol seç:
+
+<Sql id="5.4/tarih-metin-cozum" title="Yalnızca yıl" caption="extract(year FROM tarih) ayardan bağımsız ve değişmez. Üretilen kolon olarak kabul edildi." />
+</Tuzak>
+
+**Alt sorgu yok, başka satır yok.** İfade yalnızca o anki satıra bakabilir:
+
+<Sql id="5.4/altsorgu-hata" title="Alt sorgu" />
+
+**Başka bir üretilen kolona başvuramaz.** Zincir kurulamaz:
+
+<Sql id="5.4/zincir-hata" title="c, b'den hesaplanıyor" caption="c'yi doğrudan a'dan hesapla: a * 2 + 1." />
+
+**Sistem kolonlarına başvuramaz, tek istisna `tableoid`.** Sistem kolonları 5.6'nın konusu; `ctid`'yi 5.1'den tanıyorsun:
+
+<Sql id="5.4/sistem-kolon-hata" title="ctid" />
+
+<Sql id="5.4/tableoid" title="tableoid" caption="tableoid satırın hangi tabloda durduğunu söyler; satır başka bir yere taşınmadıkça değişmez. Bu yüzden izin veriliyor." />
+
+**Varsayılan ya da kimlik tanımı olamaz.** Bir kolonun değeri ya bir ifadeden, ya bir varsayılandan, ya da bir diziden gelir; ikisi birden olmaz:
+
+<Sql id="5.4/varsayilan-ile-hata" title="DEFAULT ve GENERATED birlikte" />
+
+Doküman iki kısıt daha sayıyor: üretilen kolon bir **bölümleme anahtarının** (5.13) parçası olamaz; dış tablolarda (5.14) ise üretilen kolon olabilir.
+
+## STORED mı, VIRTUAL mı?
+
+Seçim yalnızca disk ve hız arasında değil. VIRTUAL kolonların ek kısıtları var.
+
+**İndeks yalnızca STORED kolonda.** Bir kolona göre hızlı arama yapmak istiyorsan (indeksler 11. bölüm):
+
+<Sql id="5.4/indeks-stored" title="STORED kolona indeks" />
+
+<Sql id="5.4/indeks-virtual" title="VIRTUAL kolona indeks" caption="VIRTUAL kolonun diskte değeri yok, indekslenecek bir şey de yok." />
+
+**VIRTUAL kolonda kullanıcı tanımlı fonksiyon yok.** Doküman şöyle diyor: sanal kolonun ifadesi yalnızca **yerleşik** fonksiyonları ve tipleri kullanabilir. KDV hesabını bir fonksiyona taşıyalım:
+
+<Sql id="5.4/kullanici-fonksiyon" title="Kendi fonksiyonumuz, STORED" caption="kdv_ekle IMMUTABLE olarak tanımlandı ve STORED kolonda sorunsuz kullanıldı." />
+
+<Sql id="5.4/kullanici-fonksiyon-virtual" title="Aynı fonksiyon, VIRTUAL" caption="DETAIL'deki 'not yet supported' ifadesi bunun gelecek sürümlerde değişebileceğini söylüyor." />
+
+<Derin title="Seçim için kısa bir rehber">
+**STORED** seç:
+- Kolon sık okunuyor ve hesaplaması pahalıysa,
+- Kolona indeks gerekiyorsa,
+- İfadede kendi yazdığın bir fonksiyon varsa,
+- Kolonu mantıksal replikasyonla (29. bölüm) başka bir sunucuya göndermen gerekiyorsa. Doküman bunun şimdilik yalnızca STORED kolonlar için desteklendiğini söylüyor.
+
+**VIRTUAL** seç:
+- Hesaplama ucuzsa (bir çarpma, bir birleştirme),
+- Disk alanı önemliyse ve kolon nadiren okunuyorsa.
+
+Görseldeki boyut farkı bu sorgudan geliyor. Uç bir örnek: her satırda 100 karakterlik bir metin üretiliyor. Bir sayı kolonunda fark çok daha küçük olur.
+
+<Sql id="5.4/boyut" title="10.000 satır, iki tür" />
+</Derin>
+
+## Kalıtım ve bölümlenmiş tablolar
+
+Doküman kalıtım (5.12) ve bölümleme (5.13) için birkaç kural sayıyor. Temel kural: üst tablodaki kolon üretilen kolonsa, alt tablodaki kolon da **aynı türde** (STORED ya da VIRTUAL) bir üretilen kolon olmalı. İfade ise farklı olabilir.
+
+İthal kitaplara farklı bir KDV oranı uygulayalım. Alt tablo, kolonu kendi ifadesiyle yeniden tanımlıyor:
+
+<Sql id="5.4/kalitim" title="İthal kitap, farklı ifade" caption="Üst tablodan okuduk ama iki satır farklı hesaplandı: ithal_urun'daki satır kendi ifadesini (× 1.20) kullandı. NOTICE, alt tablonun kolonunun üst tablodaki tanımla birleştirildiğini söylüyor." />
+
+Doküman burada ince bir ayrım yapıyor. **STORED** kolonda, satırın **fiziksel olarak durduğu tablonun** ifadesi uygulanır; satır yazılırken hesaplanır. **VIRTUAL** kolonda ise okurken **sorguda adı geçen tablonun** ifadesi uygulanır. Aynı satırı iki yoldan okuyalım:
+
+<Sql id="5.4/kalitim-virtual" title="Aynı satır, iki farklı sonuç" caption="Tabloda tek bir satır var. Üst tablo üzerinden okununca üst tablonun ifadesiyle (× 1.10) 110 çıktı; alt tablodan okununca kendi ifadesiyle 120." />
+
+Türler karışamaz:
+
+<Sql id="5.4/kalitim-tur-hata" title="STORED'dan VIRTUAL türetmek" />
+
+<Derin title="Dokümandaki diğer kalıtım kuralları">
+- Üst tablodaki kolon üretilen kolon değilse alt tablodaki de olamaz.
+- `CREATE TABLE ... INHERITS` ya da `PARTITION OF` ile kurulan alt tabloda kolon için `GENERATED` yazmazsan üst tablonun tanımı kopyalanır.
+- Sonradan bağlarken (`ALTER TABLE ... INHERIT` ya da `ATTACH PARTITION`) iki tarafın kolonlarının üretilen kolon olup olmadığı eşleşmeli; ifadelerin eşleşmesi gerekmez.
+- Çoklu kalıtımda üst tablolardan birinin kolonu üretilen kolonsa hepsininki öyle olmalı. İfadeler farklıysa alt tablonun ifadesi açıkça yazılmalı.
+</Derin>
+
+## Dokümandaki diğer notlar
+
+Dokümanın sonundaki notlar ileriki bölümlerin konularına dayanıyor. Kısaca:
+
+- **Yetkiler (5.9):** Üretilen kolonun yetkileri taban kolonlardan ayrıdır. Bir kullanıcının taban kolonları göremeyip yalnızca üretilen kolonu okuması sağlanabilir. VIRTUAL kolonlarda bu ancak ifadedeki fonksiyonlar "leakproof" (bilgi sızdırmayan) ise tam güvenlidir.
+- **Fonksiyon yetkileri:** İfadedeki fonksiyonların yetkileri, ifade gerçekten çalıştığında (yazarken ya da okurken) kontrol edilir.
+- **Tetikleyiciler:** Üretilen kolonlar `BEFORE` tetikleyicilerinden **sonra** hesaplanır. Tetikleyicide taban kolonda yapılan değişiklik üretilen kolona yansır, ama tetikleyici üretilen kolonu okuyamaz.
+- **Mantıksal replikasyon (29. bölüm):** Şimdilik yalnızca STORED kolonlar yayınlanabilir.
+
+## Akılda kalsın
+
+<Ozet>
+- Üretilen kolon her zaman aynı satırdaki diğer kolonlardan hesaplanır: `GENERATED ALWAYS AS (ifade)`.
+- **STORED** yazılırken hesaplanır ve diskte durur. **VIRTUAL** okunurken hesaplanır, yer kaplamaz. Tür yazılmazsa **VIRTUAL**.
+- Elle yazılamaz; `INSERT` ve `UPDATE`'te yalnızca `DEFAULT` kabul edilir.
+- Varsayılandan farkı: her değişiklikte güncel kalır, ezilemez, başka kolonlara başvurur, değişken fonksiyon kullanamaz.
+- İfade yalnızca **değişmez** fonksiyonlar kullanabilir. `random()`, `now()` ve tarihi metne çevirmek değişmez değil.
+- Alt sorgu, başka üretilen kolon ve `tableoid` dışındaki sistem kolonları kullanılamaz. Varsayılan ya da kimlik tanımıyla birleşemez.
+- İndeks ve kullanıcı tanımlı fonksiyon için **STORED** gerekir.
+- Kalıtımda tür aynı olmalı, ifade farklı olabilir. STORED'da satırın durduğu tablonun, VIRTUAL'da sorgudaki tablonun ifadesi uygulanır.
+</Ozet>
+
+<Mulakat>
+**"Bir kolonun değerini diğer kolonlardan hesaplamak istiyorum. Varsayılan değer mi, üretilen kolon mu, tetikleyici mi?"**
+
+"Değer satırın kendi kolonlarından değişmez bir ifadeyle hesaplanabiliyorsa üretilen kolon kullanırım. Taban kolonlar değişince kendiliğinden güncellenir ve kimse elle yanlış bir değer yazamaz. Varsayılan değer bu iş için uygun değil: diğer kolonlara başvuramaz ve yalnızca satır eklenirken bir kez çalışır. Hesaplama başka tablolara, zamana ya da rastgeleliğe bağlıysa üretilen kolon kullanılamaz; o durumda tetikleyici ya da uygulama tarafında hesaplama gerekir."
+</Mulakat>
+
+<Mulakat>
+**"STORED ile VIRTUAL üretilen kolon arasında nasıl seçim yaparsın?"**
+
+"STORED değeri yazarken hesaplayıp diske yazar: okuma ucuz, ama disk alanı ve yazma maliyeti var. VIRTUAL hiç yer kaplamaz, her okumada hesaplanır. Kolona indeks gerekiyorsa, ifadede kendi yazdığım bir fonksiyon varsa ya da kolonun mantıksal replikasyonla gönderilmesi gerekiyorsa STORED seçmek zorundayım. Basit ve ucuz bir hesaplamaysa, özellikle de kolon nadiren okunuyorsa, VIRTUAL yeterli. PostgreSQL 18'den beri tür belirtilmezse varsayılan VIRTUAL."
+</Mulakat>
+
+<Kaynak page="ddl-generated-columns.html" label="5.4 Generated Columns" />
+
+<Gezinti id="5.4" />

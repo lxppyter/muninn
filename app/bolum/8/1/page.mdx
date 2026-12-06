@@ -1,0 +1,92 @@
+export const metadata = {
+  title: "8.1 Sayısal Tipler",
+  description: "smallint, integer, bigint, numeric ve kayan noktalı tipler: aralıkları, boyutları, tam sayı bölmesi, numeric'te ölçek ve kesinlik, para için neden numeric, serial yerine identity.",
+};
+
+<Baslik
+  id="8.1"
+  lead="PostgreSQL'de üç grup sayı tipi var: tam sayılar, kesin ondalık sayılar (numeric) ve yaklaşık değer saklayan kayan noktalı sayılar. Hangisinin seçileceği, sayının neyi anlattığına bağlıdır."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında üç tür sayı var: işlem adedi gibi **sayaçlar**, milyonlarca işleme verilecek **kimlikler** ve kuruşu kuruşuna doğru olması gereken **tutarlar**. Her biri için doğru tip başka.
+</Senaryo>
+
+<Sql id="8.1/kurulum" title="Aynı sayı, beş tip" />
+
+## Hangi tip, ne zaman?
+
+| Tip | Bayt | Aralık · ne için |
+|---|---|---|
+| `smallint` | 2 | ±32 bin · nadiren |
+| `integer` | 4 | ±2,1 milyar · adet, sayaç |
+| `bigint` | 8 | ±9,2 × 10¹⁸ · kimlik |
+| `numeric` | değişken | kesin · para |
+| `real` | 4 | ~6 basamak, yaklaşık · seyrek |
+| `double precision` | 8 | ~15 basamak, yaklaşık · ölçüm |
+
+<Sql id="8.1/boyut" title="Diskte kaç bayt?" caption="14500.00, numeric olarak 7 bayt; numeric'in boyutu değere göre değişir." />
+
+## Tam sayılar
+
+Tam sayı tipleri aralıklarının dışına çıkan bir sonucu kabul etmez:
+
+<Sql id="8.1/tasma" title="integer'ın sınırı" />
+
+<Sql id="8.1/bigint" title="bigint'te sorun yok" />
+
+İki tam sayı bölündüğünde sonuç da tam sayıdır; küsurat atılır:
+
+<Sql id="8.1/tam-bolme" title="7 / 2" caption="Ondalıklı bir sonuç için işlenenlerden biri numeric ya da kayan noktalı olmalı." />
+
+<Tuzak>
+**Tam sayı bölmesi sessizce küsuratı atar.** Hata vermez; yanlış sonuç verir. `SELECT basarili / toplam * 100` gibi bir oran hesabı, iki kolon da integer ise her zaman 0 ya da 100 çıkar. Oranlarda bölmeden önce birini dönüştür: `basarili::numeric / toplam * 100`.
+</Tuzak>
+
+Otomatik artan kimlikler için `smallserial`, `serial` ve `bigserial` kısa yolları var. Bunlar gerçek tipler değildir: bir dizi (sequence) ve varsayılan değer oluşturan kısaltmalardır. Yeni tablolarda bunların yerine SQL standardındaki `GENERATED ... AS IDENTITY` kullanılır (5.3).
+
+## numeric: kesin ondalık sayılar
+
+`numeric(p, s)` toplam **p** basamak ve virgülden sonra **s** basamak tutar. Fazla ondalık basamaklar yuvarlanır:
+
+<Sql id="8.1/olcek" title="numeric(12,2)'ye yuvarlama" />
+
+Virgülden önceki kısım sığmıyorsa yuvarlama yapılmaz, hata verilir:
+
+<Sql id="8.1/kesinlik-hata" title="Sığmayan sayı" caption="(12,2) için virgülden önce en fazla 10 basamak." />
+
+Kesinlik belirtilmeden yazılan `numeric`, herhangi bir büyüklükte ve ondalıkta sayı kabul eder.
+
+## Kayan noktalı sayılar
+
+`real` ve `double precision` değerleri ikili tabanda **yaklaşık** saklar. 0,1 gibi çoğu ondalık sayı ikili tabanda tam yazılamaz; küçük hatalar toplandıkça büyür:
+
+<Sql id="8.1/float-toplam" title="0,1'i on kez toplamak" />
+
+<FloatSum />
+
+Yuvarlama da farklıdır. numeric'te ,5 sıfırdan uzağa yuvarlanır. Kayan noktalı sayılarda sonuç platforma bağlıdır; genelde en yakın çift sayıya yuvarlanır:
+
+<Sql id="8.1/round" title="round(2,5)" />
+
+Kayan noktalı tipler ölçümler için uygundur: sıcaklık, oran, koordinat, bilimsel hesap. Buralarda küçük hata kabul edilir ve hız önemlidir. Para, adet ya da kesin eşitlik karşılaştırması gereken hiçbir şey kayan noktalı tipte tutulmaz.
+
+## Akılda kalsın
+
+<Ozet>
+- Sayaçlar için `integer`. Büyüyebilecek kimlikler için `bigint`, `GENERATED ... AS IDENTITY` ile.
+- Tam sayı aralığı aşılınca hata verir. İki tam sayının bölümü tam sayıdır.
+- Para ve kesinlik gereken her şey için `numeric(p,s)`. Ondalıklar yuvarlanır, sığmayan tam kısım hata verir.
+- `real` ve `double precision` yaklaşık değer tutar. Ölçümler için uygundur, para için asla.
+- `serial` gerçek bir tip değil, bir kısaltmadır; yeni tablolarda identity kullan.
+</Ozet>
+
+<Mulakat>
+**"Para tutarlarını hangi tipte saklarsın? Neden float değil?"**
+
+"numeric(p,s) ile, örneğin numeric(12,2). float ve double precision değerleri ikili tabanda yaklaşık saklar; 0,1 gibi değerler tam yazılamaz ve toplamalarda kuruş farkları birikir. Örneğin 0,1'i on kez toplayınca double precision 0,9999999999999999 verir. numeric ondalık değeri tam saklar ve yuvarlamayı benim belirlediğim ölçekte yapar. Biraz daha yavaştır ama para için doğruluk hızdan önemlidir. money tipini de kullanmam; çıktısı lc_monetary ayarına bağlıdır."
+</Mulakat>
+
+<Kaynak page="datatype-numeric.html" label="8.1 Numeric Types" />
+
+<Gezinti id="8.1" />

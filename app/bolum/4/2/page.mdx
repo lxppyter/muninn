@@ -1,0 +1,573 @@
+export const metadata = {
+  title: "4.2 Değer İfadeleri",
+  description: "Kolon referansından pencere fonksiyonuna, tip dönüşümünden satır kurucuya: PostgreSQL'de tek bir değer üreten her şey.",
+};
+
+<Baslik
+  id="4.2"
+  lead="4.1'de PostgreSQL'in metni nasıl parçaladığını gördük. Bu bölümde o parçaların nasıl birleşip bir değer ürettiğine bakıyoruz. Toplama, pencere fonksiyonu, tip dönüşümü, dizi, alt sorgu... Hepsinin ortak adı: değer ifadesi."
+/>
+
+<Senaryo>
+**Sayfa** adında küçük bir kitapçı zincirinde çalışıyorsun. İstanbul'da iki, Ankara'da bir şube var; İzmir'deki Bornova şubesi yeni açıldı ve henüz satış yapmadı. Patron şunları soruyor:
+
+- Her şubenin cirosu ne?
+- Her satış, kendi şubesinin cirosunun yüzde kaçı?
+- Kitap adlarını Türk alfabesine göre sıralı ver; "Çalıkuşu" Z'den sonra gelmesin.
+- Bir de "ortalama satış tutarı" yanlış çıkıyor gibi, bak bakalım.
+
+Bu soruların hepsi **değer ifadeleriyle** cevaplanıyor. Bu sayfadaki bütün örnekler aynı küçük veri üzerinde çalışıyor. Önce onu kuralım:
+</Senaryo>
+
+<Sql id="4.2/kurulum" title="Sayfa kitapçısının verisi" caption="Dikkat: 5 numaralı satışın tutarı henüz girilmemiş (NULL). Bu satır sayfa boyunca birkaç kez karşımıza çıkacak." />
+
+<Derin title="Kurulumun tamamı">
+Yukarıdaki sorgu dört şey yaptı: `sube` ve `satis` tablolarını kurdu, adres için bir **bileşik tip** (`adres`) tanımladı ve bu tipi kullanan bir `musteri` tablosu açtı. Bileşik tipleri 4.2.4'te göreceğiz. Sorguyu kopyalayıp kendi PostgreSQL'inde çalıştırırsan sayfadaki bütün örnekleri birebir tekrarlayabilirsin.
+</Derin>
+
+## Değer ifadesi nedir?
+
+Doküman şöyle tanımlıyor: değer ifadesi, sonucunda **tek bir değer** üreten şeydir. Bu yüzden ona **skaler ifade** (scalar expression) de denir. Karşıtı **tablo ifadesi**dir; o da sonucunda bir tablo üretir (7. bölümün konusu).
+
+<Zihin>
+Bir hesap makinesi düşün. `12 × 3` yazıp eşittire basınca ekranda **tek bir sayı** görürsün. Değer ifadesi de böyle: içinde ne kadar parça olursa olsun, sonunda **tek bir hücre** üretir.
+
+Fark şu: SQL'deki hesap makinesi bunu **her satır için ayrı ayrı** yapar. `tutar * 1.20` yazdığında PostgreSQL her satışın kendi tutarını alır ve o satıra özel tek bir değer üretir.
+</Zihin>
+
+Değer ifadeleri her yerde: `SELECT` listesinde, `WHERE` koşulunda, `INSERT` ve `UPDATE` ile yazılan değerlerde, `ORDER BY`'da...
+
+<Sql id="4.2/ifade-yerleri" title="İki yerde iki ifade" caption="tutar * 1.20 SELECT listesinde, tutar > 100 WHERE'de. İkisi de her satır için tek bir değer üretiyor: biri sayı, diğeri true/false." />
+
+Doküman 15 çeşit değer ifadesi sayıyor. Hepsini tek bir gerçek sorguda gösterelim. Sağdaki listeden bir tür seç; sorguda o türe ait parça yanacak.
+
+<ExpressionMap />
+
+Bu sorgu da gerçekten çalışıyor. Sadece `$1` dışarıdan bir değer beklediği için onu `PREPARE` ile hazırlayıp 100 değeriyle çalıştırdık:
+
+<Sql id="4.2/ifade-haritasi" title="Haritadaki sorgu" caption="İkinci kolona dikkat: upper('Selin') sonucu 'SELIN' oldu, 'SELİN' değil. Bunun sebebini 4.2.10'da göreceğiz." />
+
+Şimdi türlere tek tek bakalım. Sabitleri (`'Ali'`, `42`) 4.1'de gördük; oradan devam ediyoruz.
+
+## 4.2.1 Kolon referansları
+
+Bir kolonu şu biçimde gösterirsin:
+
+<SqlCode sql={`correlation.columnname`} />
+
+`correlation` bir tablonun adı (gerekirse şemayla birlikte: `public.satis`) ya da `FROM` içinde ona verdiğin **takma ad** (alias). Kolon adı sorgudaki tablolar arasında tekse, `tablo.` kısmını yazmayabilirsin.
+
+Tek değilse PostgreSQL hangisini kastettiğini bilemez:
+
+<Sql id="4.2/kolon-belirsiz" title="İki tabloda da 'ad' var" />
+
+Takma ad verip her kolonu sahibiyle yazınca sorun kalmaz:
+
+<Sql id="4.2/kolon-nitelikli" title="s.ad ve m.ad" caption="s ve m takma adlar. Kim nerede: s.ad şubenin adı, m.ad müşterinin adı." />
+
+<Tuzak>
+Bugün tek tablodan sorgu yazıyorsun ve `ad` yetiyor. Yarın biri sorguya bir JOIN ekliyor ve sorgu **kırılıyor**. Birden fazla tablo olan her sorguda kolonları baştan takma adla yazmak iyi bir alışkanlık.
+</Tuzak>
+
+## 4.2.2 Konumsal parametreler
+
+`$1`, `$2`... sorgunun içine **dışarıdan verilecek** değerlerin yer tutucusudur. Sayı, kaçıncı parametre olduğunu söyler.
+
+<Zihin title="Zihnindeki resim: boşluklu form">
+Bankadaki boşluklu bir form düşün: "Sayın ______, hesabınızdan ______ TL çekilmiştir." Formun metni sabit, boşluklar her müşteri için farklı doldurulur.
+
+`$1` o boşluk. Sorgu bir kez yazılır, her çalıştırmada boşluğa başka bir değer konur.
+</Zihin>
+
+`PREPARE` ile sorguyu boşluklarıyla hazırlarsın, `EXECUTE` ile boşluğu doldurup çalıştırırsın:
+
+<Sql id="4.2/parametre-prepare" title="Hazırla ve Kadıköy ile çalıştır" />
+
+<Sql id="4.2/parametre-prepare-2" title="Aynı sorgu, başka değer" />
+
+Dokümandaki diğer kullanım fonksiyon gövdeleri. Fonksiyona verilen birinci argüman gövdede `$1` olarak görünür:
+
+<Sql id="4.2/parametre-fonksiyon" title="Fonksiyonda $1" caption="Bornova'nın cirosu 0 değil NULL. Hiç satış yoksa sum() sıfır değil NULL döndürür. Bunu toplama fonksiyonlarında tekrar göreceğiz." />
+
+<Derin title="Parametreler ve SQL enjeksiyonu">
+Uygulamalar (Python, Java, Node.js...) PostgreSQL'e sorguyu ve değerleri **ayrı ayrı** gönderebilir; sorgu metninde değerin yerinde yalnızca `$1` durur. Değer hiçbir zaman sorgu metnine yapıştırılmadığı için, içinde `'; DROP TABLE satis; --` yazsa bile SQL olarak okunmaz, sıradan bir metin olarak kalır. SQL enjeksiyonuna karşı ilk savunma budur.
+</Derin>
+
+## 4.2.3 İndisler: dizinin içinden eleman almak
+
+Bir ifade **dizi** üretiyorsa, köşeli parantezle içinden eleman alabilirsin. `satis` tablosundaki `kitaplar` kolonu bir metin dizisi:
+
+<Sql id="4.2/indis-temel" title="Tek eleman ve dilim" caption="kitaplar[1] ilk kitap. kitaplar[2:3] ikinci ve üçüncü kitaplardan oluşan yeni bir dizi. 3 numaralı satışta üçüncü kitap olmadığı için dilim tek elemanlı kaldı." />
+
+İki biçim var: `dizi[i]` tek bir eleman verir, `dizi[a:b]` ise a'dan b'ye kadar bir **dilim** (yine bir dizi) verir. Aşağıda indisleri değiştirip PostgreSQL 19'un ne döndürdüğüne bak:
+
+<ArraySlicer />
+
+Görseldeki bazı davranışları doğrudan sorguyla da görelim:
+
+<Sql id="4.2/indis-ozel" title="Sınırlarda ne oluyor?" caption="1.6 en yakın tam sayıya, 2'ye yuvarlandı. 5. eleman yok ama hata yerine NULL geldi. [2:9] dizinin sonunda kırpıldı. Alt veya üst sınırı boş bırakmak 'baştan' ya da 'sona kadar' demek." />
+
+<Zihin>
+PostgreSQL'de dizi indisleri **1'den** başlar, programlama dillerindeki gibi 0'dan değil. `dizi[0]` hata değil, sadece NULL'dur; çünkü 0 numaralı kutu yok.
+</Zihin>
+
+### Parantez ne zaman gerekir?
+
+Dizi bir kolon ya da parametre ise doğrudan `kitaplar[1]` yazabilirsin. Ama dizi bir **fonksiyonun sonucuysa** parantez şart:
+
+<Sql id="4.2/indis-parantezsiz" title="Fonksiyon sonucuna doğrudan indis" />
+
+<Sql id="4.2/indis-parantezli" title="Parantezle" />
+
+Aynı kural 4.1'de `(ARRAY[10, 20, 30])[1]` yazarken de geçerliydi: `ARRAY[...]` bir kurucu, kolon değil.
+
+<Derin title="Çok boyutlu diziler">
+Dizi çok boyutluysa indisleri art arda yazarsın: önce satır, sonra sütun.
+
+<Sql id="4.2/indis-iki-boyut" title="Matris gibi" />
+</Derin>
+
+## 4.2.4 Alan seçimi: satırın içinden alan almak
+
+Dizi bir **liste**ydi; bileşik tip (composite type) ise bir **kayıt**. İçinde adlı alanlar var. `musteri` tablosundaki `adres` kolonu böyle: içinde `sehir`, `ilce` ve `posta_kodu` alanları var.
+
+<Zihin>
+Dizi bir **tren**: vagonlar numaralı, `[1]`, `[2]` diye seçersin.
+
+Bileşik tip bir **zarf**: üzerinde etiketli bölmeler var, `.sehir`, `.ilce` diye seçersin.
+</Zihin>
+
+Bir alanı seçmek için nokta kullanılır. Ama kolon adını **parantez** içine almak gerekir:
+
+<Sql id="4.2/alan-secimi" title="(adres).sehir" caption="adres kolonu tek başına (İstanbul,Kadıköy,34710) gibi görünüyor: bu bir bileşik değerin metin hâli." />
+
+Parantezi unutursan:
+
+<Sql id="4.2/alan-parantezsiz" title="adres.sehir" />
+
+<Tuzak>
+Hata mesajı "adres diye bir **tablo** yok" diyor. Çünkü `x.y` yazımı PostgreSQL için önce `tablo.kolon` demek. `adres.sehir` yazınca `adres` adında bir tablo aradı. Parantez, `adres`'in bir tablo değil, bir **kolon** olduğunu söyler.
+</Tuzak>
+
+Tablonun takma adını da eklersen yine parantez gerekir: bu sefer `m`'nin bir şema değil, tablo olduğunu belli etmek için.
+
+<Sql id="4.2/alan-tablo-adiyla" title="(m.adres).ilce" />
+
+Bütün alanları tek seferde açmak için `.*`:
+
+<Sql id="4.2/alan-yildiz" title="(adres).*" caption="Tek bir adres kolonu üç ayrı kolona açıldı." />
+
+<Derin title="PostgreSQL'e özgü bir tuhaflık: ad(musteri)">
+Doküman `col(table)` ile `table.col` yazımlarının birbirinin yerine geçebildiğini söylüyor. Yani bir kolonu fonksiyon çağırır gibi de okuyabilirsin. SQL standardında yok; "hesaplanmış alan" taklit etmek için var.
+
+<Sql id="4.2/alan-fonksiyon-gibi" title="ad(musteri) ile musteri.ad" />
+
+Günlük işte kullanma; ama bir gün böyle bir sorgu görürsen şaşırma.
+</Derin>
+
+## 4.2.5 Operatör çağrıları
+
+Bunu 4.1'de gördük. İki yazım var: **ikili** (`a + b`) ve **tekli önek** (`- a`, `NOT a`). `AND`, `OR`, `NOT` da operatör sayılır. Şemasıyla birlikte yazmak istersen `OPERATOR(şema.operatör)`:
+
+<Sql id="4.2/operator-cagri" title="Operatör çeşitleri" />
+
+## 4.2.6 Fonksiyon çağrıları
+
+Fonksiyonun adı, ardından parantez içinde argümanlar. Argüman yoksa bile parantez yazılır:
+
+<Sql id="4.2/fonksiyon-cagri" title="Birkaç fonksiyon" caption="sqrt() double precision döndürür, bu yüzden uzun bir ondalık geldi. round() için önce numeric'e çevirdik. now() argümansız ama parantezi var." />
+
+Fonksiyonların tam listesi 9. bölümde. Argümanlara ad vererek çağırmak (`fonksiyon(ad => değer)`) ise bir sonraki bölümün, 4.3'ün konusu.
+
+## 4.2.7 Toplama ifadeleri (aggregate)
+
+Buraya kadar her ifade **bir satırdan bir değer** üretiyordu. Toplama fonksiyonları farklı: **birçok satırdan tek bir değer** üretir. `count`, `sum`, `avg`, `min`, `max` en bilinenleri.
+
+<Zihin title="Zihnindeki resim: huni">
+Bir huni düşün. Üstten satırlar dökülüyor, alttan **tek bir damla** çıkıyor. Ama her satır huniden geçemiyor: bazı fonksiyonlar NULL'ları süzgeçte tutuyor, `FILTER` bazılarını en baştan geri çeviriyor, `DISTINCT` aynı değerin ikinci kopyasını içeri almıyor.
+</Zihin>
+
+Dokümandaki örnekle başlayalım:
+
+<Sql id="4.2/toplama-dokuman" title="Dokümandaki örnek" caption="6 satır var; biri NULL. count(*) satırları sayar: 6. count(f1) NULL olmayan değerleri sayar: 5. count(DISTINCT f1) farklı değerleri sayar: 1, 2, 3, 4 = 4." />
+
+Aynı 6 satırı huniye sen dök. Fonksiyonu ve filtreyi değiştir; hangi satırın neden içeri giremediğini gör:
+
+<AggregateFunnel />
+
+### Patronun "ortalama yanlış" şikâyeti
+
+Şimdi Sayfa'nın verisine dönelim:
+
+<Sql id="4.2/toplama-satis" title="Bütün satışların özeti" />
+
+8 satış var ama `count(tutar)` 7 diyor; 5 numaralı satışın tutarı NULL. Ortalama da buna göre hesaplandı: **1010 / 7 = 144,29**. Patron ise kafasından 1010 / 8 = 126,25 hesapladığı için "yanlış" diyor.
+
+<Tuzak>
+Toplama fonksiyonlarının çoğu **NULL'ları yok sayar**. `avg()`, NULL satırı ne paya ne paydaya katar. Hangisi doğru? Duruma bağlı: tutar "henüz girilmedi" demekse 7'ye bölmek doğru; "satış iptal, tutar 0" demekse veriyi 0 olarak girmek gerekirdi. NULL "bilinmiyor" demektir, "sıfır" değil.
+</Tuzak>
+
+`GROUP BY` ile birlikte kullanınca huni **her grup için ayrı ayrı** çalışır. Patronun ilk sorusu:
+
+<Sql id="4.2/toplama-grup" title="Şube başına ciro" caption="Bornova listede yok: hiç satışı olmayan bir şube satis tablosunda hiç geçmiyor. Onu da görmek için JOIN gerekir; 7. bölümde." />
+
+### Sıra önemliyse: ORDER BY fonksiyonun içinde
+
+Satırlar huniye **belirsiz bir sırayla** girer. `sum` için fark etmez, ama sonucu bir liste olan `string_agg` ve `array_agg` için eder:
+
+<Sql id="4.2/toplama-sira-yok" title="Sıra belirtilmemiş" caption="Bu sıra tesadüf. Bugün böyle, veri değişince ya da plan değişince başka türlü gelebilir." />
+
+Sırayı garanti etmek için `ORDER BY`'ı fonksiyonun **içine**, bütün argümanlardan sonra yaz:
+
+<Sql id="4.2/toplama-sira" title="Sıralı birleştirme" caption="Beşiktaş'taki NULL'a dikkat: array_agg NULL'ları atlamıyor, listeye ekliyor. 'Çoğu fonksiyon NULL'ı yok sayar' kuralının bilinen istisnası." />
+
+<Tuzak>
+`ORDER BY`'ı argümanların arasına koyarsan anlam tamamen değişir. Doküman bunu şöyle anlatıyor: `string_agg(kasiyer ORDER BY kasiyer, ', ')` yazımı **sözdizimi olarak geçerli**, ama PostgreSQL bunu "tek argümanlı bir `string_agg`, iki sıralama anahtarıyla" diye okur. `string_agg`'ın tek argümanlı bir sürümü olmadığı için sonuç:
+
+<Sql id="4.2/toplama-sira-yanlis" title="ORDER BY yanlış yerde" />
+
+HINT satırı sorunu doğrudan söylüyor. Tek argümanlı bir sürümü olan bir fonksiyonda (örneğin `array_agg`) aynı hata **sessiz** olurdu: sorgu çalışır, sadece sıralama beklediğin gibi olmaz.
+</Tuzak>
+
+### DISTINCT
+
+<Sql id="4.2/toplama-distinct" title="Tekrarları ayıklamak" />
+
+`DISTINCT` ile `ORDER BY` birlikteyse, sıralama yalnızca `DISTINCT` listesindeki kolonlara göre yapılabilir:
+
+<Sql id="4.2/toplama-distinct-sira-hata" title="Tekil kasiyerleri tutara göre sırala" />
+
+Sebebi mantıklı: Selin'in iki satışı var (80 ve NULL). Tekilleştirince tek bir "Selin" kalıyor; hangi tutara göre sıraya girecek? PostgreSQL tahmin yürütmek yerine hata veriyor.
+
+### FILTER: huniye girmeden ele
+
+`FILTER (WHERE ...)` yalnızca o fonksiyona girecek satırları süzer. Aynı sorguda farklı filtrelerle birden çok toplam alabilirsin:
+
+<Sql id="4.2/toplama-filter" title="Tek sorguda üç farklı sayım" caption="Çankaya'nın ilk gün cirosu 0 değil NULL: o gün hiç satış yok ve sum() hiç değer görmezse NULL döner." />
+
+<Derin title="WITHIN GROUP: sıralı küme fonksiyonları">
+Medyan gibi bazı hesaplar ancak satırlar sıralıyken anlam kazanır. Bunlarda sıralama `WITHIN GROUP (ORDER BY ...)` içinde yazılır ve **zorunludur**. Parantezdeki 0.5 bir **doğrudan argüman**: her satır için değil, bir kez hesaplanır.
+
+<Sql id="4.2/toplama-yuzdelik" title="Medyan" caption="percentile_cont gerekirse iki değerin arasını hesaplar; percentile_disc her zaman gerçekten var olan bir değeri seçer. Bu veride ikisi de 120'ye denk geldi." />
+</Derin>
+
+### Toplama WHERE'de kullanılamaz
+
+<Sql id="4.2/toplama-where-hata" title="Cirosu 300'ü geçen şubeler (yanlış yol)" />
+
+<Zihin title="Zihnindeki resim: sıra">
+PostgreSQL bir sorguyu mantıksal olarak bu sırayla işler:
+
+1. `FROM` – satırları getir
+2. `WHERE` – satırları tek tek ele
+3. `GROUP BY` – kalanları gruplara ayır
+4. Toplama fonksiyonları – her grubun değerini hesapla
+5. `HAVING` – grupları ele
+6. `SELECT` listesi, `ORDER BY`
+
+`WHERE` çalışırken henüz grup da toplam da yok. Toplam üzerinden eleme yapmak istiyorsan, toplamın var olduğu yerde, `HAVING`'de yaparsın.
+</Zihin>
+
+<Sql id="4.2/toplama-having" title="HAVING ile doğru yol" />
+
+## 4.2.8 Pencere fonksiyonu çağrıları
+
+Patronun ikinci sorusu zor: "Her satış, kendi şubesinin cirosunun yüzde kaçı?" Bunun için hem satışın **kendi** tutarına hem şubenin **toplam** cirosuna aynı satırda ihtiyacın var. `GROUP BY` toplamı verir ama satırları yok eder. Pencere fonksiyonu ikisini birden verir.
+
+<GroupVsWindow />
+
+`OVER` kelimesi bir toplama fonksiyonunu pencere fonksiyonuna çevirir. `PARTITION BY sube` "her satır için, kendi şubesindeki satırlara bak" demek:
+
+<Sql id="4.2/pencere-vs-grup" title="Patronun ikinci sorusu" caption="Her satır yerinde duruyor; yanında şubesinin cirosu ve kendi payı var. 5 numaralı satışın payı NULL, çünkü NULL ile yapılan her aritmetik NULL verir." />
+
+<Zihin title="Zihnindeki resim: pencereden bakmak">
+Bir apartmanda her daire bir satır. `GROUP BY` apartmanı yıkıp her kattan tek bir özet çıkarıyor. Pencere fonksiyonu ise kimseyi yerinden kaldırmıyor; her dairenin penceresinden **kendi katına** (`PARTITION BY`) bakıp bir şey hesaplıyor ve sonucu o dairenin kapısına asıyor.
+</Zihin>
+
+### ORDER BY eklenince: kümülatif toplam
+
+Pencerenin içine `ORDER BY` eklersen hesap satır satır **birikerek** ilerler:
+
+<Sql id="4.2/pencere-kumulatif" title="Şube içinde biriken ciro" />
+
+Sıralama fonksiyonları da pencereyle çalışır. Üçü arasındaki fark eşit değerlerde ortaya çıkıyor:
+
+<Sql id="4.2/pencere-sira" title="row_number, rank, dense_rank" caption="Üç satış 80 TL ile berabere. rank üçüne de 5 verdi; arkalarından bir satır daha gelseydi 8 alırdı, çünkü rank beraberlerin sayısı kadar atlar. dense_rank atlamaz, 6 verirdi." />
+
+<Tuzak>
+80 TL'lik üç satış `row_number` olarak 5, 6 ve 7 aldı. Ama **hangisinin** 5, hangisinin 6 alacağı garanti değil; berabere satırlar arasında sıra belirsizdir. Aynı sorgu yarın, veri ya da plan değişince farklı numaralar verebilir. Kesin bir sıra istiyorsan pencerenin `ORDER BY`'ına eşitliği bozacak bir kolon ekle: `ORDER BY tutar DESC, id`.
+</Tuzak>
+
+### Çerçeve: hesaba tam olarak hangi satırlar giriyor?
+
+Pencere fonksiyonu her satır için bölümün tamamına değil, bir **çerçeveye** (frame) bakar. Çerçeve şu anki satıra göre kayar. Aşağıda 7 satırlık küçük bir tablo var; her kombinasyonun sonucu gerçek PostgreSQL 19 sunucusunda hesaplandı. Bir satıra tıkla, çerçeveyi değiştir:
+
+<WindowFrame />
+
+Görselde denemen gereken birkaç şey:
+
+- **Varsayılan çerçeve** ile 2 numaralı satıra tıkla. Hesaba 3 numara da giriyor, oysa o "sonra" gelen bir satır. Sebebi: ikisi de `gun = 2`, yani **akran**. Varsayılan çerçeve `RANGE` modundadır ve şu anki satırın bütün akranlarını içine alır.
+- Modu **ROWS**, başlangıcı **1 önce**, bitişi **1 sonra** yap ve 4 ile 5 numaralı satırlara tıkla. Sonra aynısını **RANGE** ile dene. RANGE "1 önce" derken bir satır değil, `gun` değerinde 1 fark kastediyor; 4. gün olmadığı için 5 numaralı satırın çerçevesi değişiyor.
+- **GROUPS** modunda "1 önce" bir önceki **akran grubu** demek.
+- Başlangıcı **bu satır**, bitişi **1 önce** yap. PostgreSQL bunu reddediyor: çerçeve geriye doğru akamaz.
+
+| Mod | "1 önce" ne demek? |
+| --- | --- |
+| `ROWS` | Fiziksel olarak 1 satır önce |
+| `RANGE` | Sıralama kolonunda 1 birim daha küçük değere kadar |
+| `GROUPS` | 1 akran grubu önce |
+
+### Varsayılan çerçevenin tuzakları
+
+Varsayılan çerçeve `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`. İki sonucu var.
+
+Birincisi: akranlar **birlikte** sayılır. Aynı gün yapılan satışlarda kümülatif toplam satır satır değil, gün gün atlar:
+
+<Sql id="4.2/pencere-akran-tuzagi" title="Aynı gündeki satışlar" caption="varsayilan_cerceve sütununda 1 Aralık'ın üç satışı da 280 gösteriyor: üçü akran olduğu için her biri diğerlerini de hesaba kattı. ROWS kullanınca toplam satır satır büyüdü." />
+
+İkincisi: çerçeve **şu anki satırda biter**. Bu yüzden `last_value` "bölümün son değeri"ni değil, çoğu zaman **şu anki satırı** döndürür:
+
+<Sql id="4.2/pencere-last-value" title="last_value neden kendini döndürüyor?" caption="Varsayılan çerçevede her satır için 'son satır' kendisi. Çerçeveyi bölümün sonuna kadar uzatınca gerçekten son satır olan 8 geldi." />
+
+### Pencere fonksiyonu nerede kullanılabilir?
+
+Yalnızca `SELECT` listesinde ve `ORDER BY`'da. `WHERE` pencereden önce çalıştığı için orada kullanamazsın:
+
+<Sql id="4.2/pencere-where-hata" title="En büyük satışı WHERE'de bulmak" />
+
+Pencerenin sonucuna göre eleme yapmak için sorguyu bir alt sorguya sarman gerekir; bunu 7. bölümde göreceğiz.
+
+<Derin title="Pencere fonksiyonunda FILTER">
+Toplama türü pencere fonksiyonları `FILTER` da alabilir:
+
+<Sql id="4.2/pencere-filter" title="Her satırın yanında: şubedeki büyük satış sayısı" />
+</Derin>
+
+## 4.2.9 Tip dönüşümleri (cast)
+
+Bir değeri başka bir tipe çevirmenin iki eşdeğer yolu var:
+
+<Sql id="4.2/cast-iki-yazim" title="CAST ve ::" caption="CAST SQL standardı, :: PostgreSQL'in tarihsel yazımı. Sonuç aynı." />
+
+4.1'de `'2026-12-05'::date` yazmıştık. Doküman burada ince bir ayrım yapıyor:
+
+- **Tırnaklı bir sabite** cast: bu bir dönüşüm değil, sabite **ilk tipini vermek**. İçerik o tipin kabul ettiği biçimdeyse her tipe olur.
+- **Tipi zaten belli bir ifadeye** cast: bu **çalışma zamanında** yapılan gerçek bir dönüşüm. İki tip arasında tanımlı bir dönüşüm yoksa başarısız olur.
+
+<Sql id="4.2/cast-calisma-zamani" title="numeric → integer ve text" caption="tutar numeric(8,2) tipinde bir kolon. ::integer tam sayıya çevirdi, ::text metne." />
+
+Metnin içeriği tipe uymazsa:
+
+<Sql id="4.2/cast-gecersiz" title="Uymayan içerik" />
+
+### Otomatik dönüşüm
+
+Ne istendiği belliyse PostgreSQL dönüşümü kendisi yapar. Örneğin integer bir kolona metin yazmak:
+
+<Sql id="4.2/cast-otomatik" title="Metin '7' integer kolona" caption="'7' bir metin sabiti olarak yazıldı ama kolonun tipi integer olduğu için öyle saklandı." />
+
+Ama bu her dönüşüm için geçerli değil. Yalnızca katalogda "örtük olarak uygulanabilir" diye işaretlenmiş dönüşümler kendiliğinden yapılır; geri kalanı sessizce uygulanırsa sürprize yol açabileceği için açıkça istenmelidir:
+
+<Sql id="4.2/cast-otomatik-yok" title="length(7)" />
+
+<Sql id="4.2/cast-otomatik-acik" title="Açıkça çevirince" caption="length metin bekliyor; 7'yi ::text ile çevirince çalıştı. || operatörü ise sayıyı kendisi metne çeviriyor: o operatör buna izin verecek şekilde tanımlanmış." />
+
+<Derin title="Fonksiyon gibi yazılan cast: float8('3.5')">
+Bir cast `tipadi(ifade)` diye de yazılabilir. Aslında bu bir fonksiyon çağrısıdır: PostgreSQL'de dönüşüm fonksiyonlarının adı genelde çıkış tipiyle aynıdır.
+
+<Sql id="4.2/cast-fonksiyon-gibi" title="float8, int4, &quot;timestamp&quot;" />
+
+Ama bu yazım tutarsız çalışır. Adı iki kelimeden oluşan tiplerde olmaz:
+
+<Sql id="4.2/cast-fonksiyon-gibi-hata" title="double precision(...)" />
+
+`timestamp`, `time` ve `interval` ise yalnızca çift tırnakla olur; tırnaksız yazınca parser başka bir sözdizimi bekler:
+
+<Sql id="4.2/cast-timestamp-hata" title="timestamp(...)" />
+
+Doküman da bu yazımdan kaçınmayı öneriyor. `CAST` ya da `::` kullan.
+</Derin>
+
+## 4.2.10 Collation ifadeleri
+
+Patronun üçüncü isteği: kitapları Türk alfabesine göre sırala. Metinlerin nasıl sıralanacağını ve karşılaştırılacağını **collation** belirler. `COLLATE` kelimesiyle bir ifadenin collation'ını değiştirebilirsin.
+
+Bu sayfadaki veritabanı `C` collation'ıyla kuruldu. `C`, harflere değil **baytlara** bakar:
+
+<CollationCompare />
+
+<Sql id="4.2/collate-siralama" title="İki kuralla aynı liste" caption="C sıralamasında çay, ödev, ütü, İzmir, ırmak, şeker en sona düştü. tr-TR-x-icu ile her biri Türk alfabesindeki yerine oturdu: c, ç, ı, i, İ..." />
+
+Collation yalnızca sıralamayı değil, büyük-küçük harf dönüşümünü de etkiler. Haritadaki `SELIN` sorusunun cevabı:
+
+<Sql id="4.2/collate-buyuk-harf" title="İ ve ı" caption="Türkçe kurallar olmadan i'nin büyüğü I, I'nın küçüğü i. Türkçe kurallarla i → İ ve I → ı." />
+
+Karşılaştırmalar da etkilenir. `COLLATE`'i operatörün **girdilerinden birine** eklersin:
+
+<Sql id="4.2/collate-karsilastirma" title="çay < zeytin mi?" caption="C kuralında ç'nin baytı z'den büyük, bu yüzden 'çay' sonra geliyor. Türkçe kuralda ç, z'den önce." />
+
+<Tuzak>
+`COLLATE` operatörlerden **daha sıkı bağlanır** (4.1'deki öncelik merdiveninde 5. basamak). Bütün karşılaştırmayı parantez içine alıp sonuna `COLLATE` eklersen, collation'ı karşılaştırmanın **sonucuna**, yani bir boolean'a uygulamaya çalışırsın:
+
+<Sql id="4.2/collate-hata" title="Sonuca COLLATE" />
+</Tuzak>
+
+<Derin title="tr-TR-x-icu nereden geliyor?">
+Adın sonundaki `-x-icu`, bu collation'ın **ICU** kütüphanesinden geldiğini söyler. PostgreSQL kurulurken ICU desteğiyle derlendiyse, ICU'nun bildiği bütün diller için collation'lar hazır gelir. Veritabanının varsayılan collation'ı 23. bölümün (Yerelleştirme) konusu.
+</Derin>
+
+## 4.2.11 Skaler alt sorgular
+
+Parantez içinde, **tek satır ve tek kolon** döndüren sıradan bir `SELECT`. Sonucu, etrafındaki ifadede bir değer gibi kullanılır. Alt sorgu dıştaki sorgunun kolonlarını görebilir:
+
+<Sql id="4.2/altsorgu-skaler" title="Her şubenin en büyük satışı" caption="sube.ad dıştaki sorgudan geliyor. Alt sorgu her şube için bir kez, o şubenin adıyla çalıştı. Bornova'da satış yok: alt sorgu boş döndü ve sonuç NULL oldu." />
+
+Skaler alt sorgudan beklenen şekil tek bir hücre:
+
+<SubqueryShapes />
+
+<Sql id="4.2/altsorgu-cok-satir" title="Bir şubenin bütün tutarları" />
+
+<Sql id="4.2/altsorgu-cok-kolon" title="İki kolon" />
+
+<Sql id="4.2/altsorgu-bos" title="Hiç satır yoksa" />
+
+<Tuzak>
+"Birden fazla satır" hatası bazen **aylar sonra** çıkar. Alt sorgu bugün her şube için tek satır döndürüyor olabilir; bir gün aynı koşula uyan ikinci satır eklenince sorgu üretimde kırılır. Alt sorgunun gerçekten tek değer döndürdüğünden emin değilsen `max()`, `min()` veya `LIMIT 1` ile bunu garanti et.
+</Tuzak>
+
+## 4.2.12 Dizi kurucuları
+
+`ARRAY[...]` ile değerlerden bir dizi kurarsın. Elemanların ortak tipi dizinin tipi olur; istersen bütün diziyi bir tipe çevirebilirsin:
+
+<Sql id="4.2/dizi-kurucu" title="Dizi kurmak" caption="3 + 4 önce hesaplandı. ::integer[] her elemanı integer'a çevirdi: 22.7 yuvarlanıp 23 oldu." />
+
+İç içe yazınca çok boyutlu dizi olur; içteki `ARRAY` kelimesi yazılmayabilir:
+
+<Sql id="4.2/dizi-cok-boyut" title="İki boyut" />
+
+Çok boyutlu diziler **dikdörtgen** olmak zorunda; her satırın uzunluğu aynı olmalı:
+
+<Sql id="4.2/dizi-dikdortgen-hata" title="Bir satır kısa" />
+
+Boş bir dizi kurarken PostgreSQL tipi tahmin edemez, sen söylemelisin. HINT satırı ne yapacağını zaten söylüyor:
+
+<Sql id="4.2/dizi-bos-hata" title="Boş dizi" />
+
+<Sql id="4.2/dizi-bos" title="Tipiyle boş dizi" />
+
+`ARRAY` kelimesinden sonra köşeli parantez yerine **normal parantez** ve içine bir alt sorgu yazarsan, alt sorgunun her satırı dizinin bir elemanı olur:
+
+<Sql id="4.2/dizi-altsorgu" title="Alt sorgudan dizi" caption="Alt sorgu tek kolonlu olmalı. O kolon zaten bir diziyse sonuç bir boyut daha büyür: kareler 4×2'lik bir matris oldu." />
+
+## 4.2.13 Satır kurucuları
+
+`ROW(...)` birkaç değeri tek bir **bileşik değer** hâline getirir. İfadede birden fazla eleman varsa `ROW` kelimesi yazılmayabilir:
+
+<Sql id="4.2/satir-kurucu" title="ROW ile ve ROW'suz" caption="Tipi record: adı olmayan, anonim bir bileşik tip." />
+
+Satırlar karşılaştırılabilir. Karşılaştırma soldan sağa, sözlükteki gibi yapılır; bu yüzden (yıl, ay, gün) üçlüleri tarih gibi kıyaslanır:
+
+<Sql id="4.2/satir-karsilastirma" title="Satır karşılaştırma" />
+
+Satır kurucuyla bileşik tipli bir kolona değer yazabilirsin. `musteri` tablosuna adresleri zaten böyle yazmıştık:
+
+<Sql id="4.2/satir-adres-ekle" title="Yeni müşteri, yeni adres" />
+
+<Derin title="ROW(s.*) ile ROW(s) farkı">
+`.*` satırın kolonlarını tek tek açar. `.*` olmadan ise satırın tamamı **tek bir alan** olarak içeri girer:
+
+<Sql id="4.2/satir-yildiz" title="Açmak ve iç içe koymak" caption="İlki 3 alanlı düz bir satır. İkincisi 2 alanlı: ilk alanı başlı başına bir satır." />
+</Derin>
+
+### Anonim satır, iki fonksiyon: hangisi?
+
+`ROW(...)` anonim bir `record` üretir. Aynı ada sahip ve farklı bileşik tipler alan iki fonksiyon varsa PostgreSQL hangisini çağıracağını bilemez:
+
+<Sql id="4.2/satir-tip-kur" title="Aynı adlı iki fonksiyon" caption="Biri adres, diğeri kargo tipi alıyor." />
+
+<Sql id="4.2/satir-tip-belirsiz" title="Hangisi?" />
+
+Satırı açıkça bir tipe çevirince belirsizlik kalkar:
+
+<Sql id="4.2/satir-tip-cast" title="Tipini söyleyince" />
+
+## 4.2.14 İfade değerlendirme kuralları
+
+Bölümün en az bilinen ama en önemli kısmı burası. Doküman diyor ki: bir ifadenin parçalarının **hangi sırayla** hesaplanacağı **tanımlı değildir**. Bir operatörün ya da fonksiyonun girdileri soldan sağa hesaplanmak zorunda değil.
+
+Dahası, sonuç bir kısmından belliyse diğer kısımlar **hiç** hesaplanmayabilir. `true OR f()` yazarsan `f()` muhtemelen hiç çağrılmaz; `f() OR true` yazarsan da. Bu, programlama dillerindeki soldan sağa kısa devreye benzemez.
+
+<Zihin>
+Programlama dillerinde `if (x != 0 && y / x > 1.5)` güvenlidir: sol taraf yanlışsa sağ tarafa hiç bakılmaz.
+
+SQL'de `WHERE x > 0 AND y / x > 1.5` **güvenli değildir**. Planner, `AND`'in iki tarafını istediği sırayla, hatta önce sağ tarafı değerlendirebilir. SQL bir talimat listesi değil, bir **tanımdır**: "bu koşulları sağlayan satırları ver" dersin, nasıl yapılacağına PostgreSQL karar verir.
+</Zihin>
+
+Doküman iki çıkış yolu gösteriyor. Birincisi `CASE` kullanmak. İkincisi, daha iyisi, sorunu baştan ortadan kaldırmak: bölme yerine çarpma.
+
+<Sql id="4.2/degerlendirme-toplama-kur" title="Bölümler ve giderleri" />
+
+<Sql id="4.2/degerlendirme-guvenli" title="Bölme yok, sıfıra bölme de yok" caption="gider / calisan > 200 yerine gider > 200 * calisan. Çalışan sayısı 0 olsa bile çarpma hata vermez." />
+
+### CASE de her şeyi çözmez
+
+Birinci sınır: **sabit** alt ifadeler planlama sırasında, satırlar okunmadan önce hesaplanabilir.
+
+<PlanVsRun />
+
+<Sql id="4.2/degerlendirme-sabit" title="ELSE hiç çalışmayacak, ama..." caption="Bütün satışların id'si 0'dan büyük; ELSE kolu hiçbir satırda çalışmazdı. Yine de hata." />
+
+Bunun gerçekten **planlama** sırasında olduğunu kanıtlayabiliriz. `EXPLAIN` sorguyu çalıştırmaz, yalnızca planlar:
+
+<Sql id="4.2/degerlendirme-explain" title="Sadece planla, çalıştırma" caption="Tek bir satır bile okunmadı ve yine aynı hata. 1/0 planner'ın sabitleri önceden hesaplama adımında patladı." />
+
+<Sql id="4.2/degerlendirme-explain-guvenli" title="Sabit değilse" caption="1/id bir kolona bağlı, planner onu önceden hesaplayamaz. Plan sorunsuz çıktı." />
+
+İkinci sınır: **toplama fonksiyonları** `CASE`'ten önce hesaplanır. Bütün satırlar huniden geçtikten sonra `CASE` devreye girer; o zamana kadar sıfıra bölme çoktan olmuştur:
+
+<Sql id="4.2/degerlendirme-toplama" title="CASE ile korumaya çalışmak" caption="min(calisan) > 0 kontrolü, avg(gider / calisan) hesaplanırken henüz yapılmamıştı. 'Yeni' bölümünde çalışan sayısı 0." />
+
+Çözüm, sorunlu satırları huniye hiç sokmamak: `FILTER`, ya da 0'ı NULL'a çeviren `NULLIF` (NULL'lar zaten huniye girmez).
+
+<Sql id="4.2/degerlendirme-toplama-cozum" title="FILTER ve NULLIF" />
+
+## Akılda kalsın
+
+<Ozet>
+- Değer ifadesi **tek bir değer** üretir. Tablo ifadesi tablo üretir.
+- İki tabloda aynı kolon adı varsa takma adla yaz: `s.ad`, `m.ad`.
+- `$1` dışarıdan gelecek değerin yeri. Parametreler SQL enjeksiyonunu önler.
+- Dizi indisleri **1'den** başlar. Dışarıdaki indis NULL döner, dilim kırpılır. Fonksiyon sonucuna indis için parantez: `(f(x))[1]`.
+- Bileşik kolondan alan: `(adres).sehir`. Parantezsiz yazarsan PostgreSQL bir tablo arar.
+- Toplama fonksiyonları çoğunlukla **NULL'ları yok sayar** (`avg` dahil). `count(*)` ve `array_agg` NULL satırları atlamaz.
+- Sıra önemliyse `ORDER BY` fonksiyonun içine, **bütün argümanlardan sonra**.
+- `WHERE` toplamadan ve pencereden önce çalışır. Toplama üzerinden eleme `HAVING`'de.
+- Pencere fonksiyonu satırları **silmez**. Varsayılan çerçeve akranları birlikte sayar ve şu anki satırda biter.
+- `CAST(x AS t)` ve `x::t` aynı. Fonksiyon gibi yazımdan kaçın.
+- Türkçe sıralama ve büyük-küçük harf için `COLLATE "tr-TR-x-icu"`.
+- Skaler alt sorgu: 1 satır 1 kolon. 0 satır NULL, fazlası hata.
+- SQL'de ifade parçalarının hesaplanma sırası **garanti değildir**. Sabitler planlamada, toplamalar `CASE`'ten önce hesaplanabilir.
+</Ozet>
+
+<Mulakat>
+**"COUNT(*) ile COUNT(kolon) arasındaki fark nedir?"**
+
+"`count(*)` satırları sayar. `count(kolon)` o kolonun NULL olmayan değerlerini sayar. Bizim örnekte 8 satış vardı ama birinin tutarı girilmemişti; `count(*)` 8, `count(tutar)` 7 döndü. Aynı mantıkla `avg(tutar)` da NULL satırı hesaba katmaz, 7'ye böler. NULL'ın sıfır olarak sayılması gerekiyorsa bunu veride ya da `coalesce` ile açıkça belirtmek gerekir."
+</Mulakat>
+
+<Mulakat>
+**"GROUP BY ile pencere fonksiyonu arasındaki fark nedir?"**
+
+"`GROUP BY` satırları gruplara indirger; her gruptan bir satır kalır. Pencere fonksiyonu satır sayısını değiştirmez; her satırın yanına, `PARTITION BY` ile belirlediğim gruptaki satırlardan hesaplanan bir değer ekler. Bu sayede bir satışın kendi tutarını ve şubesinin toplam cirosunu aynı satırda görüp oranlayabilirim. Pencere fonksiyonlarında varsayılan çerçeveye dikkat ederim: `ORDER BY` varsa çerçeve şu anki satırın akranlarına kadar uzanır, bu yüzden `last_value` gibi fonksiyonlarda çerçeveyi açıkça yazarım."
+</Mulakat>
+
+<Mulakat>
+**"WHERE x > 0 AND y / x > 1 sıfıra bölme hatası verebilir mi?"**
+
+"Verebilir. SQL'de `AND`'in sol tarafının önce hesaplanacağı garanti değil; planner koşulları istediği sırayla değerlendirebilir. Güvenli yazım bölmeyi ortadan kaldırmak: `x > 0 AND y > x`. Sabit bir alt ifade de planlama sırasında hesaplanabildiği için `CASE` her zaman koruma sağlamaz."
+</Mulakat>
+
+<Kaynak page="sql-expressions.html" label="4.2 Value Expressions" />
+
+<Gezinti id="4.2" />

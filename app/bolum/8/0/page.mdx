@@ -1,0 +1,117 @@
+export const metadata = {
+  title: "8.0 Genel Bakış: Hangi Tip?",
+  description: "Veri tipi nedir, neden doğru tip seçilmeli: doğrulama, sıralama, işlemler ve boyut. PostgreSQL'in veri tipleri, hangileri sık kullanılır ve bir ihtiyaç için hangi tip seçilir.",
+};
+
+<Baslik
+  id="8.0"
+  lead="Her kolonun bir veri tipi vardır. Tip, kolonun hangi değerleri kabul edeceğini, değerlerin nasıl sıralanacağını, üzerlerinde hangi işlemlerin yapılabileceğini ve diskte ne kadar yer kaplayacaklarını belirler."
+/>
+
+<Senaryo>
+**Martı Otel**'in eski sistemi her şeyi metin olarak saklıyormuş: giriş tarihi, gece sayısı, tutar. Yeni sistemde her kolonun kendi tipi var. Aynı üç rezervasyonu iki tabloya da koyup farkı görelim.
+</Senaryo>
+
+<Sql id="8.0/kurulum" title="Aynı veri, iki tablo" />
+
+## Neden doğru tip?
+
+**1. Tip, değeri denetler.** Metin kolonu her şeyi kabul eder: var olmayan bir tarihi, yazıyla bir sayıyı, virgüllü bir tutarı:
+
+<Sql id="8.0/metin-kabul" title="Metin tablosu: hepsi kabul" />
+
+`date` kolonu 30 Şubat'ı reddeder:
+
+<Sql id="8.0/tip-red" title="Tipli tablo: reddedildi" />
+
+**2. Tip, sırayı belirler.** Metin karakter karakter sıralanır; "10", "2"den önce gelir:
+
+<Sql id="8.0/metin-siralama" title="Metin olarak gece sayısı" />
+
+<Sql id="8.0/tip-siralama" title="integer olarak gece sayısı" />
+
+**3. Tip, işlemlerini getirir.** Tarihe gün eklemek, tutarı bölmek doğrudan yapılır:
+
+<Sql id="8.0/tip-hesap" title="Çıkış tarihi ve gecelik ücret" caption="date + integer, gün ekler. Yıl sonu da doğru hesaplandı." />
+
+Metinde bu işlemler yoktur; her sorguda dönüştürmek gerekir:
+
+<Sql id="8.0/metin-hesap" title="Metinle hesap" />
+
+Aynı türden görünen tipler bile farklı davranır. Para için kayan noktalı sayı kullanılmaz:
+
+<Sql id="8.0/float-para" title="0,1 + 0,2 = 0,3 mü?" caption="float8 ikili tabanda yaklaşık saklar; numeric ondalık değeri tam saklar (8.1)." />
+
+**4. Tip, yeri belirler.** Bir tarih `date` olarak 4 bayt, metin olarak daha fazla yer kaplar. Milyonlarca satırda bu fark tabloya, indekslere, yedeklere ve belleğe yansır:
+
+<Sql id="8.0/boyut" title="Diskte kaç bayt?" caption="pg_column_size, saklanan değerin boyutunu verir." />
+
+## PostgreSQL'in tipleri
+
+PostgreSQL'de çok sayıda yerleşik tip var; ayrıca `CREATE TYPE` ile yenileri tanımlanabilir. Gerçek uygulamalarda tabloların büyük kısmı birkaç tiple kurulur. Aşağıdaki tablo her grubun ne için olduğunu ve ne sıklıkla karşına çıkacağını gösteriyor.
+
+| Bölüm | Tipler | Ne için | Ne sıklıkla |
+|---|---|---|---|
+| 8.1 | `integer`, `bigint`, `numeric`, `double precision` | Sayılar, para | Her tabloda |
+| 8.3 | `text`, `varchar(n)` | Metin | Her tabloda |
+| 8.5 | `date`, `timestamptz`, `interval` | Tarih, an, süre | Her tabloda |
+| 8.6 | `boolean` | Evet / hayır | Çok sık |
+| 8.12 | `uuid` | Dağıtık kimlik | Sık |
+| 8.14 | `jsonb` | Esnek, şemasız veri | Sık |
+| 8.15 | `text[]`, `integer[]` | Kısa listeler | Sık; katalogda her yerde |
+| 8.4 | `bytea` | İkili veri | Ara sıra |
+| 8.7 | `CREATE TYPE … AS ENUM` | Sabit değer kümesi | Ara sıra |
+| 8.9 | `inet`, `cidr` | IP adresleri | Ara sıra; DBA işlerinde sık |
+| 8.16 | Bileşik tipler | Bir satırı tek değer olarak taşımak | Ara sıra |
+| 8.17 | `daterange`, `tstzrange` | Aralıklar, çakışma kontrolü | Ara sıra |
+| 8.18 | `CREATE DOMAIN` | Kurallı, yeniden kullanılan tip | Ara sıra |
+| 8.19 | `oid`, `regclass` | Sistem nesnelerine başvuru | Katalog sorgularında sık |
+| 8.20 | `pg_lsn` | WAL konumu | Replikasyon izlemede sık |
+| 8.2 | `money` | Para | Önerilmez |
+| 8.8 | `point`, `polygon` … | Geometri | Seyrek; yerine PostGIS |
+| 8.10 | `bit(n)` | Bit dizileri | Seyrek |
+| 8.11 | `tsvector`, `tsquery` | Tam metin arama | 12. bölümde |
+| 8.13 | `xml` | XML belgeleri | Seyrek |
+| 8.21 | `anyelement`, `trigger` … | Fonksiyon tanımlarında | Fonksiyon yazarken |
+
+## Hangi tipi seçmeliyim?
+
+Tip seçimi, "bu kolona ne yazılacak?" sorusuyla başlar. Bir ihtiyaç seç:
+
+<TypePicker />
+
+Var olan bir tablonun kolon tiplerini görmek için psql'de `\d tablo` yeterli. SQL ile bakmak istersen:
+
+<Sql id="8.0/kolon-tipleri" title="Kolonların tipleri" caption="numeric(10,2): toplam 10 basamak, 2'si virgülden sonra." />
+
+<Tuzak>
+**"Sonra değiştiririz."** Tip değiştirmek `ALTER TABLE … ALTER COLUMN … TYPE` ile yapılır (5.8). Ama çoğu tip değişikliği bütün tabloyu yeniden yazar, yazma sırasında tabloyu kilitler ve indeksleri yeniden kurar. Büyük bir tabloda bu dakikalar, hatta saatler sürer. Ayrıca metin olarak saklanmış yıllarca veride geçersiz değerler birikmiştir; dönüşüm onlarda hata verir. Tipi baştan doğru seçmek, sonradan düzeltmekten çok daha ucuzdur.
+</Tuzak>
+
+<Zihin title="Zihnindeki resim: resepsiyondaki form">
+- **text:** Boş bir satır. Misafir ne yazarsa kabul edilir.
+- **date:** Gün, ay, yıl kutucukları. 30 Şubat yazılamaz.
+- **numeric(10,2):** Kuruş hanesi olan bir tutar kutusu.
+- **boolean:** Tek bir onay kutusu.
+- Formu iyi tasarlamak, sonradan formları düzeltmekten kolaydır.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Tip; kabul edilen değerleri, sıralamayı, kullanılabilen işlemleri ve boyutu belirler.
+- Her şeyi text'te tutmak; geçersiz veriye, yanlış sıralamaya ve her sorguda dönüşüme yol açar.
+- Çekirdek tipler: integer / bigint, numeric, text, boolean, date, timestamptz, uuid, jsonb, diziler.
+- Para için numeric; bir anı saklamak için timestamptz; kimlik için bigint (identity) ya da uuid.
+- Tip değiştirmek büyük tablolarda pahalıdır; baştan doğru seç.
+</Ozet>
+
+<Mulakat>
+**"Yeni bir tablo tasarlıyorsun. Kolon tiplerini seçerken nelere dikkat edersin?"**
+
+"Önce kolonun anlamına bakarım: tarih date, bir an timestamptz, para numeric, evet-hayır boolean. Böylece veritabanı geçersiz değerleri kendisi reddeder ve doğru işlemler kullanılabilir. Sonra aralığa bakarım: büyüyecek bir kimlik için integer yerine bigint seçerim, çünkü integer 2,1 milyarda biter ve sonradan değiştirmek bütün tabloyu yeniden yazar. Metin için gerçek bir uzunluk kuralı yoksa text kullanırım. Esnek veri için jsonb, ama sorgulanan ve kısıt gereken alanları ayrı kolonlara çıkarırım. Bir de boyutu düşünürüm: milyonlarca satırda her bayt tabloya, indekslere ve yedeklere yansır."
+</Mulakat>
+
+<Kaynak page="datatype.html" label="8. Data Types" />
+
+<Gezinti id="8.0" />

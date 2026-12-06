@@ -1,0 +1,58 @@
+export const metadata = {
+  title: "8.2 Parasal Tipler",
+  description: "money tipi: para birimi ve ondalık basamak sayısını sunucunun lc_monetary ayarından alır. Neden önerilmez ve yerine numeric nasıl kullanılır.",
+};
+
+<Baslik
+  id="8.2"
+  lead="money, sabit sayıda ondalık basamakla bir para tutarı saklar. Adı tam aradığın şey gibi görünse de çoğu uygulamada kullanılmaz; yerine numeric tercih edilir."
+/>
+
+<Senaryo>
+**Cüzdan** uygulaması TL, dolar ve euro hesaplarını tutuyor. Tutar kolonu için `money` tipi düşünülüyor. Önce bu tipin nasıl davrandığına bakalım.
+</Senaryo>
+
+## money nasıl görünür?
+
+<Sql id="8.2/gosterim" title="1234,5 money olarak" caption="Değerde hiç para birimi yoktu; dolar işareti ve biçim sunucudan geldi." />
+
+Para biriminin simgesi, binlik ayırıcı ve ondalık basamak sayısı değerin içinde saklanmaz. Hepsi sunucunun `lc_monetary` ayarından gelir:
+
+<Sql id="8.2/lc-monetary" title="Biçimi belirleyen ayar" />
+
+Yani money bir **para birimi** saklamaz. Aynı kolonda TL ve doları ayırt edemez. Ayar değişirse, aynı veri başka bir biçimde görünür.
+
+money'yi money'ye bölmek, kayan noktalı bir sonuç verir (8.1):
+
+<Sql id="8.2/bolme" title="10 ÷ 3" caption="Ara sonuç iki basamakta kaldığı için geri çarpınca 1 kuruş eksik çıktı. İki money'nin oranı ise double precision." />
+
+<Tuzak>
+**Farklı lc_monetary ayarlı bir sunucuya taşımak.** money değerleri metin olarak dökülüp yüklendiğinde (pg_dump, COPY), metin hedef sunucunun ayarına göre okunur. Ondalık ayırıcısı ya da basamak sayısı farklı bir yerel ayarda tutarlar yanlış okunabilir ya da yükleme hata verebilir. Doküman da bu konuda dikkatli olunmasını söylüyor.
+</Tuzak>
+
+## Yerine ne kullanılır?
+
+Tutar için `numeric(12,2)` gibi bir kolon, para birimi için ayrı bir kolon (`'TRY'`, `'USD'` gibi ISO 4217 kodları). Biçimlendirme, yani simge ve ayırıcılar, uygulamanın işidir.
+
+Var olan bir money kolonu numeric'e kayıpsız dönüştürülebilir:
+
+<Sql id="8.2/donusum" title="money → numeric" caption="Bir tabloda: ALTER TABLE ... ALTER COLUMN tutar TYPE numeric(12,2) (5.8)." />
+
+## Akılda kalsın
+
+<Ozet>
+- money, 8 baytlık sabit ondalıklı bir tutardır; simge ve basamak sayısı `lc_monetary` ayarından gelir.
+- Para birimini saklamaz; çok para birimli bir uygulamada işe yaramaz.
+- money ÷ money, double precision döndürür.
+- Önerilen: tutar için `numeric(p,2)`, para birimi için ayrı bir kolon.
+</Ozet>
+
+<Mulakat>
+**"PostgreSQL'in money tipi varken neden numeric kullanıyorsun?"**
+
+"money para birimini saklamaz; simge, ayırıcılar ve ondalık basamak sayısı sunucunun lc_monetary ayarına bağlıdır. Bu yüzden aynı kolonda farklı para birimleri tutulamaz. Ayrıca farklı yerel ayarlı bir sunucuya dökülüp yüklendiğinde veri yanlış okunabilir. numeric(12,2) ile tutarı, ayrı bir kolonda para birimi kodunu tutarım. Biçimlendirmeyi uygulama yapar."
+</Mulakat>
+
+<Kaynak page="datatype-money.html" label="8.2 Monetary Types" />
+
+<Gezinti id="8.2" />

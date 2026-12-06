@@ -1,0 +1,143 @@
+export const metadata = {
+  title: "5.16 Bağımlılık Takibi",
+  description: "PostgreSQL nesneler arasındaki bağımlılıkları kaydeder ve başka nesnelerin dayandığı bir nesneyi silmene izin vermez. RESTRICT, CASCADE, pg_depend, ve fonksiyon gövdelerinin neden bazen izlenmediği.",
+};
+
+<Baslik
+  id="5.16"
+  lead="Yabancı anahtarlarla, görünümlerle, tetikleyicilerle ve fonksiyonlarla karmaşık bir yapı kurduğunda, farkında olmadan nesneler arasında bir bağımlılık ağı da kurarsın. Yabancı anahtarı olan bir tablo, başvurduğu tabloya bağlıdır. Veritabanının bütünlüğünü korumak için PostgreSQL, başka nesnelerin hâlâ dayandığı bir nesneyi silmene izin vermez."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nın veritabanında kitaplar ve siparişler var. Üstlerine bir satış görünümü, onun da üstüne "çok satanlar" görünümü kurulmuş. Yeni gelen bir geliştirici, `kitap` tablosunu silip baştan oluşturmak istiyor.
+
+PostgreSQL buna izin verecek mi? Verirse yanında neler gidecek?
+</Senaryo>
+
+<Sql id="5.16/kurulum" title="Kitaplar, siparişler ve iki kat görünüm" caption="cok_satan, kitap_satis'e; kitap_satis ise kitap ve siparis tablolarına dayanıyor." />
+
+## DROP reddediyor
+
+<Sql id="5.16/drop-hata" title="DROP TABLE kitap" caption="Sunucu sadece reddetmiyor, nedenini de sayıyor. Üçüncü satıra dikkat: cok_satan kitap'a doğrudan değil, kitap_satis üzerinden bağlı." />
+
+Doküman burada bir ipucu veriyor: `DROP ... CASCADE`'in ne yapacağını merak ediyorsan, önce `CASCADE` olmadan çalıştır ve DETAIL'i oku. DETAIL, CASCADE'in silecek olduğu nesnelerin tam listesidir.
+
+Bu kayıtlar `pg_depend` kataloğunda durur:
+
+<Sql id="5.16/bagimlilar" title="pg_depend: kitap'a kim bağlı?" caption="Bağımlılık tabloya değil kolona kayıtlı: görünüm isbn ve ad kolonlarını kullanıyor. cok_satan bu listede yok; o kitap'a değil, görünüme bağlı. Zinciri takip etmek DROP'un işi." />
+
+Bağımlılık kolon düzeyinde tutulduğu için, görünümün kullandığı kolonu silemezsin; kullanmadığını silebilirsin:
+
+<Sql id="5.16/kolon-hata" title="Görünümün kullandığı kolon" />
+
+<Sql id="5.16/kolon-serbest" title="Kimsenin kullanmadığı kolon" caption="fiyat'a hiçbir nesne bağlı değildi. ALTER TABLE sorunsuz çalıştı." />
+
+## RESTRICT ve CASCADE
+
+PostgreSQL'deki neredeyse bütün `DROP` komutları iki seçenek alır:
+
+| Seçenek | Davranış |
+|---|---|
+| `RESTRICT` | **Varsayılan.** Başka bir nesne bağlıysa reddeder. |
+| `CASCADE` | Bağlı nesneleri, onlara bağlı olanları da, zincir boyunca siler. |
+
+`RESTRICT` yazmak hiçbir şeyi değiştirmez; zaten varsayılan:
+
+<Sql id="5.16/restrict-hata" title="DROP TABLE kitap RESTRICT" caption="Aynı hata." />
+
+Zincir her seviyede işler. Ortadaki görünüm de silinemez:
+
+<Sql id="5.16/zincir-hata" title="Ortadaki görünüm" />
+
+<Derin title="SQL standardı ne diyor?">
+- SQL standardına göre `DROP` komutunda `RESTRICT` ya da `CASCADE` yazmak **zorunlu**. Ama hiçbir veritabanı sistemi bu kuralı gerçekten uygulamıyor. Varsayılanın RESTRICT mi CASCADE mi olduğu da sistemden sisteme değişiyor.
+- Bir `DROP` birden çok nesne sayıyorsa, CASCADE ancak **grubun dışında** bir bağımlılık varsa gerekir. Aşağıda `raf_bolum`, `raf`'a yabancı anahtarla bağlı; ama ikisi aynı komutta silindiği için CASCADE gerekmedi:
+
+<Sql id="5.16/coklu" title="İkisini birlikte silmek" />
+</Derin>
+
+## CASCADE
+
+Şimdi gerçekten silelim:
+
+<Sql id="5.16/cascade" title="DROP TABLE kitap CASCADE" caption="NOTICE: üç nesne daha silindi (yabancı anahtar ve iki görünüm). siparis tablosu ise hâlâ orada." />
+
+<Sql id="5.16/cascade-sonra" title="siparis ne durumda?" caption="Satırlar yerinde. Kısıt listesinde birincil anahtar ve NOT NULL kısıtları var, yabancı anahtar yok. (PostgreSQL 18'den beri NOT NULL kısıtları da pg_constraint'te görünüyor.)" />
+
+Yayılma, kendisine bağlı bir şey olmayan nesnede durur. siparis'e bağlı olan **yabancı anahtar kısıtıydı**, tablo değil. Kısıt silindi; kısıta bağlı başka bir şey olmadığı için zincir orada bitti.
+
+<Tuzak>
+**CASCADE, sandığından fazlasını silebilir.** DETAIL'de üç satır görürsün, ama bir görünüm silinince onu kullanan raporlar, uygulamalar ve izinler (GRANT'lar) de gider. Üretimde `CASCADE` yazmadan önce her zaman CASCADE'siz çalıştırıp listeyi oku. Silinen görünümleri ve fonksiyonları geri kurmak için tanımlarını önceden sakla (`pg_dump --schema-only`).
+</Tuzak>
+
+Bir tipi silmek de tablo silmeyebilir:
+
+<Sql id="5.16/tip-hata" title="DROP TYPE tur" caption="Bağımlılardan biri bir tablo değil, bir kolon: tur_notu'nun tur kolonu." />
+
+<Sql id="5.16/tip-cascade" title="DROP TYPE tur CASCADE" caption="tur_notu tablosu yaşıyor ama artık tek kolonu var: notu. Tür bilgisi verisiyle birlikte gitti." />
+
+<Tuzak>
+**CASCADE tabloları değil, bağlı olan en küçük parçayı siler.** Bir tipi CASCADE ile silmek, o tipi kullanan **kolonları** verisiyle birlikte siler; tablo yaşar ve hiçbir hata vermez. Bunu fark etmek için tablo listesine bakmak yetmez, kolonlara bakman gerekir.
+</Tuzak>
+
+## Fonksiyon gövdeleri: her şey izlenmez
+
+Kullanıcı tanımlı bir fonksiyonun gövdesi bir **metin** (string literal) olarak yazıldıysa, PostgreSQL yalnızca dışarıdan görünen özelliklerin bağımlılığını kaydeder: argüman ve dönüş tipleri. Gövdenin içinde ne okunduğunu bilmez:
+
+<Sql id="5.16/metin-govde" title="Metin gövdeli fonksiyon" caption="Fonksiyon tur_notu'nu okuyor, ama DROP TABLE hiçbir şey demedi. Fonksiyon da hâlâ katalogda." />
+
+<Sql id="5.16/metin-govde-cagri" title="Bir sonraki çağrı" caption="Hata silme anında değil, ilk çağrıda geldi." />
+
+Doküman bunun bir avantajı da olduğunu söylüyor: aynı adla yeni bir tablo oluşturursan fonksiyon yeniden çalışır:
+
+<Sql id="5.16/metin-govde-geri" title="Tablo geri geldi" />
+
+SQL standardı biçiminde, `BEGIN ATOMIC` ile yazılan bir SQL fonksiyonunun gövdesi ise **tanım anında ayrıştırılır**; ayrıştırıcının tanıdığı her bağımlılık kaydedilir:
+
+<Sql id="5.16/atomik" title="BEGIN ATOMIC" />
+
+<Sql id="5.16/atomik-hata" title="Şimdi tabloyu silmeyi dene" caption="Bu kez PostgreSQL biliyor: tur_notu_atomik bu tabloya bağlı. Metin gövdeli tur_notu_getir listede yine yok." />
+
+<Tuzak>
+**PL/pgSQL fonksiyonlarının gövdesi de izlenmez.** Metin olarak saklanan her gövde (`AS $$ ... $$`) için, içinde kullanılan tablolar `pg_depend`'de görünmez. Bir tabloyu silmeden ya da adını değiştirmeden önce "kimse kullanmıyor mu?" sorusunun cevabını yalnızca DROP'un DETAIL'ine bırakma; fonksiyon gövdelerinde de ara (`pg_proc.prosrc`).
+</Tuzak>
+
+Aşağıda her nesneyi iki modda silmeyi dene. Hepsi ayrı bir işlemde çalıştırılıp geri alındı:
+
+<DependencyNet />
+
+<Zihin title="Zihnindeki resim: raflardaki kitap destekleri">
+Her nesne bir rafta duruyor ve bazıları başkasına yaslanmış. Görünüm, tabloya yaslanmış bir kitap desteği; üstündeki görünüm de ona yaslanmış.
+
+- **RESTRICT:** Görevli, yaslanan bir şey varsa altındakini çekmeni yasaklıyor ve sana listeyi okuyor.
+- **CASCADE:** Çektiğinde ona yaslanan her şey de düşüyor, onlara yaslananlar da. Ama sadece yaslananlar: yan raftaki sipariş dosyası yerinde, sadece üstüne iliştirilmiş not (yabancı anahtar) düştü.
+- **Metin gövdeli fonksiyon:** Rafa yaslanmamış, uzaktan bakan biri. Kitap gidince kimse fark etmiyor; ta ki o kişi kitabı almaya gelene kadar.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL nesneler arası bağımlılıkları `pg_depend`'de tutar ve başka nesnelerin dayandığı bir nesneyi silmene izin vermez.
+- Varsayılan **RESTRICT**: bağlı bir şey varsa reddeder ve DETAIL'de bütün zinciri sayar. **CASCADE**, bu listedeki her şeyi siler.
+- CASCADE'in ne yapacağını görmek için önce CASCADE'siz çalıştır ve DETAIL'i oku.
+- Yayılma **en küçük bağlı parçada** durur: yabancı anahtar silinir, tablo kalır; tip silinir, onu kullanan kolon gider, tablo kalır.
+- Bağımlılık kolon düzeyinde tutulur: görünümün kullandığı kolon silinemez, kullanmadığı silinebilir.
+- Birden çok nesne tek DROP'ta silinirse, yalnızca grubun **dışındaki** bağımlılıklar CASCADE gerektirir.
+- Metin gövdeli fonksiyonların (SQL ya da PL/pgSQL) gövdesindeki bağımlılıklar izlenmez. `BEGIN ATOMIC` gövdeli SQL fonksiyonlarınınki izlenir.
+</Ozet>
+
+<Mulakat>
+**"Üretimde bir tabloyu silmen gerekiyor. Nasıl yaparsın?"**
+
+"Önce CASCADE'siz DROP çalıştırırım, tercihen bir işlemin içinde. Hata verirse DETAIL bana bağlı olan görünümleri, kısıtları ve fonksiyonları sayar. Bu liste yeterli değil, çünkü metin gövdeli fonksiyonlardaki ve uygulama kodundaki kullanımlar pg_depend'de görünmez; pg_proc.prosrc'de ve kodda da ararım. Silinecek görünümlerin ve fonksiyonların tanımlarını pg_dump --schema-only ile saklarım. Sonra ya bağımlıları tek tek silerim ya da listeyi okuduğum için CASCADE'i bilerek kullanırım. Mümkünse tabloyu önce yeniden adlandırıp bir süre bekletirim; kimse şikâyet etmezse silerim."
+</Mulakat>
+
+<Mulakat>
+**"DROP TABLE ... CASCADE, başvuran tabloyu da siler mi?"**
+
+"Hayır. Başvuran tabloya bağlı olan şey yabancı anahtar kısıtıdır, tablonun kendisi değil. CASCADE kısıtı siler; kısıta bağlı başka bir şey olmadığı için orada durur. Başvuran tablo ve satırları yerinde kalır, sadece artık bir yabancı anahtarı yoktur. Benzer şekilde, bir tipi CASCADE ile silmek o tipi kullanan kolonu siler, tabloyu değil."
+</Mulakat>
+
+<Kaynak page="ddl-depend.html" label="5.16 Dependency Tracking" />
+
+<Gezinti id="5.16" />

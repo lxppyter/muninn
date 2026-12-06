@@ -1,0 +1,52 @@
+export const metadata = {
+  title: "8.13 XML Tipi",
+  description: "xml: dışarıdan gelen XML belgelerini biçimi doğrulanmış olarak saklamak ve xpath ile alan okumak; yeni tasarımlarda neden jsonb ya da normal kolonlar.",
+};
+
+<Baslik
+  id="8.13"
+  lead="xml tipi, XML belgelerini saklar ve girişte biçimlerinin doğru olup olmadığını kontrol eder. Yeni bir tasarımda nadiren seçilir; çoğunlukla dışarıdan XML olarak gelen veriyi olduğu gibi saklamak için kullanılır."
+/>
+
+<Senaryo>
+**Cüzdan**'a e-faturalar dış bir sistemden XML olarak geliyor. Belgeler geldiği gibi saklanmalı ve içlerinden satıcı ile tutar gibi birkaç alan okunabilmeli.
+</Senaryo>
+
+<Sql id="8.13/kurulum" title="Faturalar xml kolonunda" />
+
+`xpath` fonksiyonu belgeden bir yol ile değer okur. Sonuç bir xml dizisidir; ilk eleman alınıp istenen tipe çevrilir:
+
+<Sql id="8.13/xpath" title="Satıcı ve tutar" />
+
+Biçimi bozuk bir belge reddedilir. text kolonu bunu fark etmezdi:
+
+<Sql id="8.13/bozuk" title="Kapanmamış etiket" caption="xml yalnızca biçimin doğru olduğunu kontrol eder; belgenin bir şemaya (XSD) uyduğunu kontrol etmez." />
+
+## Ne zaman, ne yerine?
+
+xml, veri **zaten XML olarak** geliyorsa (e-fatura, SOAP servisleri, eski sistemler) ve belgeyi olduğu gibi saklamak gerekiyorsa anlamlıdır. Yeni bir tasarımda:
+
+- Sık sorgulanan alanlar (satıcı, tutar, tarih) **normal kolonlara** yazılmalı; tipleri, kısıtları ve indeksleri olur.
+- Yapısı değişken veri için **jsonb** (8.14) daha iyi desteklenir: operatörleri, GIN indeksi ve daha geniş bir araç desteği vardır.
+
+<Tuzak>
+**Her sorguda XML'in içine xpath ile girmek.** xml tipinin karşılaştırma operatörü yoktur, doğrudan indekslenemez ve her xpath çağrısı belgeyi yeniden ayrıştırır. Bir alan sık sorgulanıyorsa, belgeyi alırken o alanı ayrı bir kolona çıkar (ya da xpath ifadesi üzerine bir ifade indeksi kur) ve sorguları o kolonla yaz.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- xml, XML belgelerini biçimi doğrulanmış olarak saklar; şemayı kontrol etmez.
+- `xpath('/yol/text()', belge)` bir dizi döner; `[1]` ile ilk eleman alınır.
+- Dışarıdan XML gelen durumlar içindir. Sık sorgulanan alanları normal kolonlara çıkar; yeni tasarımda jsonb tercih edilir.
+</Ozet>
+
+<Mulakat>
+**"Bir entegrasyondan XML belgeleri geliyor. Nasıl saklarsın?"**
+
+"Belgeyi kaynak olarak geldiği gibi bir xml kolonunda saklarım; bu sayede biçimi bozuk belgeler daha girişte reddedilir. Ama raporlarda ve filtrelerde kullanılacak alanları (tutar, tarih, karşı taraf) belgeyi alırken xpath ile okuyup normal kolonlara yazarım, çünkü xml'in karşılaştırma operatörü yok ve doğrudan indekslenemiyor. Veri yapısını ben belirliyorsam XML yerine jsonb ya da düz kolonlar seçerim."
+</Mulakat>
+
+<Kaynak page="datatype-xml.html" label="8.13 XML Type" />
+
+<Gezinti id="8.13" />

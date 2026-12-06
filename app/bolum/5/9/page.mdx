@@ -1,0 +1,282 @@
+export const metadata = {
+  title: "5.9 Yetkiler",
+  description: "GRANT ve REVOKE ile kimin hangi tabloda, hangi kolonda, hangi işi yapabileceğini belirlemek; sahiplik, PUBLIC, devredilebilir yetkiler ve aclitem okumak.",
+};
+
+<Baslik
+  id="5.9"
+  lead="Bir nesneyi oluşturan rol, onun sahibidir ve onunla her şeyi yapabilir. Başka hiç kimse, izin verilmedikçe, hiçbir şey yapamaz. Yetkiler (privileges) bu izinlerdir: GRANT ile verilir, REVOKE ile geri alınır."
+/>
+
+<Senaryo>
+**Patili Veteriner Kliniği** tek bir veritabanı kullanıyor, ama içindeki herkes her şeyi görmemeli:
+
+- **Resepsiyon**, hayvan sahiplerini görür ve yeni sahip kaydeder.
+- **Veteriner**, muayeneyi ve tanıyı görür, tanıyı yazar. Ücretle işi yok.
+- **Muhasebe**, faturaları görür ve ödendi diye işaretler. Tanıyla işi yok.
+- **Stajyer**, şimdilik neredeyse hiçbir şey yapmamalı.
+
+Veritabanı yöneticisi olarak bu kuralları roller ve yetkilerle kuracaksın.
+</Senaryo>
+
+Roller 21. bölümün konusu; burada yalnızca her görevli için birer rol oluşturuyoruz. Hiçbiri süper kullanıcı (superuser) değil:
+
+<Sql id="5.9/roller" title="Kliniğin rolleri" />
+
+Tabloları `postgres` kullanıcısıyla oluşturuyoruz, yani üçünün de sahibi `postgres`:
+
+<Sql id="5.9/kurulum" title="Sahipler, muayeneler, faturalar" />
+
+## Varsayılan: hiçbir şey
+
+Resepsiyon rolüne geçip sahipleri okumayı deneyelim. `SET ROLE`, oturumun geri kalanında yetkileri o rol gibi kontrol ettirir:
+
+<Sql id="5.9/yetkisiz" title="Yetkisiz okuma" caption="Tablo var, rol var, ama aralarında hiçbir izin yok." />
+
+Sahip (burada `postgres`) bir yetki verir:
+
+<Sql id="5.9/grant-select" title="GRANT SELECT" />
+
+`SELECT` yalnızca okuma iznidir. Kayıt eklemek ayrı bir yetki:
+
+<Sql id="5.9/insert-yok" title="Okuyabilen yazamaz" />
+
+<Sql id="5.9/grant-insert" title="GRANT INSERT" caption="Kerem kaydedildi." />
+
+Doküman bu bölümde her yetkiyi ayrı ayrı sayıyor. Tablolar için en sık kullanılanlar `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES` (yabancı anahtarla bu tabloya bağlanmak), `TRIGGER` ve `MAINTAIN` (VACUUM, ANALYZE gibi bakım işleri). Hepsini birden vermek için `ALL` yazılır.
+
+## Kim neyi yapabilir?
+
+Aşağıdaki görselde kliniğin üç rolüne verdiğimiz bütün yetkiler var. Bir rol seç, sonra bir işlem seç. Her hücre, gerçek sunucuda o rolle çalıştırıldı ve sonra geri alındı:
+
+<PrivilegeMatrix />
+
+## Yetkiler nerede saklanır?
+
+Her tablonun yetkileri `pg_class.relacl` kolonunda, bir **aclitem** dizisi olarak durur:
+
+<Sql id="5.9/acl" title="Tabloların ACL'si" caption="muayene ve fatura'da henüz kimseye yetki verilmedi; kolon NULL. Bu 'sahibin varsayılan yetkileri' demek." />
+
+`sahip` tablosunun değerini okuyalım:
+
+```text
+patili_resepsiyon=ar/postgres
+```
+
+- `=` işaretinin solu: **kime** verildi.
+- Ortadaki harfler: **hangi** yetkiler. Burada `a` (INSERT) ve `r` (SELECT).
+- `/` işaretinin sağı: **kim** verdi.
+
+İlk eleman `postgres=arwdDxtm/postgres`: sahip, kendine tablo yetkilerinin hepsini vermiş sayılıyor. Harflerin anlamı:
+
+| Harf | Yetki | Harf | Yetki |
+|---|---|---|---|
+| `r` | SELECT (read) | `X` | EXECUTE |
+| `w` | UPDATE (write) | `U` | USAGE |
+| `a` | INSERT (append) | `C` | CREATE |
+| `d` | DELETE | `c` | CONNECT |
+| `D` | TRUNCATE | `T` | TEMPORARY |
+| `x` | REFERENCES | `s` | SET |
+| `t` | TRIGGER | `A` | ALTER SYSTEM |
+| `m` | MAINTAIN | `*` | devredebilir |
+
+psql'de `\dp sahip` aynı bilgiyi tablo olarak gösterir. SQL'den okunaklı hâli için `aclexplode` kullanılır:
+
+<Sql id="5.9/acl-acik" title="aclexplode ile açık hâli" />
+
+## Kolon yetkileri
+
+Veteriner tanıyı görmeli ve yazmalı, ama ücreti görmemeli. Yetki, tablonun tamamına değil belirli kolonlara verilebilir:
+
+<Sql id="5.9/kolon-grant" title="Yalnızca üç kolonu oku, yalnızca tanıyı yaz" />
+
+<Sql id="5.9/kolon-update-hata" title="Ücreti değiştirmek" caption="tani yazılabilir, ucret yazılamaz." />
+
+<Sql id="5.9/kolon-select-hata" title="SELECT *" />
+
+<Tuzak>
+**`SELECT *` kolon yetkisiyle çalışmaz.** Yıldız, tablonun bütün kolonlarını ister; tek bir kolona yetki yoksa bütün sorgu reddedilir. Hata mesajı da kolonu değil **tabloyu** söyler: "permission denied for table muayene". Kolon yetkisi kullanan bir rolün sorguları, kolonları adıyla yazmak zorunda.
+</Tuzak>
+
+Kolon yetkileri tabloda değil, her kolonun kendi satırında saklanır:
+
+<Sql id="5.9/kolon-acl" title="pg_attribute.attacl" caption="tani satırında r ve w var: hem okunabilir hem yazılabilir. Tablonun relacl'ında veteriner hiç görünmüyor." />
+
+## UPDATE yetkisi yetmez
+
+Muhasebeye faturaları ödendi diye işaretlemesi için `UPDATE` verelim:
+
+<Sql id="5.9/update-select-yok" title="Yalnızca UPDATE ile" caption="UPDATE yetkisi var, ama sorgu yine reddedildi." />
+
+Neden? `WHERE fatura_no = 500` yazmak, `fatura_no` kolonunu **okumak** demek. Doküman bunu açıkça söylüyor: UPDATE ve DELETE, var olan bir kolona başvurduğunda SELECT yetkisi de gerekir. WHERE olmadan çalışır:
+
+<Sql id="5.9/update-wheresiz" title="WHERE olmadan" caption="Hiçbir kolon okunmadı, sadece yazıldı. Bütün faturalar ödendi oldu." />
+
+<Tuzak>
+**Yalnızca UPDATE verilen bir rol, WHERE'li bir UPDATE yazamaz, ama WHERE'siz bir UPDATE ile bütün tabloyu değiştirebilir.** Yetkiyi kısıtlamaya çalışırken tam tersi bir sonuç çıkabilir. Gerçek uygulamalarda UPDATE ve DELETE neredeyse her zaman SELECT ile birlikte verilir.
+</Tuzak>
+
+<Sql id="5.9/update-select-var" title="SELECT ve UPDATE birlikte" />
+
+Bir rolün yetkisini, o role geçmeden de sorabilirsin:
+
+<Sql id="5.9/has-privilege" title="has_table_privilege, has_column_privilege" caption="veteriner tablonun tamamını güncelleyemez ama tani kolonunu güncelleyebilir." />
+
+## PUBLIC: herkes
+
+`PUBLIC`, veritabanındaki bütün rolleri, ileride oluşturulacak olanlar da dahil, temsil eden özel bir addır. Fiyat listesini herkes görebilsin:
+
+<Sql id="5.9/public" title="GRANT ... TO PUBLIC" caption="ACL'de kime kısmı boş olan eleman (=r/postgres) PUBLIC'tir." />
+
+Bazı nesne türlerinde PUBLIC'e baştan verilmiş yetkiler var. Doküman bunları bir tabloda listeliyor; özeti:
+
+| Nesne | PUBLIC'in varsayılan yetkisi |
+|---|---|
+| Veritabanı | CONNECT, TEMPORARY |
+| Fonksiyon ve prosedür | EXECUTE |
+| Dil, veri tipi, domain | USAGE |
+| Tablo, sequence, şema, diğerleri | Hiçbiri |
+
+Fonksiyonlardaki varsayılan, bölümün sonunda bir sürpriz hazırlıyor.
+
+## Yetkiyi devretmek: WITH GRANT OPTION
+
+Normalde yalnızca sahip yetki verebilir. `WITH GRANT OPTION`, alan role aynı yetkiyi başkalarına verme hakkı da tanır. Veteriner, stajyerine sahip listesini gösterebilsin:
+
+<Sql id="5.9/grant-option" title="Veteriner, stajyere verir" caption="r* devredebilir okuma demek. Stajyerin yetkisini veren postgres değil, patili_veteriner." />
+
+Bu hakkı olmayan resepsiyon aynı şeyi denerse:
+
+<Sql id="5.9/grant-option-yok" title="Devretme hakkı olmadan GRANT" caption="Hata yok, sadece bir uyarı. Komut başarıyla bitti ama ACL değişmedi." />
+
+<Tuzak>
+**Yetkisi olmayan bir GRANT hata vermez, uyarı verir.** "WARNING: no privileges were granted" mesajını gözden kaçıran bir betik, yetkiyi verdiğini sanıp devam eder. Kurulum betiklerinin çıktısını okurken uyarılara da bak; ya da sonuçta `has_table_privilege` ile doğrula.
+</Tuzak>
+
+Veterinerin devretme hakkını geri alalım:
+
+<Sql id="5.9/revoke-zincir-hata" title="Devretme hakkını geri almak" caption="Stajyerin yetkisi, veterinerin devretme hakkına bağlı." />
+
+<Sql id="5.9/revoke-cascade" title="CASCADE ile" caption="Veteriner hâlâ okuyabiliyor; yalnızca devretme hakkı gitti. Ama onun verdiği yetki zincirle birlikte silindi: stajyer artık okuyamıyor." />
+
+## Sahiplik
+
+Sahip, yetki kontrolünün dışında bir role sahiptir. Nesnenin sahibi `ALTER ... OWNER TO` ile değişebilir:
+
+<Sql id="5.9/sahiplik" title="Fiyat listesi yöneticiye geçiyor" caption="Bütün yetkiler yeni sahibin adına yeniden yazıldı. PUBLIC'in okuma yetkisini artık patili_yonetici vermiş sayılıyor." />
+
+Sahibin yetkileri de aslında ACL'deki sıradan bir elemandır. Sahip, kendi yetkilerini geri alabilir; örneğin tabloyu kazayla değiştirmemek için salt okunur yapabilir:
+
+<Sql id="5.9/sahip-kendini-kisitlar" title="Sahip kendini kısıtlıyor" caption="Sahip olmasına rağmen INSERT reddedildi." />
+
+Ama bu bir kapı değil, bir hatırlatıcı. Sahip, yetki verme hakkını her zaman elinde tutar ve istediği an geri alır:
+
+<Sql id="5.9/sahip-geri-verir" title="Sahip yetkiyi kendine geri veriyor" />
+
+Bazı işler hiçbir GRANT ile verilemez, yalnızca sahibe aittir: nesneyi **silmek** (`DROP`) ve **değiştirmek** (`ALTER`). Yöneticinin kendi tablosunu oluşturmasını deneyelim:
+
+<Sql id="5.9/sema-create-yok" title="Şemada tablo oluşturmak" />
+
+<Tuzak>
+**PostgreSQL 15'ten beri `public` şemasında herkes tablo oluşturamaz.** Eski sürümlerde PUBLIC'in bu şemada CREATE yetkisi vardı; artık yalnızca şemanın sahibinin (veritabanı sahibinin) var. Eski bir kurulum betiği PG15+ sunucuda "permission denied for schema public" verirse sebep budur. Şemalar 5.11'de.
+</Tuzak>
+
+<Sql id="5.9/sahip-silebilir" title="Sahip, yetkisi kalmasa da siler" caption="REVOKE ALL ile kendi bütün yetkilerini aldı, yine de tabloyu sildi. DROP bir yetki değil, sahipliğin parçası." />
+
+<Sql id="5.9/baskasi-silemez" title="Sahip olmayan silemez" caption="Resepsiyonun sahip tablosunda okuma ve ekleme yetkisi var, ama silmek için sahip olmak gerekiyor." />
+
+## Unutulan yetkiler
+
+Yeni bir randevu tablosu. Resepsiyon randevu ekleyebilsin:
+
+<Sql id="5.9/serial-hata" title="serial kolonlu tablo" caption="Tabloya INSERT yetkisi var, ama hata tablodan değil sequence'tan geliyor." />
+
+<Tuzak>
+**`serial` kolonu ayrı bir sequence nesnesi oluşturur ve onun da ayrı yetkisi vardır.** INSERT, varsayılan değer için `nextval()` çağırır; bunun için sequence'ta `USAGE` gerekir. `GENERATED ... AS IDENTITY` kolonlarında bu sorun yok: sequence kolonun bir parçası sayılır ve tablonun INSERT yetkisi yeter.
+</Tuzak>
+
+<Sql id="5.9/identity-tamam" title="identity kolonlu tablo" caption="Aynı yetkilerle çalıştı." />
+
+DELETE yetkisi de `TRUNCATE`'i kapsamaz. İkisi aynı işi (satırları silmek) farklı yoldan yapar ve ayrı yetkilerdir:
+
+<Sql id="5.9/truncate-hata" title="DELETE var, TRUNCATE yok" />
+
+### MAINTAIN
+
+Stajyere bakım işi verelim. Önce stajyer rolüne geçiyoruz:
+
+<Sql id="5.9/stajyer-ol" title="Stajyer olarak" />
+
+<Sql id="5.9/vacuum-yetkisiz" title="Yetkisiz VACUUM" caption="Hata yok: VACUUM tabloyu atladı ve bir uyarı bıraktı." />
+
+<Tuzak>
+**Yetkisiz VACUUM ve ANALYZE hata vermez, tabloyu sessizce atlar.** Bir bakım betiği yanlış kullanıcıyla çalışıyorsa her gece "başarıyla" biter ama hiçbir tabloyu temizlemez. Uyarılar loglarda kalır.
+</Tuzak>
+
+PostgreSQL 17 ile gelen `MAINTAIN` yetkisi, sahip olmayan bir role VACUUM, ANALYZE, REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW ve LOCK TABLE izni verir:
+
+<Sql id="5.9/stajyer-birak" title="MAINTAIN ver, stajyere geri dön" />
+
+<Sql id="5.9/vacuum-maintain" title="MAINTAIN ile VACUUM" caption="Bu kez uyarı yok." />
+
+<Sql id="5.9/rol-sifirla" title="postgres'e dönüş" />
+
+## Fonksiyonlar herkese açık
+
+PUBLIC tablosunda gördüğümüz gibi, fonksiyonlar oluşturulduğu anda herkes tarafından çalıştırılabilir:
+
+<Sql id="5.9/fonksiyon-public" title="Ciro fonksiyonu" caption="Stajyer, hiçbir GRANT almadan EXECUTE yetkisine sahip." />
+
+Stajyer bu fonksiyonla fatura tutarlarını görebilir mi?
+
+<Sql id="5.9/fonksiyon-calistir" title="Stajyer fonksiyonu çağırıyor" caption="Fonksiyonu çağırabiliyor, ama fonksiyonun içindeki sorgu stajyerin yetkileriyle çalışıyor." />
+
+Bir fonksiyon, varsayılan olarak onu **çağıranın** yetkileriyle çalışır (`SECURITY INVOKER`). Bu yüzden herkese açık EXECUTE bu örnekte zararsız. Ama fonksiyon `SECURITY DEFINER` ile oluşturulursa sahibinin yetkileriyle çalışır; o zaman herkese açık EXECUTE, herkesin fatura tablosunu okuması demektir. Bu tür fonksiyonlarda EXECUTE'u PUBLIC'ten geri almak doğru alışkanlık:
+
+<Sql id="5.9/fonksiyon-revoke" title="REVOKE EXECUTE FROM PUBLIC" caption="Hata artık tablodan değil, fonksiyonun kendisinden." />
+
+<Derin title="Yeni nesneler için varsayılan yetkiler">
+Her yeni tabloda aynı GRANT'leri tekrar yazmak yerine `ALTER DEFAULT PRIVILEGES` kullanılır. Örneğin `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO patili_muhasebe;` komutundan sonra, bu komutu çalıştıran rolün **oluşturacağı** her tablo muhasebeye okunabilir olur. Var olan tabloları etkilemez; onlar için `GRANT SELECT ON ALL TABLES IN SCHEMA public` gerekir.
+
+Fonksiyonların PUBLIC'e açık doğması da bu mekanizmayla kapatılabilir: `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;`
+</Derin>
+
+<Zihin title="Zihnindeki resim: kliniğin anahtarlığı">
+Her tablo kilitli bir oda, her yetki bir anahtar. Odanın sahibi (`postgres` ya da `patili_yonetici`) bütün anahtarların ustasıdır ve kopya çıkarıp dağıtır (GRANT), geri toplar (REVOKE).
+
+- **Kolon yetkisi:** odadaki tek bir dolabın anahtarı. Odanın tamamını (`SELECT *`) açmaz.
+- **WITH GRANT OPTION:** anahtarla birlikte kopya çıkarma izni. Bu izni geri alırsan, onunla çıkarılan kopyalar da (CASCADE) geri toplanır.
+- **PUBLIC:** kapıya asılı, herkesin kullanabildiği anahtar.
+- **Sahiplik:** anahtar değil, tapu. Odayı yıkmak (DROP) ya da yeniden yapmak (ALTER) yalnızca tapu sahibinin işi.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Nesneyi oluşturan rol **sahibidir**; başka roller GRANT almadan hiçbir şey yapamaz.
+- Her işlem ayrı bir yetki: SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN. Biri diğerini kapsamaz.
+- Yetkiler `relacl` (tablo) ve `attacl` (kolon) içinde **aclitem** olarak saklanır: `kime=harfler/veren`, `*` devredebilir demek, kime kısmı boşsa PUBLIC.
+- Kolon yetkisi alan rol `SELECT *` yazamaz.
+- WHERE'li UPDATE ve DELETE için **SELECT** de gerekir.
+- `WITH GRANT OPTION` devretme hakkı verir; geri alırken bağlı yetkiler varsa **CASCADE** gerekir.
+- Yetkisiz GRANT ve yetkisiz VACUUM **hata değil uyarı** verir.
+- DROP ve ALTER verilemez; sahipliğe aittir. Sahip kendi yetkilerini alabilir ama her an geri verebilir.
+- `serial` sequence'ı ayrı yetki ister; identity istemez.
+- PG15+: `public` şemasında PUBLIC'in CREATE yetkisi yok. Fonksiyonlarda PUBLIC'in EXECUTE yetkisi var.
+</Ozet>
+
+<Mulakat>
+**"Bir raporlama kullanıcısı, tablolardaki maaş kolonu hariç her şeyi okuyabilmeli. Nasıl yaparsın?"**
+
+"Tabloya SELECT vermem, yalnızca maaş dışındaki kolonlara kolon düzeyinde SELECT veririm: GRANT SELECT (id, ad, departman) ON calisan TO rapor. Bu kullanıcı SELECT * yazamaz, kolonları adıyla yazmak zorunda; bunu ekibe söylerim. Kolon sayısı çoksa ya da tablo sık değişiyorsa, maaşı içermeyen bir görünüm oluşturup yalnızca görünüme yetki vermek daha bakımı kolay bir yol. Sonunda has_column_privilege ile maaş kolonunun gerçekten kapalı olduğunu doğrularım."
+</Mulakat>
+
+<Mulakat>
+**"Bir kullanıcıya bir tabloda sadece UPDATE verdin ama 'permission denied' alıyor. Neden olabilir?"**
+
+"En sık sebep, sorgunun WHERE ya da SET kısmında bir kolonu okuması: PostgreSQL okunan kolonlar için SELECT yetkisi de ister. İkinci sebep, tablonun serial kolonu olup INSERT yapılması gibi bir sequence ihtiyacı ya da bir tetikleyicinin başka tabloya dokunması olabilir. Hata mesajındaki nesne adına bakarım: tablo mu, sequence mi, şema mı. Sonra has_table_privilege ve has_column_privilege ile o rolün yetkilerini kontrol eder, eksik olanı veririm."
+</Mulakat>
+
+<Kaynak page="ddl-priv.html" label="5.9 Privileges" />
+
+<Gezinti id="5.9" />

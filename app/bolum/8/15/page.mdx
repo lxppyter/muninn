@@ -1,0 +1,75 @@
+export const metadata = {
+  title: "8.15 Diziler",
+  description: "text[] ve diğer dizi tipleri: dizi yazımı, 1'den başlayan indeks, @> ve ANY ile arama, unnest ile satırlara açma, array_append, GIN indeksi ve dizi yerine ayrı tablo ne zaman.",
+};
+
+<Baslik
+  id="8.15"
+  lead="Her tipin bir dizi hâli vardır: text[], integer[], date[]. Bir dizi, aynı tipte birden çok değeri tek bir kolonda tutar. Kısa ve satırla birlikte okunan listeler için kullanışlıdır; ilişki kurulacak veriler için ise ayrı bir tablo gerekir."
+/>
+
+<Senaryo>
+**Martı Otel**'de her odanın bir olanak listesi var: balkon, deniz manzarası, jakuzi, minibar. Liste kısa, oda ile birlikte gösteriliyor ve "balkonlu odalar" diye aranıyor.
+</Senaryo>
+
+<Sql id="8.15/kurulum" title="Olanaklar text[]" caption="Dizi ARRAY[...] ile ya da '{...}' metniyle yazılabilir. cardinality eleman sayısını verir." />
+
+## Elemana erişim
+
+Dizilerin indeksi **1'den** başlar. Var olmayan bir indeks hata vermez, NULL döner. `[2:3]` bir dilim alır:
+
+<Sql id="8.15/eleman" title="[1], [0] ve [2:3]" caption="[0] NULL döndü: dizide sıfırıncı eleman yok." />
+
+## Dizide arama
+
+`@>` "şu elemanları içeriyor mu?" diye sorar:
+
+<Sql id="8.15/arama" title="Balkonlu odalar" />
+
+Tek bir değer için `= ANY (dizi)` de kullanılabilir:
+
+<Sql id="8.15/any" title="Jakuzili oda" />
+
+`@>` sorguları, dizi kolonu üzerine kurulan bir **GIN** indeksiyle hızlanır:
+
+<Sql id="8.15/indeks" title="GIN indeksi" caption="Küçük tabloda planlayıcıyı indekse zorlamak için sıralı tarama kapatıldı." />
+
+## Satırlara açmak ve değiştirmek
+
+`unnest` diziyi satırlara açar; böylece elemanlar üzerinde gruplama yapılabilir:
+
+<Sql id="8.15/unnest" title="Hangi olanak kaç odada?" />
+
+`array_append` sona bir eleman ekler. Bu, satırdaki bütün diziyi yeniden yazan bir UPDATE'tir:
+
+<Sql id="8.15/ekle" title="101'e minibar" />
+
+## Boyut
+
+Bir dizinin elemanlarının yanında bir başlığı da vardır:
+
+<Sql id="8.15/boyut" title="Dizi boyutları" caption="Boş dizi bile 13 bayt. 4 kısa metin 72 bayt tuttu." />
+
+<Tuzak>
+**İlişki olması gereken veriyi diziye koymak.** Dizinin elemanlarına yabancı anahtar tanımlanamaz: `olanaklar` içine `'balkn'` yazılırsa kimse fark etmez, bir olanağın adı değişirse bütün dizileri tek tek güncellemek gerekir. Bir elemanı eklemek ya da silmek bütün diziyi yeniden yazar. Eleman listesi bir başvuru tablosundan geliyorsa, elemanların kendi bilgileri (fiyat, tarih) varsa ya da liste uzayıp sık değişiyorsa ayrı bir **bağlantı tablosu** kullan. Dizi, kısa ve kendi başına anlamlı listeler için (etiketler, birkaç telefon numarası) uygundur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `tip[]` aynı tipte bir değer listesidir; `ARRAY[...]` ya da `'{...}'` ile yazılır.
+- İndeks 1'den başlar; olmayan indeks NULL döner.
+- `@>` ve `= ANY` ile aranır; `@>` için GIN indeksi kurulabilir.
+- `unnest` diziyi satırlara açar; `array_append` eleman ekler.
+- Yabancı anahtar gereken ya da sık değişen listeler için ayrı tablo kullan.
+</Ozet>
+
+<Mulakat>
+**"Bir ürünün etiketlerini text[] olarak mı, ayrı bir tabloda mı saklarsın?"**
+
+"Etiketler serbest metinse, kısa bir listeyse ve hep ürünle birlikte okunuyorsa text[] yeterli: tek satırda durur, @> ile aranır ve GIN indeksiyle hızlanır. Ama etiketler yönetilen bir listeden geliyorsa (bir etiket tablosu varsa), etiketlerin kendi bilgileri olacaksa ya da 'bu etiket kaç üründe?' gibi sorgular ağırlıktaysa bağlantı tablosu kullanırım. Dizi elemanlarına yabancı anahtar tanımlanamaz, bir etiketin adını değiştirmek bütün dizileri güncellemek demektir ve her eleman değişikliği bütün diziyi yeniden yazar."
+</Mulakat>
+
+<Kaynak page="arrays.html" label="8.15 Arrays" />
+
+<Gezinti id="8.15" />

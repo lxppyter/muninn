@@ -1,0 +1,77 @@
+export const metadata = {
+  title: "8.14 JSON Tipleri",
+  description: "json ve jsonb: yapısı satırdan satıra değişen veriyi saklamak; -> ve ->> operatörleri, @> ile içerme sorgusu, GIN indeksi, ->> sonucunun metin olması tuzağı ve json ile jsonb farkı.",
+};
+
+<Baslik
+  id="8.14"
+  lead="JSON tipleri, yapısı satırdan satıra değişen veriyi tek bir kolonda saklar. İki tipi vardır: json metni olduğu gibi tutar, jsonb ise ayrıştırılmış bir ikili biçimde saklar. Neredeyse her zaman jsonb seçilir."
+/>
+
+<Senaryo>
+**Patili Veteriner**'de her hastanın adı ve türü var. Diğer bilgiler türe göre değişiyor: kedinin kısırlaştırılıp kısırlaştırılmadığı, köpeğin ırkı ve aşıları, kuşun kanadının kırpılıp kırpılmadığı. Her tür için ayrı kolon açmak yerine bu bilgiler bir jsonb kolonuna yazılıyor.
+</Senaryo>
+
+<Sql id="8.14/kurulum" title="Hastalar" caption="ad ve tur her hastada var, normal kolon. Türe göre değişen bilgiler ozellik kolonunda." />
+
+## Değer okumak
+
+`->` bir alanı **jsonb** olarak, `->>` ise **metin** olarak döner. İkisi zincirlenebilir; dizilerde sayı, sıra numarasıdır (0'dan başlar):
+
+<Sql id="8.14/okuma" title="-> ve ->>" />
+
+## İçerme ve indeks
+
+`@>` operatörü "bu belge şu parçayı içeriyor mu?" diye sorar:
+
+<Sql id="8.14/icerme" title="Kısırlaştırılmış hastalar" />
+
+jsonb kolonu üzerine kurulan bir **GIN** indeksi bu sorguları hızlandırır:
+
+<Sql id="8.14/indeks" title="GIN indeksi" caption="Tablo küçük olduğu için sıralı taramayı kapatıp planlayıcıyı indekse zorladık; büyük bir tabloda planlayıcı indeksi kendisi seçer." />
+
+<Tuzak>
+**`->>` sonucunu sayı gibi karşılaştırmak.** `->>` her zaman metin döner, metinler de karakter karakter karşılaştırılır:
+
+<Sql id="8.14/metin-karsilastirma" title="Kilosu 10'dan büyük olanlar?" caption="Yanlış: '6' ve '4.5', '10'dan büyük sayıldı; çünkü '6' > '1' ve '4' > '1'." />
+
+Sayısal bir alan, önce sayıya çevrilmelidir:
+
+<Sql id="8.14/sayi-karsilastirma" title="numeric'e çevirerek" />
+</Tuzak>
+
+## json mu, jsonb mi?
+
+json metni aynen saklar: boşlukları, anahtar sırasını ve tekrarlanan anahtarları korur. jsonb ise girişte ayrıştırır: boşlukları atar, anahtarları kendi sırasına dizer ve tekrarlanan anahtarlardan **sonuncusunu** tutar:
+
+<Sql id="8.14/json-jsonb" title="Aynı metin, iki tip" caption="jsonb'de ilk kilo değeri (4.5) kayboldu, yalnızca 5 kaldı." />
+
+jsonb'nin operatörleri (`@>`, `?`), GIN indeksi ve eşitlik karşılaştırması vardır; json'da yoktur. Okuma da daha hızlıdır, çünkü her seferinde metni ayrıştırmaz. Diskte ise biraz daha fazla yer tutabilir:
+
+<Sql id="8.14/boyut" title="Karabaş'ın özellikleri, iki tipte" caption="Bu belge jsonb olarak 79, json olarak 60 bayt." />
+
+json'u yalnızca belgeyi bayt bayt aynen saklamak gerekiyorsa (imzalı bir belge, denetim kaydı) seç.
+
+## Ne zaman JSON?
+
+jsonb, yapısı gerçekten değişen veri içindir: türe göre değişen özellikler, dış bir servisten gelen yanıt, kullanıcı ayarları. Her satırda bulunan, filtrelenen, birleştirilen ya da kısıt gereken alanlar ise **normal kolon** olmalıdır. Senaryoda ad ve tur bu yüzden jsonb'nin içinde değil: kolon tipleri, NOT NULL, yabancı anahtar ve istatistikler jsonb'nin içindeki alanlara uygulanamaz.
+
+## Akılda kalsın
+
+<Ozet>
+- Neredeyse her zaman `jsonb`; json yalnızca metni aynen saklamak gerektiğinde.
+- `->` jsonb, `->>` metin döner. Sayıları karşılaştırmadan önce `::numeric` ile çevir.
+- `@>` içerme sorgusudur; jsonb üzerine kurulan GIN indeksiyle hızlanır.
+- jsonb tekrarlanan anahtarlardan sonuncusunu tutar, boşlukları ve sırayı korumaz.
+- Her satırda olan ve sorgulanan alanlar normal kolon olmalı; jsonb yalnızca gerçekten değişken kısım için.
+</Ozet>
+
+<Mulakat>
+**"Bir tabloya ekip 'esnek olsun' diye bütün alanları tek bir jsonb kolonuna koymak istiyor. Ne dersin?"**
+
+"Değişken kısım için jsonb iyi bir araç, ama her şeyi içine koymak yanlış. jsonb içindeki alanlara tip, NOT NULL, CHECK ya da yabancı anahtar uygulanamaz; planlayıcı bu alanlar için kolon istatistiği tutmaz ve tahminleri kötüleşir. Ayrıca ->> metin döndüğü için sayısal karşılaştırmalar dönüşüm unutulunca sessizce yanlış sonuç verir. Her satırda bulunan ve sorgulanan alanları normal kolon yaparım; yalnızca gerçekten değişen kısmı jsonb'de tutarım ve sık kullanılan sorgular için GIN indeksi kurarım. json yerine de jsonb seçerim; json'u yalnızca metnin bayt bayt korunması gerekiyorsa kullanırım."
+</Mulakat>
+
+<Kaynak page="datatype-json.html" label="8.14 JSON Types" />
+
+<Gezinti id="8.14" />

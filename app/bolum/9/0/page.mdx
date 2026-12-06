@@ -1,0 +1,72 @@
+export const metadata = {
+  title: "9.0 Genel Bakış: Hangi Fonksiyonlar?",
+  description: "PostgreSQL 19'da binlerce fonksiyon ve yüzlerce operatör var. Bu bölümde hangilerinin, neden seçildiği; alınmayan başlıklar ve unutulan bir fonksiyonu katalogdan bulmanın yolu.",
+};
+
+<Baslik
+  id="9.0"
+  lead="PostgreSQL'de binlerce fonksiyon ve yüzlerce operatör var; hepsini ezberlemek ne mümkün ne de gerekli. Bu bölüm, bir SQL ve DBA mülakatında (MAANG seviyesi dahil) ve günlük işte gerçekten kullanılanları, temelden o seviyeye kadar anlatır."
+/>
+
+<Senaryo>
+Dokümanın 9. bölümü 32 başlıktan oluşur. Bir mülakatta "her kullanıcının son siparişi", "ardışık giriş yapılan günler" ya da "takılan bir sorguyu nasıl durdurursun?" diye sorulur; `box` ile `circle`'ın kesişimini soran olmaz. Bu bölüm o soruların fonksiyonlarına odaklanır.
+</Senaryo>
+
+<Sql id="9.0/sayilar" title="PostgreSQL 19'da kaç tane var?" caption="Bunların çoğu sunucunun iç işleri için: tiplerin giriş-çıkış fonksiyonları, operatörlerin arkasındaki fonksiyonlar, indeks desteği." />
+
+## Seçim ölçütü
+
+Bir başlık şu sorulardan birine "evet" diyorsa alındı:
+
+- Mülakatlarda sık soruluyor mu? (pencere fonksiyonları, toplama, CASE, NULL davranışı, tarih hesapları)
+- Günlük sorgu yazarken her gün kullanılıyor mu? (metin, tarih, JSON, koşul ifadeleri)
+- Bir DBA'nın işi mi? (oturum durdurma, boyut ölçme, ayar okuma, sequence)
+
+Menüde başlıklar **dokümandaki numaralarıyla** yer alır. Alınmayan numaralar menüde görünmez; örneğin 9.4'ten sonra 9.7 gelir.
+
+## Alınmayanlar
+
+| Başlık | Neden |
+|---|---|
+| 9.10–9.12, 9.15, 9.16 | Tipiyle birlikte 8. bölümde |
+| 9.20, 9.21 | 8.15 ve 8.17'de; array_agg 9.22'de |
+| 9.13 Metin arama | 12. bölümün konusu |
+| 9.5, 9.6, 9.14, 9.24 | Nadiren gerekir |
+| 9.30–9.32 | Tetikleyici ve istatistik iç işleri |
+
+## Her şey bir fonksiyon
+
+Operatörler de aslında fonksiyondur. `2 + 3` yazdığında PostgreSQL, operatörün arkasındaki fonksiyonu çağırır:
+
+<Sql id="9.0/operator-fonksiyon" title="+ operatörünün arkası" caption="integer + integer, int4pl fonksiyonunu çağırıyor." />
+
+## Unuttuğun bir fonksiyonu bulmak
+
+Ezberlemek yerine aramayı bil. Yerleşik fonksiyonların çoğunun bir açıklaması vardır ve bu açıklamalar katalogda aranabilir (psql'de `\df *trunc*` ya da `\df+`):
+
+<Sql id="9.0/arama" title="Adında değil, açıklamasında 'truncate' geçenler" caption="Aynı ad birkaç kez görünüyor: date_trunc farklı tipler için ayrı ayrı tanımlanmış (overload)." />
+
+Bundan sonra dokümanda bir fonksiyon ararken de aynı yolu izle: önce ne yapmak istediğini, sonra hangi tip üzerinde çalıştığını düşün; 9. bölümde o tipin başlığına bak.
+
+<Tuzak>
+**Fonksiyon listesini ezberlemeye çalışmak.** Mülakatta sorulan, bir fonksiyonun adı değil, davranışıdır: `count(*)` ile `count(kolon)` neden farklı sonuç verir, `NOT IN` bir NULL görünce neden boş döner, `rank` ile `dense_rank` neyi farklı sayar. Bu bölümde her başlıkta bu davranışlara ve tuzaklara odaklanacağız.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL 19'da binlerce fonksiyon var; bu bölüm mülakatta ve günlük işte kullanılanları seçer.
+- Menüde dokümandaki numaralar korunur; alınmayan başlıklar görünmez.
+- Operatörler de fonksiyondur.
+- Unuttuğun bir fonksiyonu `pg_proc` ve `pg_description` ile (psql'de `\df`) bulabilirsin.
+</Ozet>
+
+<Mulakat>
+**"Bir fonksiyonun adını hatırlamıyorsun. Ne yaparsın?"**
+
+"Ne yapmak istediğimden yola çıkarım. psql'de \df ile ada göre ararım, örneğin \df *trunc*; ada göre bulamazsam pg_proc'u pg_description ile birleştirip açıklamada ararım. Sonra dokümanda o fonksiyonun çalıştığı tipin başlığına bakarım: tarih fonksiyonları 9.9'da, metin fonksiyonları 9.4'te. Aynı adın birden çok tanımı olabilir; \df bunları argüman tipleriyle birlikte listeler."
+</Mulakat>
+
+<Kaynak page="functions.html" label="9. Functions and Operators" />
+
+<Gezinti id="9.0" />

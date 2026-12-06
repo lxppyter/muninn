@@ -1,0 +1,190 @@
+export const metadata = {
+  title: "5.6 Sistem Kolonları",
+  description: "Her tabloda gizli duran tableoid, xmin, xmax, cmin, cmax ve ctid kolonları: ne anlatırlar, neden satır kimliği olarak kullanılmazlar.",
+};
+
+<Baslik
+  id="5.6"
+  lead="Her tabloda, senin tanımlamadığın birkaç kolon daha var. SELECT * onları göstermez, ama adlarıyla sorarsan cevap verirler. Doküman 'bunlar için endişelenmene gerek yok, var olduklarını bil yeter' diyor. Yine de bir DBA için bu kolonlar, PostgreSQL'in bir satırı nasıl sakladığına açılan küçük bir pencere."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da gönderilerin durumu gün boyu değişiyor: kabul edildi, yolda, şubede, teslim edildi. Destek ekibindeki bir geliştirici, ekrandaki her satırı hızlıca bulmak için bir fikir buluyor: "Tablonun birincil anahtarı metin, uzun. Ama her satırın `ctid` diye bir adresi var, kısa ve çok hızlı. Ekranda onu saklayalım."
+
+Bir hafta sonra müşteri temsilcileri şikâyet ediyor: bir gönderinin notu başka bir gönderiye yazılmış.
+
+Bu bölümde sistem kolonlarını tek tek tanıyacağız ve bu fikrin neden çöktüğünü göreceğiz.
+</Senaryo>
+
+## Gizli kolonlar
+
+Hızlı Kargo'nun gönderi tablosu:
+
+<Sql id="5.6/kurulum" title="Gönderi tablosu" caption="Üç kolon tanımladık, SELECT * üç kolon gösterdi." />
+
+Ama tabloda daha fazlası var. Adlarıyla soralım:
+
+<Sql id="5.6/gorunur" title="Sistem kolonları" caption="Hepsi her tabloda kendiliğinden var. Sayılar (tableoid, xmin) sunucudan sunucuya değişir; aşağıda ne anlattıklarına bakacağız. cmin'in 0 değil de daha büyük olması şundan: aynı işlemde önce CREATE TABLE çalıştı ve katalogu değiştirdiği için birkaç komut numarası harcadı." />
+
+Bu adlar ayrılmış (reserved). Kendi kolonuna bu adları veremezsin, çift tırnak içine alsan bile:
+
+<Sql id="5.6/ad-yasak" title="ctid adında kolon" />
+
+<Sql id="5.6/ad-tirnak" title="Tırnak içinde xmin" caption="Doküman bunu özellikle belirtiyor: bu kısıt, adın anahtar kelime olup olmamasından bağımsız. 4.1 bölümünde anahtar kelimeleri tırnakla ad olarak kullanabilmiştik; burada işe yaramıyor." />
+
+Kolonlar küçük ve sabit boyutlu. Boyutları da bir şey anlatıyor:
+
+<Sql id="5.6/boyut" title="Kaç bayt?" caption="xmin ve cmin 4 bayt, yani 32 bit. ctid 6 bayt: 4 bayt sayfa numarası, 2 bayt sayfa içindeki sıra. Bu sayıların sınırlarına sayfanın sonunda döneceğiz." />
+
+## tableoid: satır hangi tabloda?
+
+**tableoid**, satırı içeren tablonun OID'si (nesne kimliği). Tek bir tabloda her satır için aynıdır. Sayıyı `pg_class` kataloğuyla birleştirirsen tablonun adını bulursun:
+
+<Sql id="5.6/tableoid-ad" title="tableoid'den tablo adına" />
+
+Asıl işe yaradığı yer, birçok tabloyu tek bir tablo gibi sorguladığın durumlar: **bölümleme** (5.13) ve **kalıtım** (5.12). Hızlı Kargo şube gönderilerini bölgelere göre ayrı tablolarda tutuyor:
+
+<Sql id="5.6/bolum-kurulum" title="Bölgelere bölünmüş gönderiler" caption="Tek bir tabloya ekledik ve okuduk. Satırlar aslında iki ayrı tabloda duruyor." />
+
+<Sql id="5.6/bolum-tableoid" title="Hangi satır nerede?" caption="tableoid::regclass, OID'yi doğrudan tablo adına çevirir. pg_class ile birleştirmenin kısa yolu." />
+
+<Sql id="5.6/bolum-sayim" title="Bölüm başına gönderi" />
+
+Doküman bunu açıkça söylüyor: tableoid olmadan bir satırın hangi tablodan geldiğini anlamak zor. 5.4'te bu yüzden üretilen kolonlarda sistem kolonlarından yalnızca tableoid'e izin verildiğini görmüştük.
+
+## xmin: bu sürümü kim yazdı?
+
+**xmin**, satırın bu sürümünü ekleyen **işlemin** (transaction) kimliği. Bir gönderi ekleyip aynı işlemde kendi işlem numaramızla karşılaştıralım:
+
+<Sql id="5.6/xmin-islem" title="xmin ve işlem numarası" caption="pg_current_xact_id() içinde bulunduğumuz işlemin numarası. xmin onunla aynı: bu satırı bu işlem yazdı." />
+
+Dokümanın tanımında önemli bir kelime var: **satır sürümü** (row version). Doküman şöyle açıklıyor: her güncelleme, aynı mantıksal satır için **yeni bir sürüm** oluşturur. Bunu görmek için bir gönderiyi yola çıkaralım:
+
+<Sql id="5.6/guncelleme-oncesi" title="Güncellemeden önce" />
+
+<Sql id="5.6/guncelleme" title="HK-1002 yola çıktı" caption="HK-1002'nin xmin'i değişti: bu sürümü güncelleyen işlem yazdı. ctid de (0,2)'den (0,5)'e geçti. PostgreSQL satırı yerinde değiştirmedi, yeni bir sürüm yazdı." />
+
+PostgreSQL bir satırı **asla yerinde güncellemez**. Eski sürüm yerinde kalır ve "silindi" diye işaretlenir; yeni sürüm başka bir yere yazılır. Aynı anda çalışan işlemlerin her biri satırın kendi zamanındaki sürümünü görebilsin diye böyle yapar. Bu mekanizmanın adı **MVCC** ve 13. bölümün konusu.
+
+Bunu sayfanın içine bakarak adım adım gör. Değerler sunucudaki sayfanın kendisinden `pageinspect` eklentisiyle okundu. İşlem numaraları T1, T2 diye etiketlendi:
+
+<RowVersions />
+
+## xmax: bu sürümü kim sildi?
+
+**xmax**, satırın bu sürümünü silen işlemin kimliği. Silinmemiş bir sürümde **sıfırdır**:
+
+<Sql id="5.6/xmax-sifir" title="Hiçbir sürüm silinmemiş" />
+
+Güncellemede de eski sürümün xmax'ına yazıldığını görselde gördün: PostgreSQL için güncelleme, "eskisini sil, yenisini ekle" demek.
+
+Doküman ilginç bir durum anlatıyor: **görünen** bir satırda xmax sıfırdan farklı olabilir. Bu genellikle silen işlemin henüz onaylanmadığını (commit) ya da silme girişiminin **geri alındığını** gösterir. İkincisini deneyelim:
+
+<Sql id="5.6/xmax-geri-alinan" title="Geri alınan silme" caption="HK-1003 silinmedi ve görünüyor. Ama xmax'ında silmeye çalışan işlemin numarası kaldı. PostgreSQL bu numaraya bakınca o işlemin geri alındığını görür ve sürümü canlı sayar." />
+
+Dokümanın saymadığı bir durum daha var. Satırı kilitlemek de xmax'a yazar:
+
+<Sql id="5.6/xmax-kilit" title="FOR UPDATE ile kilitlenen satır" caption="HK-1004 ne silindi ne değişti, yalnızca kilitlendi ve işlem bitti. xmax yine de sıfır değil. Satır kilitleri 13. bölümde." />
+
+<Tuzak>
+Bu yüzden "xmax sıfır değilse satır silinmiştir" diye bir sorgu yazma. Görünen bir satırda xmax; geri alınmış bir silmeyi, bir kilidi ya da henüz bitmemiş bir işlemi gösterebilir. Bir sürümün görünür olup olmadığına PostgreSQL, xmax'taki işlemin durumuna bakarak karar verir.
+</Tuzak>
+
+## cmin ve cmax: işlemin içindeki sıra
+
+Bir işlemin içinde birden fazla komut çalışabilir. **Komut kimliği** (command identifier), bir komutun işlem içindeki sırasıdır ve sıfırdan başlar. Hızlı Kargo bir gönderinin hareketlerini tek bir işlemde yazsın:
+
+<Sql id="5.6/cmin-kurulum" title="Hareket tablosu" caption="Tabloyu ayrı bir işlemde oluşturduk. Aynı işlemde olsaydı CREATE TABLE da komut numarası harcardı ve sayım sıfırdan başlamazdı." />
+
+<Sql id="5.6/cmin" title="Üç hareket, tek işlem" caption="Üçünün xmin'i aynı: aynı işlem yazdı. cmin her komutta bir arttı: 0, 1, 2." />
+
+Doküman cmin ve cmax'ın tarihçesini anlatıyor: eskiden ayrı alanlardı. cmin ekleyen komutun, cmax silen komutun numarasıydı. **Bugün ikisi aynı alanı gösterir ve her zaman aynı değeri okur.** Bu değer ekleyen komutun numarası, silen komutun numarası ya da ikisi aynı işlemde olduysa ikisini birlikte temsil eden bir "combocid" olabilir.
+
+<Sql id="5.6/cmin-ayni-islem" title="cmin = cmax" />
+
+Doküman bir ayrıntı daha veriyor: yalnızca veritabanını **değiştiren** komutlar bir komut kimliği harcar.
+
+<Sql id="5.6/cmin-select-saymaz" title="SELECT'ler sayılmıyor" caption="İki INSERT arasında iki SELECT çalıştı, ama ikinci INSERT'in cmin'i yalnızca 1. Okuma komutları numara harcamıyor." />
+
+<Derin title="xmin ve cmin'e göre sıralanamaz">
+Hareketleri cmin'e göre sıralamak doğal görünüyor:
+
+<Sql id="5.6/cmin-sirala" title="ORDER BY cmin" />
+
+<Sql id="5.6/xmin-sirala" title="ORDER BY xmin" />
+
+İki tip için de sıralama operatörü yok. xid (işlem kimliği) için bunun bir sebebi var: işlem numaraları 32 bit olduğu için bir gün **başa döner** (wraparound). Döndükten sonra küçük bir numara, büyük bir numaradan daha yeni olabilir. "Hangisi önce?" sorusunun basit bir büyüktür/küçüktür cevabı yok. Sıra gerekiyorsa kendi kolonunu tut: bir kimlik kolonu (5.3) ya da bir zaman damgası.
+</Derin>
+
+## ctid: satırın adresi
+
+**ctid**, satır sürümünün tablodaki **fiziksel yeri**: (sayfa numarası, sayfadaki sıra). 5.1'de birbirinin aynısı iki satırdan birini silmek için onu kullanmıştık. Bir satırı ctid ile bulmak çok hızlıdır:
+
+<Sql id="5.6/ctid-ile-ara" title="Adresle okumak" />
+
+<Sql id="5.6/ctid-plan" title="Plan" caption="Tid Scan: PostgreSQL tabloyu taramıyor, doğrudan o sayfaya gidip o sıradaki satırı alıyor." />
+
+Senaryodaki geliştiricinin fikri buradan geliyor. Ama doküman uyarıyor: satırın ctid'i, satır **güncellenince** değişir. Bunu az önce gördük. Ayrıca tabloyu yeniden yazan işlemler satırları **taşır**: `VACUUM FULL`, `CLUSTER` ya da `REPACK`.
+
+<Sql id="5.6/vacuum-full" title="Tabloyu yeniden yazmak" caption="VACUUM FULL tabloyu baştan yazar ve ölü sürümleri atar. Bakım işleri 24. bölümün konusu." />
+
+<Sql id="5.6/vacuum-sonrasi" title="Satırlar nerede?" caption="Satırlar sıkıştırıldı. HK-1002 (0,5)'ten (0,4)'e geçti." />
+
+Şimdi geliştiricinin ekranında, güncellemeden önce kaydedilmiş eski bir adres olsun: HK-1002'nin ilk adresi **(0,2)**. O adrese bakalım:
+
+<Sql id="5.6/eski-ctid" title="Eski adresle aramak" caption="Sorgu hata vermedi. Sessizce başka bir gönderi döndü: HK-1003. Senaryodaki 'not başka gönderiye yazıldı' şikâyeti tam olarak bu." />
+
+<Tuzak>
+**ctid bir satır kimliği değildir.** Doküman açıkça söylüyor: ctid satır kimliği olarak kullanılmamalı, mantıksal satırları tanımlamak için **birincil anahtar** kullanılmalı. ctid'i yalnızca tek bir sorgunun ya da işlemin içinde, satır değişmeden önce kullanmak güvenlidir.
+</Tuzak>
+
+PostgreSQL 19'daki `REPACK` komutu da aynı şeyi yapar:
+
+<Sql id="5.6/repack" title="HK-1001 şubeye geldi" />
+
+<Sql id="5.6/repack-calistir" title="REPACK" />
+
+<Sql id="5.6/repack-sonrasi" title="REPACK'ten sonra" caption="Bütün satırların yeri değişti. Hiçbir gönderi (0,5)'te değil." />
+
+<Zihin title="Zihnindeki resim: kargo deposundaki raf adresi">
+**Takip numarası** (birincil anahtar) gönderinin kimliği: gönderi nereye giderse gitsin aynı kalır.
+
+**ctid** ise depodaki **raf adresi**: "3. koridor, 5. raf". O anda gönderiyi en hızlı bulmanın yolu budur. Ama gönderi transfer merkezine gidince (UPDATE) başka rafa konur. Depo yeniden düzenlenince (VACUUM FULL, REPACK) bütün raflar değişir ve eski raf adresinde artık başka bir paket durur.
+
+**xmin** paketin üzerindeki "rafa koyan: T2" etiketi, **xmax** ise "raftan kaldıran: T3" etiketi. Eski paket hemen atılmaz, üzerine "kaldırıldı" yazılıp bir süre rafta bekler.
+</Zihin>
+
+## 32 bitlik sınırlar
+
+Boyut sorgusunda xmin ve cmin'in 4 bayt (32 bit) olduğunu görmüştük. Doküman bunun iki sonucunu anlatıyor:
+
+- **İşlem kimlikleri başa dönebilir.** Uzun süre çalışan bir veritabanında işlem numaraları 32 biti aşınca başa döner (wraparound). Doküman, uygun bakımla bunun ölümcül bir sorun olmadığını söylüyor; bakım 24. bölümün konusu. Ama işlem kimliklerinin uzun vadede (bir milyardan fazla işlem) benzersiz olacağına güvenmek akıllıca değil.
+- **Bir işlemde en fazla 2³² (yaklaşık 4 milyar) komut çalışabilir.** Doküman bunun pratikte sorun olmadığını söylüyor: sınır işlenen **satır** sayısı için değil, **SQL komutu** sayısı için. Üstelik yalnızca veriyi değiştiren komutlar sayılıyor.
+
+## Akılda kalsın
+
+<Ozet>
+- Her tabloda gizli sistem kolonları var: **tableoid, xmin, xmax, cmin, cmax, ctid**. SELECT * göstermez. Adları ayrılmıştır, tırnakla bile kullanılamaz.
+- **tableoid**: satırın durduğu tablo. Bölümlenmiş ve kalıtımlı tablolarda satırın nereden geldiğini söyler; `tableoid::regclass` ile adını okursun.
+- **xmin**: bu sürümü ekleyen işlem. **xmax**: bu sürümü silen işlem, silinmemişse 0. Görünen bir satırda xmax geri alınmış bir silmeyi ya da bir kilidi gösterebilir.
+- PostgreSQL satırı yerinde güncellemez: her UPDATE yeni bir **satır sürümü** yazar, eskisinin xmax'ını doldurur.
+- **cmin = cmax**: işlem içindeki komut sırası. Yalnızca veriyi değiştiren komutlar sayılır.
+- **ctid**: sürümün fiziksel adresi. UPDATE, VACUUM FULL, CLUSTER ve REPACK onu değiştirir. Satır kimliği olarak **birincil anahtar** kullan.
+- İşlem ve komut kimlikleri 32 bit: işlem numaraları başa dönebilir, xid ve cid sıralanamaz.
+</Ozet>
+
+<Mulakat>
+**"Bir uygulama satırları ctid ile güncelliyor. Bunda bir sorun görür müsün?"**
+
+"Görürüm. ctid satırın fiziksel adresi; satır her güncellendiğinde yeni bir sürüm başka bir yere yazıldığı için değişir. VACUUM FULL, CLUSTER ya da REPACK gibi tabloyu yeniden yazan işlemler de bütün adresleri değiştirir. Daha kötüsü, eski adres boş kalmayabilir: orada artık başka bir satır olabilir ve sorgu hata vermeden yanlış satırı günceller. ctid'i yalnızca aynı işlemin içinde, satır değişmeden önce kullanmak güvenli. Kalıcı kimlik için birincil anahtar kullanılmalı."
+</Mulakat>
+
+<Mulakat>
+**"Bir satırı güncellediğinde PostgreSQL diskte ne yapar?"**
+
+"Satırı yerinde değiştirmez. Yeni değerlerle bir satır sürümü yazar; yeni sürümün xmin'i güncelleyen işlemin numarasıdır. Eski sürüm yerinde kalır, xmax'ına aynı işlem numarası yazılır ve yeni sürümü gösterir. Böylece o anda çalışan eski işlemler satırın kendi zamanlarındaki hâlini görmeye devam eder. Kimsenin artık göremediği eski sürümleri daha sonra VACUUM temizler. Bu yüzden çok güncellenen tablolar şişebilir ve düzenli bakım ister."
+</Mulakat>
+
+<Kaynak page="ddl-system-columns.html" label="5.6 System Columns" />
+
+<Gezinti id="5.6" />

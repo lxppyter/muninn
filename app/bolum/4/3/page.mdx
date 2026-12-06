@@ -1,0 +1,221 @@
+export const metadata = {
+  title: "4.3 Fonksiyon Çağırma",
+  description: "Bir fonksiyona argümanları sırayla, adıyla ya da ikisini karıştırarak vermek: konumsal, adlı ve karışık yazılış.",
+};
+
+<Baslik
+  id="4.3"
+  lead="4.2'de fonksiyon çağrısını bir değer ifadesi olarak gördük. Burada tek bir soruya odaklanıyoruz: argümanı fonksiyondaki hangi parametreye vereceğini PostgreSQL'e nasıl söylersin? Üç yolu var: sırayla, adıyla, ya da ikisini karıştırarak."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısında raflara fiyat etiketi basılıyor. Etiketi bir fonksiyon üretiyor: kitap adını ve fiyatı alıyor. İstenirse indirim, para birimi ve "adı büyük harfle yaz" seçeneği de veriliyor.
+
+Kasadaki betikte şu satırı buluyorsun:
+
+<SqlCode sql={`SELECT etiket('Dune', 250, 0, 'TL', true);`} />
+
+`0` ne? `'TL'` neden yazılmış? `true` neyi açıyor? Fonksiyonun tanımına bakmadan anlaşılmıyor. Bu bölümün sonunda aynı çağrıyı herkesin okuyabileceği hale getireceğiz:
+
+<SqlCode sql={`SELECT etiket('Dune', 250, buyuk => true);`} />
+</Senaryo>
+
+Önce iki fonksiyonu kuralım. Birincisi dokümanın kendi örneği: `concat_lower_or_upper`. İkincisi bizim etiket fonksiyonumuz. Fonksiyonların nasıl yazıldığı burada önemli değil (36. bölümün konusu); bizi ilgilendiren yalnızca **parametre listeleri**.
+
+<Sql id="4.3/kurulum" title="İki fonksiyon, bir raf" caption="Son satırdaki çıktı etiket fonksiyonunun parametre listesi: kitap ve fiyat zorunlu, diğer üçünün varsayılan değeri var. Kurulum ayrıca küçük bir raf tablosu ve toplam adında bir toplama fonksiyonu açıyor; ikisini sayfanın sonunda kullanacağız." />
+
+## Parametre, argüman, varsayılan
+
+Üç kelimeyi ayıralım:
+
+- **Parametre**: fonksiyon tanımındaki ad ve tip. `etiket`'in beş parametresi var: `kitap`, `fiyat`, `indirim`, `para`, `buyuk`.
+- **Argüman**: çağırırken verdiğin değer. `'Dune'`, `250`...
+- **Varsayılan değer** (`DEFAULT`): argüman verilmezse parametrenin alacağı değer. `indirim` için 0, `para` için `'TL'`, `buyuk` için `false`.
+
+Varsayılanı olan parametre **isteğe bağlıdır**; çağrıda hiç yazmayabilirsin. Varsayılanı olmayan zorunludur.
+
+Doküman argümanı parametreye bağlamanın üç yolunu anlatıyor:
+
+| Yazılış | Nasıl eşleşir | Örnek |
+|---|---|---|
+| Konumsal (positional) | Sırayla: 1. argüman 1. parametreye | `f('Hello', 'World', true)` |
+| Adlı (named) | Adıyla, sıra serbest | `f(a => 'Hello', b => 'World')` |
+| Karışık (mixed) | Önce konumsal, sonra adlı | `f('Hello', 'World', uppercase => true)` |
+
+<Zihin title="Zihnindeki resim: numaralı çekmeceler, etiketli kutular">
+Fonksiyonu beş çekmeceli bir dolap gibi düşün. Çekmecelerin hem **numarası** hem **etiketi** var: 1 kitap, 2 fiyat, 3 indirim, 4 para, 5 buyuk.
+
+**Konumsal** yazılışta eşyaları sırayla yerleştirirsin: ilk eşya 1 numaraya, ikincisi 2 numaraya... 5 numaraya bir şey koymak istiyorsan 3 ve 4'ü de doldurmak zorundasın, boş geçemezsin.
+
+**Adlı** yazılışta her eşyanın üstüne hangi çekmeceye gideceğini yazarsın. Sıra önemli değil; istediğin çekmeceyi atlarsın.
+</Zihin>
+
+Aşağıda aynı etiketi üç yolla isteyebilirsin. Hangi isteğe bağlı parametreyi vereceğini seç; üç yazılışın nasıl değiştiğine bak. Bütün çağrılar sunucuda çalıştırıldı ve her durumda üçü de aynı sonucu verdi.
+
+<CallNotations />
+
+İki şeye dikkat et:
+
+- Yalnızca `buyuk`'u seçtiğinde konumsal yazılış `0` ve `'TL'` yazmak **zorunda** kalıyor. Kasadaki betikteki gizemli satırın sebebi buydu.
+- Hiçbir şey seçmediğinde konumsal ve karışık yazılış aynı oluyor: `etiket('Dune', 250)`.
+
+## 4.3.1 Konumsal yazılış
+
+PostgreSQL'de fonksiyon çağırmanın geleneksel yolu. Argümanlar, fonksiyon tanımındaki **sırayla** yazılır. Dokümanın örneği:
+
+<Sql id="4.3/dok-konumsal" title="Üç argüman, üç parametre" caption="Hello a'ya, World b'ye, true uppercase'e gitti. Sonuç büyük harf." />
+
+Son parametrenin varsayılanı olduğu için onu yazmayabilirsin:
+
+<Sql id="4.3/dok-konumsal-varsayilan" title="uppercase yazılmadı" caption="uppercase varsayılan değerini (false) aldı, sonuç küçük harf." />
+
+Konumsal yazılışta argümanlar yalnızca **sağdan sola** atlanabilir. Sondaki varsayılanlı parametreleri bırakabilirsin ama araya boşluk koyamazsın.
+
+Zorunlu bir parametreyi atlarsan PostgreSQL o sayıda argüman alan bir fonksiyon bulamaz:
+
+<Sql id="4.3/eksik-zorunlu" title="b verilmedi" caption="DETAIL satırı sebebi söylüyor: bu adda, bu sayıda argüman alan bir fonksiyon yok. unknown, 'Hello' sabitinin henüz bir tipe bağlanmadığını gösteriyor (10. bölümün konusu)." />
+
+Etiket fonksiyonunda sağdan sola kuralının bedeli açıkça görülüyor:
+
+<Sql id="4.3/etiket-konumsal" title="Konumsal etiketler" caption="sadece_buyuk kolonuna bak: büyük harf istemek için indirim (0) ve para ('TL') için varsayılanları elle yazdık. Değerleri değişmedi ama çağrı uzadı ve okunmaz oldu." />
+
+<Tuzak>
+"Ortadakileri boş bırakayım" diye düşünüp virgülleri art arda yazamazsın:
+
+<Sql id="4.3/konumsal-atlama" title="Boş virgül" />
+
+`INSERT`'ten tanıdığın `DEFAULT` kelimesi de fonksiyon çağrısında geçmez:
+
+<Sql id="4.3/default-kelimesi" title="DEFAULT yazmak" caption="DEFAULT yalnızca INSERT ve UPDATE gibi komutlarda, bir kolonun varsayılan değerini istemek için kullanılır." />
+
+Konumsal yazılışta bir parametreyi atlamanın tek yolu, ondan sonraki **bütün** parametreleri de atlamaktır.
+</Tuzak>
+
+## 4.3.2 Adlı yazılış
+
+Adlı yazılışta her argümanın önüne parametrenin adını ve `=>` işaretini yazarsın:
+
+<Sql id="4.3/dok-adli" title="Adla vermek" caption="uppercase yine yazılmadı ve yine varsayılanını (false) aldı." />
+
+En büyük kolaylık: **sıra serbest**. PostgreSQL argümanları adlarına bakarak yerleştirir.
+
+<Sql id="4.3/dok-adli-sira" title="Sıra değişti, sonuç değişmedi" caption="sira_1 ve sira_2 aynı çağrının farklı sırada yazılmışı. Üçüncü kolon eski := yazılışı; geriye uyumluluk için hâlâ çalışıyor." />
+
+<Derin title=":= neden eski?">
+`=>` SQL standardının yazılışı ve PostgreSQL 9.5'ten beri destekleniyor. Ondan önce yalnızca `:=` vardı. Eski kodlar kırılmasın diye `:=` hâlâ çalışıyor.
+
+Yeni kodda `=>` kullan. `:=` işareti PL/pgSQL'de atama işlemi olarak da kullanıldığı için (`x := 5;`) bir fonksiyon gövdesinin içinde okurken iki anlamı karışabilir.
+</Derin>
+
+Senaryodaki soruna dönelim. Yalnızca `buyuk`'u değiştirmek istiyorsak araya hiçbir varsayılanı yazmamıza gerek yok:
+
+<Sql id="4.3/etiket-adli" title="Sadece istediğini yaz" caption="euro kolonunda sıra tamamen karışık: önce fiyat, sonra para, en son kitap. PostgreSQL her birini adından tanıdı." />
+
+Adlı yazılışın bir bedeli var: parametre adını **doğru** yazmalısın. Yanlış adda PostgreSQL bir fonksiyon bulamaz:
+
+<Sql id="4.3/yanlis-ad" title="upper diye bir parametre yok" caption="Parametrenin adı uppercase. DETAIL bu kez başka bir şey söylüyor: o adlarda argüman alan bir fonksiyon yok." />
+
+Aynı parametreyi iki kez veremezsin:
+
+<Sql id="4.3/iki-kez" title="a iki kez" />
+
+<Tuzak>
+Parametre adları fonksiyonun **dış yüzünün** bir parçası olur. `a` parametresinin adını `CREATE OR REPLACE` ile `metin1` yapmayı deneyelim:
+
+<Sql id="4.3/ad-degistirme" title="Parametrenin adını değiştirmek" caption="HINT çözümü söylüyor: önce DROP FUNCTION, sonra yeniden CREATE." />
+
+PostgreSQL buna izin vermiyor, çünkü `a => ...` diye yazılmış çağrılar sessizce kırılırdı. Fonksiyonu silip yeniden oluşturursan bu kez o çağrıların hepsi "function does not exist" hatası vermeye başlar.
+
+Bu yüzden adlı yazılışı yaygın kullanan bir sistemde parametre adlarını değiştirmek, fonksiyonun imzasını değiştirmek kadar ciddi bir iştir.
+</Tuzak>
+
+## 4.3.3 Karışık yazılış
+
+İkisini birleştirebilirsin: önce konumsal argümanlar, ardından adlı olanlar.
+
+<Sql id="4.3/dok-karisik" title="a ve b konumla, uppercase adla" caption="Doküman da söylüyor: bu küçük fonksiyonda karışık yazılış fazla bir şey kazandırmıyor. Çok parametreli fonksiyonlarda ise hem yazıyı kısaltıyor hem hata payını azaltıyor." />
+
+Tek bir kural var: **adlı bir argümandan sonra konumsal argüman gelemez.**
+
+<OrderRule />
+
+Kuralı bozan iki çağrıyı sunucuda deneyelim:
+
+<Sql id="4.3/karisik-ters" title="Önce adlı, sonra konumsal" />
+
+<Sql id="4.3/adli-ve-konum-ayni" title="a hem konumla hem adla" caption="Hello zaten konumla a'ya gitmişti. a => 'Hi' aynı parametreyi ikinci kez vermeye çalıştı. DETAIL tam olarak bunu söylüyor." />
+
+Karışık yazılış en çok gerçek sorgularda işe yarar. Zorunlu ve herkesin bildiği argümanları konumla, seçenekleri adla verirsin:
+
+<Sql id="4.3/raf-etiketleri" title="Bütün rafa kampanya etiketi" caption="kitap ve fiyat kolonlardan konumla geldi, indirim adla verildi. Fonksiyonun tanımını bilmeyen biri de 10'un ne olduğunu anlıyor." />
+
+## Varsayılan değer ile NULL aynı şey değil
+
+Bir argümanı **yazmamak** ile ona **NULL vermek** farklıdır. Varsayılan değer yalnızca argüman hiç yazılmadığında kullanılır. NULL yazarsan parametre NULL olur.
+
+<Sql id="4.3/null-varsayilan-degil" title="Yazmamak ile NULL yazmak" caption="Birinci kolonda uppercase yazılmadı ve false oldu. İkincide NULL verildi ve sonuç tamamen NULL çıktı." />
+
+İkinci kolonun NULL çıkmasının bir sebebi daha var: `concat_lower_or_upper` **STRICT** olarak tanımlı. STRICT fonksiyon, argümanlarından biri NULL olursa gövdesini hiç çalıştırmaz ve doğrudan NULL döner. `etiket` STRICT değil; NULL'ı alır ve kendi gövdesinde ne yapacağına karar verir:
+
+<Sql id="4.3/strict-null" title="STRICT olan ve olmayan" caption="strict_sonuc: b NULL olduğu için fonksiyon hiç çalışmadı. strict_degil: buyuk NULL geldi; gövdedeki CASE WHEN NULL koşulu doğru sayılmadı, ad olduğu gibi yazıldı." />
+
+<Tuzak>
+Bir uygulama, kullanıcı formda bir alanı boş bıraktığında fonksiyona NULL gönderiyorsa varsayılan değer **devreye girmez**. "Varsayılanı 'TL' ama etiket NULL çıkıyor" diye bir hata duyarsan ilk bakacağın yer burası. Ya o argümanı hiç göndermemek ya da çağrıda `coalesce(para, 'TL')` ile açıkça doldurmak gerekir.
+</Tuzak>
+
+## Yerleşik fonksiyonlarda adlı yazılış
+
+Adlı yazılış yalnızca kendi yazdığın fonksiyonlar için değil. Parametrelerine ad verilmiş yerleşik fonksiyonlarda da çalışır. Güzel bir örnek `make_interval`: yedi parametresinin hepsinin varsayılanı 0.
+
+<Sql id="4.3/make-interval" title="10 gün 3 saat" caption="Konumsal yazılışta 10'un gün olduğunu anlamak için yılları, ayları ve haftaları saymak gerekiyor. Adlı yazılışta okumak yeterli." />
+
+Bir fonksiyonun parametre adlarını nereden öğreneceksin? psql'de `\df make_interval` yazabilirsin. Ya da sorguyla:
+
+<Sql id="4.3/parametre-adlari" title="make_interval'ın parametreleri" />
+
+Ancak her yerleşik fonksiyonun parametre adı yoktur. Örneğin `upper` adsız bir parametre alır; ona adla argüman veremezsin:
+
+<Sql id="4.3/yerlesik-adsiz" title="upper(text => ...)" caption="text burada bir parametre adı sanıldı. upper'ın parametresinin adı yok, bu yüzden adla verilen argümanı kabul eden bir upper bulunamadı." />
+
+## Toplama fonksiyonlarında adlı yazılış yok
+
+Dokümanın sonundaki not: adlı ve karışık yazılış **toplama fonksiyonu** çağrılırken kullanılamaz. Kurulumda `toplam(deger numeric)` adında bir toplama fonksiyonu tanımlamıştık; parametresinin adı var ama:
+
+<Sql id="4.3/toplama-adli" title="Toplama fonksiyonuna adla argüman" />
+
+Konumla yazınca sorun yok:
+
+<Sql id="4.3/toplama-konumsal" title="Konumla" />
+
+Notun ikinci yarısı: aynı toplama fonksiyonu **pencere fonksiyonu** olarak kullanılırsa (`OVER`, 4.2.8) adlı yazılış çalışır.
+
+<Sql id="4.3/toplama-pencere" title="Aynı fonksiyon, OVER ile" caption="deger => fiyat burada hata vermedi. Pencere fonksiyonu her satıra rafın toplamını ekledi." />
+
+## Akılda kalsın
+
+<Ozet>
+- **Parametre** tanımdaki ad ve tip, **argüman** çağrıda verdiğin değer. Varsayılanı olan parametre isteğe bağlıdır.
+- **Konumsal**: argümanlar tanımdaki sırayla. Yalnızca sondan (sağdan sola) atlanabilir; boş virgül ya da `DEFAULT` yazılamaz.
+- **Adlı**: `ad => değer`. Sıra serbest, istediğin varsayılanlı parametreyi atlarsın. Eski yazılış `:=` hâlâ çalışır; yeni kodda `=>` kullan.
+- **Karışık**: önce konumsal, sonra adlı. Adlıdan sonra konumsal gelemez, bir parametre iki kez verilemez.
+- Argümanı **yazmamak** varsayılanı getirir, **NULL yazmak** NULL'ı. STRICT fonksiyon NULL argümanda hiç çalışmaz.
+- Parametre adları fonksiyonun dış yüzüdür; değiştirmek adlı çağrıları kırar.
+- Parametre adlarını `\df` ya da `pg_get_function_arguments` gösterir. Her yerleşik fonksiyonun parametre adı yoktur (`upper` gibi).
+- Toplama fonksiyonunda adlı yazılış yok; aynı fonksiyon `OVER` ile pencere fonksiyonu olarak çağrılırsa var.
+</Ozet>
+
+<Mulakat>
+**"Bir fonksiyona argümanları adıyla vermenin ne faydası var?"**
+
+"Çok parametreli ve varsayılan değerli fonksiyonlarda iki faydası var. Birincisi okunabilirlik: `make_interval(days => 10)` yazınca 10'un ne olduğunu herkes anlıyor; konumsal yazılışta `make_interval(0, 0, 0, 10)` yazmak gerekirdi. İkincisi esneklik: konumsal yazılışta yalnızca sondaki parametreler atlanabilir. Ortadaki bir seçeneği değiştirmek için ondan önceki bütün varsayılanları elle yazmak gerekir. Adlı yazılışta yalnızca değiştirmek istediğim parametreyi yazarım. Bedeli de var: parametre adları fonksiyonun dış yüzünün parçası olur, adı değiştirmek o çağrıları kırar."
+</Mulakat>
+
+<Mulakat>
+**"Fonksiyon parametresinin varsayılan değeri var ama sonuç NULL çıkıyor. Neden olabilir?"**
+
+"Büyük ihtimalle argüman hiç yazılmamış değil, NULL olarak gönderilmiş. Varsayılan değer yalnızca argüman çağrıda hiç yoksa kullanılır. NULL açıkça verilirse parametre NULL olur. Fonksiyon STRICT tanımlıysa gövdesi hiç çalışmaz ve sonuç doğrudan NULL döner. Uygulama boş alanları NULL olarak gönderiyorsa ya o argümanı göndermemeli ya da `coalesce` ile doldurmalı."
+</Mulakat>
+
+<Kaynak page="sql-syntax-calling-funcs.html" label="4.3 Calling Functions" />
+
+<Gezinti id="4.3" />

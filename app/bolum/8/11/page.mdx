@@ -1,0 +1,49 @@
+export const metadata = {
+  title: "8.11 Metin Arama Tipleri",
+  description: "tsvector ve tsquery: bir metni kelime köklerine ayırmak ve kelimeyle aramak; LIKE'tan farkı. Ayrıntılar 12. bölümde.",
+};
+
+<Baslik
+  id="8.11"
+  lead="tsvector ve tsquery, tam metin aramanın tipleridir. tsvector bir belgeyi aranabilir kelime köklerine ayırır; tsquery aranan kelimeleri ve aralarındaki mantığı tutar."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nın sitesinde müşteriler kitap açıklamalarında arama yapıyor. "kitap" diye arayan biri, "Kitaplar" geçen açıklamayı da bulmalı.
+</Senaryo>
+
+`to_tsvector`, metni kelimelere ayırır, küçük harfe çevirir ve dilin kurallarına göre köklerine indirir:
+
+<Sql id="8.11/vektor" title="tsvector" caption="Kitaplar → kitap, raflarda → raf. Sayılar kelimenin metindeki yeri." />
+
+`@@` operatörü bir belgenin sorguya uyup uymadığını söyler:
+
+<Sql id="8.11/eslesme" title="LIKE ile tam metin arama" caption="LIKE büyük harfli 'Kitaplar'ı kaçırdı. Tam metin arama hem kitap hem raf kökünü buldu." />
+
+## Ne zaman, ne yerine?
+
+Tam metin araması gerekiyorsa bu tipler doğru araçtır; GIN indeksiyle büyük tablolarda da hızlıdır. Çoğu zaman tsvector'ı elle bir kolona yazmak yerine `to_tsvector(...)` ifadesi üzerine indeks kurulur ya da üretilen (generated) bir kolon kullanılır. Ayrıntılar, sıralama ve dil ayarları **12. bölüm Tam Metin Arama**'dadır.
+
+Basit bir "içinde geçiyor mu?" sorusu için ise `ILIKE` yeterlidir.
+
+<Tuzak>
+**Kelime aramasını LIKE '%...%' ile yapmak.** LIKE büyük-küçük harfi ayırır, ek almış kelimeleri bulmaz ve baştaki `%` yüzünden normal bir B-tree indeksi kullanamaz; her aramada bütün tablo taranır. Kelimeyle arama yapılacaksa tsvector, tsquery ve GIN indeksi kullan.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `tsvector` aranabilir belge, `tsquery` arama sorgusudur; `@@` ikisini eşleştirir.
+- Metin küçük harfe çevrilir ve kelimeler köklerine indirilir (`'turkish'` ayarıyla Türkçe ekler de).
+- Hızlı arama için GIN indeksi; ayrıntılar 12. bölümde.
+</Ozet>
+
+<Mulakat>
+**"Ürün açıklamalarında arama için LIKE '%kelime%' kullanılıyor ve yavaş. Ne önerirsin?"**
+
+"Baştaki % yüzünden B-tree indeksi kullanılamıyor, her sorgu bütün tabloyu tarıyor. Üstelik LIKE büyük-küçük harfe ve kelime eklerine takılıyor. Tam metin aramaya geçerim: to_tsvector ile açıklamadan bir tsvector üretip (ifade indeksi ya da üretilen kolon olarak) üzerine GIN indeksi kurarım, sorguları to_tsquery ve @@ ile yazarım. Yalnızca kelime parçası araması gerekiyorsa pg_trgm eklentisinin trigram GIN indeksi de bir seçenektir."
+</Mulakat>
+
+<Kaynak page="datatype-textsearch.html" label="8.11 Text Search Types" />
+
+<Gezinti id="8.11" />

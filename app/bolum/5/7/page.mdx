@@ -1,0 +1,215 @@
+export const metadata = {
+  title: "5.7 Zamansal Tablolar",
+  description: "Bir şeyin zaman içindeki geçmişini tutmak: WITHOUT OVERLAPS ile zamansal birincil anahtar, PERIOD ile zamansal yabancı anahtar, uygulama zamanı ve sistem zamanı.",
+};
+
+<Baslik
+  id="5.7"
+  lead="Sıradan bir tablo bir şeyin şu anki hâlini tutar: odanın fiyatı 4200. Ama otel bilmek ister: geçen ay kaçtı, eylülde kaç olacak, bu oda temmuzun ortasında hizmette miydi? Zamansal tablolar, bir şeyin zaman içindeki geçmişini satırlara bölüp her satıra geçerli olduğu dönemi yazar. PostgreSQL 18 bu tabloların anahtarlarını kısıt olarak tanımlamayı getirdi."
+/>
+
+<Senaryo>
+**Martı Otel**'e dönüyoruz. 5.5'te rezervasyonların çakışmasını engellemiştik. Şimdi iki yeni istek var:
+
+- **Fiyatlar sezona göre değişiyor.** 101 numaralı odanın kışın, yazın ve sonbaharda farklı fiyatı var. Geçmiş fiyatlar da kaybolmamalı, faturalar onlara bakıyor. Ama bir odanın aynı gün için iki fiyatı olamaz.
+- **Odalar tadilata giriyor.** 102 numaralı oda 15 Temmuz'dan 1 Ağustos'a kadar kapalı. Bu tarihlerde o odaya rezervasyon yapılamamalı.
+
+İlk istek bir **zamansal birincil anahtar**, ikincisi bir **zamansal yabancı anahtar**.
+</Senaryo>
+
+## İki tür zaman
+
+Doküman zamansal tabloların iki tür geçmiş tuttuğunu söylüyor:
+
+- **Uygulama zamanı** (application time): bir şeyin **dünyadaki** geçmişi. "101'in fiyatı haziranda 4200'dü." Bu tarihleri sen yazarsın.
+- **Sistem zamanı** (system time): **veritabanının** geçmişi. "Bu satır 3 Mart'ta eklendi, 5 Mart'ta güncellendi." Bu tarihleri sistem yazar.
+
+İkisini birden tutan veritabanına **bitemporal** denir. Bu bölümün neredeyse tamamı uygulama zamanıyla ilgili, çünkü PostgreSQL sistem zamanını şimdilik desteklemiyor (sonda değineceğiz).
+
+## Uygulama zamanı: dönemli satırlar
+
+Uygulama zamanında bir şeyin **birden fazla satırı** olabilir, yeter ki dönemleri çakışmasın. Dönem tek bir kolonda bir **aralık** (range) ya da **çoklu aralık** (multirange) olarak tutulur. Aralıklar 8. bölümün konusu; burada 5.5'teki otel rezervasyonlarından bildiğimiz kadarı yeterli: `[başlangıç, bitiş)`, başlangıç dahil, bitiş hariç.
+
+Dokümanın örneği: ürün 5, 2020'den itibaren 5.00'ten satılmış; 2022'de fiyatı 8.00 olmuş ve hâlâ öyle. Ürün 6, 2021'de 9.00'dan satışa çıkmış, 2024'te kaldırılmış.
+
+<Sql id="5.7/dok-products" title="Dokümanın örneği" caption="[2022-01-01,) aralığının bitişi yok: 'süresiz geçerli'. Ürün 5'in iki satırı var ama dönemleri birbirine değiyor, çakışmıyor." />
+
+Doküman burada güzel bir düşünce deneyi yapıyor: aralıklarla tutulan bir tablo, **her an için bir satır** tutan bir tabloya eşdeğerdir. Ama o tabloda her gün, her saniye için bir satır olurdu. Aralıklar bu bilgiyi sıkıştırır.
+
+## Zamansal birincil anahtar: WITHOUT OVERLAPS
+
+Martı Otel'in fiyat tablosu. Birincil anahtarın son kolonu dönem ve yanında `WITHOUT OVERLAPS` var:
+
+<Sql id="5.7/fiyat-kurulum" title="Oda fiyatları" />
+
+Sıradan bir birincil anahtar "aynı değer iki kez olamaz" der. Zamansal birincil anahtar ise şunu der: **anahtarın sıradan kısmı (oda) herhangi bir anda tek olmalı.** Aynı oda birçok satırda olabilir, yeter ki dönemleri çakışmasın.
+
+Tablodan bir tarihteki fiyatı sormak için `@>` (içerir) operatörü kullanılır:
+
+<Sql id="5.7/fiyat-o-gun" title="15 Temmuz 2026'da fiyatlar" />
+
+Dönem sınırında fiyatın nasıl değiştiğine gece gece bakalım:
+
+<Sql id="5.7/fiyat-her-gun" title="31 Mayıs mı, 1 Haziran mı?" caption="31 Mayıs gecesi kış fiyatı, 1 Haziran gecesi yaz fiyatı. Bitiş hariç olduğu için 1 Haziran iki dönemde birden değil, yalnızca yazda." />
+
+Şimdi kuralı bozmaya çalışalım. Bir çalışan 101 için 15 Ağustos–15 Eylül arasına kampanya fiyatı girmek istiyor:
+
+<Sql id="5.7/fiyat-cakisma" title="Çakışan fiyat dönemi" caption="15 Ağustos–1 Eylül arası zaten yaz fiyatında. Bir odanın aynı gün iki fiyatı olamaz. Hata mesajı bir 'exclusion constraint' diyor, buna az sonra döneceğiz." />
+
+Birbirine değen dönemler sorun değil:
+
+<Sql id="5.7/fiyat-bitisik" title="Ardışık dönemler" />
+
+Doküman iki kural daha koyuyor. `WITHOUT OVERLAPS` kolonu, birincil anahtarın diğer kolonları gibi **NULL olamaz**; ve **boş** olamaz. Boş aralık (`'empty'`) hiçbir günü kapsamaz ve doküman bunun anlamsız olduğunu söylüyor:
+
+<Sql id="5.7/fiyat-bos" title="Boş dönem" />
+
+<Sql id="5.7/fiyat-null" title="NULL dönem" />
+
+`PRIMARY KEY` yerine `UNIQUE` de yazılabilir. Fark, diğer UNIQUE kısıtlarında olduğu gibi NULL'a izin verilmesi. Boş aralık yine yasak:
+
+<Sql id="5.7/unique-null" title="UNIQUE ... WITHOUT OVERLAPS ve NULL" caption="İki ERKEN kampanyası da dönemsiz kaydedildi. 5.5'te gördüğümüz gibi iki NULL eşit sayılmıyor." />
+
+<Sql id="5.7/unique-bos" title="UNIQUE ve boş aralık" />
+
+### Arka planda ne var?
+
+Çakışma hatası "exclusion constraint" diyordu. Doküman bunu açıklıyor: zamansal birincil anahtar, 5.5'teki **dışlama kısıtı** gibi davranır. Sıradan kolonlar `=` ile, dönem `&&` (örtüşür) ile karşılaştırılır. Tek fark, boş dönemi de yasaklaması.
+
+<Sql id="5.7/arka-plan" title="Kısıtın tanımı" />
+
+<Sql id="5.7/arka-plan-indeks" title="Arkasındaki indeks" caption="B-tree değil, GiST indeksi. Ve 5.5'teki EXCLUDE indeksinden farklı olarak UNIQUE diye işaretli: PostgreSQL bunu bir birincil anahtar olarak tanıyor." />
+
+<Tuzak>
+**btree_gist eklentisi gerekir.** GiST indeksi aralıkları bilir ama sıradan bir `integer` kolonda `=` karşılaştırmasını kendi başına bilmez. Doküman bu yüzden uygulamada `btree_gist` eklentisinin kurulması gerektiğini söylüyor. Eklenti yokken:
+
+<Sql id="5.7/btree-gist-yok" title="btree_gist olmadan" caption="Hata mesajı eklentiden söz etmiyor, yalnızca integer için bir gist operatör sınıfı olmadığını söylüyor. Bu mesajı görünce btree_gist'i hatırla. (Örnek tek bir işlemde çalıştı ve hata hepsini geri aldı; eklenti silinmedi.)" />
+</Tuzak>
+
+## Bir dönemin ortasını değiştirmek
+
+101 numaralı oda için yeni bir istek: 10–20 Temmuz arasında şehirde festival var, o hafta fiyat 5000 olsun. Bu, yaz döneminin **ortasını** değiştirmek demek.
+
+SQL standardı bunun için `UPDATE ... FOR PORTION OF` sözdizimini tanımlar. PostgreSQL 19'da deneyelim:
+
+<Sql id="5.7/portion-yok" title="FOR PORTION OF" caption="PostgreSQL 19 bu sözdizimini desteklemiyor. Doküman da 5.7'de ondan söz etmiyor." />
+
+Elle yapmak gerekiyor: eski satırı silip yerine üç parça yazmak. Hepsi tek bir işlemde:
+
+<Sql id="5.7/elle-bol" title="Yaz dönemini üçe bölmek" caption="4200'lük yaz dönemi iki parçaya ayrıldı, ortaya 5000'lik festival haftası girdi. Dönemler hâlâ birbirine değiyor, boşluk yok." />
+
+<Tuzak>
+**Sıra önemli.** Yeni dönemi eklemeden önce, eskisinin onunla çakışan kısmı yok edilmeli. Yılbaşı fiyatını, açık uçlu sonbahar dönemi hâlâ dururken eklemeye çalışalım:
+
+<Sql id="5.7/elle-bol-yanlis" title="Önce eklemek" caption="[2026-09-01,) süresiz; 30 Aralık'ı da kapsıyor." />
+
+Doğru sıra: önce eski dönemi kısalt, sonra yenileri ekle:
+
+<Sql id="5.7/elle-bol-dogru" title="Önce kısaltmak" caption="Sonbahar dönemi 30 Aralık'ta bitti, yılbaşı fiyatı eklendi, 2 Ocak'tan itibaren eski fiyat sürüyor." />
+</Tuzak>
+
+## Zamansal yabancı anahtar: PERIOD
+
+İkinci istek: rezervasyon yalnızca odanın **hizmette olduğu** tarihler için yapılabilsin. Önce odaların hizmet geçmişi:
+
+<Sql id="5.7/oda-kurulum" title="Odaların hizmet dönemleri" caption="101, 3 Temmuz'da deniz manzaralı odaya dönüştürüldü: iki satır, arada boşluk yok. 102'nin iki satırı arasında boşluk var: 15 Temmuz–1 Ağustos tadilat." />
+
+Rezervasyon tablosu, odaya **zamansal** bir yabancı anahtarla bağlanıyor. Dönem kolonunun önüne iki tarafta da `PERIOD` yazılıyor:
+
+<Sql id="5.7/rez-kurulum" title="Rezervasyonlar" caption="Rezervasyon tablosunun kendi birincil anahtarı da zamansal. Doküman bunu yabancı anahtar için zorunlu değil, iyi bir alışkanlık olarak öneriyor." />
+
+Doküman kuralı şöyle koyuyor: başvurulan anahtar, başvuranın **bütün dönemi boyunca** var olmalı. Sıradan bir yabancı anahtarın "bu oda var mı?" sorusu burada "bu oda **bu gecelerin her birinde** var mı?" oluyor.
+
+Ece Kaya, 102'yi tadilatın içine denk gelen tarihler için ayırtmak istiyor:
+
+<Sql id="5.7/rez-tadilat" title="Tadilat sırasında rezervasyon" caption="Oda tablosunda 102 var. Ama 15–18 Temmuz geceleri için yok. Mesaj 'not present' diyor: o dönemde oda yok." />
+
+<Sql id="5.7/rez-tadilat-sonrasi" title="Tadilattan sonra" />
+
+Odanın hizmete girmesinden önceki bir tarih ve hiç olmayan bir oda için de aynı hata alınır:
+
+<Sql id="5.7/rez-once" title="Otel açılmadan önce" />
+
+<Sql id="5.7/rez-oda-yok" title="109 numaralı oda yok" />
+
+Yılmaz ailesinin rezervasyonuna dikkat et: 1–5 Temmuz. 101'in tipi 3 Temmuz'da değişti; yani bu kalışı **tek bir** oda satırı kapsamıyor. Doküman bunu da açıklıyor: kontrol, eşleşen bütün satırların **birlikte** kapsayıp kapsamadığına bakar.
+
+Farklı rezervasyonları dene. Her biri sunucuda eklenip geri alındı:
+
+<TemporalCoverage />
+
+<Zihin title="Zihnindeki resim: takvimdeki iki şerit">
+Zamansal birincil anahtarı bir **takvim şeridi** gibi düşün: her oda için bir şerit, şeridin üstünde renkli bloklar (fiyat dönemleri). Bloklar yan yana dizilebilir ama **üst üste binemez**.
+
+Zamansal yabancı anahtar ise iki şeridi alt alta koyar: üstte odanın hizmet blokları, altta rezervasyonlar. Kural tek cümle: **alttaki her blok, tamamen üstteki blokların gölgesinde kalmalı.** Üstte boşluk varsa (tadilat), alttaki blok o boşluğa taşamaz.
+</Zihin>
+
+### Başvurulan taraf değişince
+
+Sıradan yabancı anahtarlarda olduğu gibi, rezervasyonu olan bir oda dönemi silinemez:
+
+<Sql id="5.7/oda-sil" title="102'nin ilk dönemini silmek" caption="Can Demir 10–14 Temmuz'da 102'de kalıyor." />
+
+Zamansal yabancı anahtarda bir şey daha var: dönemi **kısaltmak** da yasak olabilir. 102'nin tadilatını 4 gün öne çekelim:
+
+<Sql id="5.7/oda-kisalt" title="Tadilatı 11 Temmuz'a çekmek" caption="Satır silinmedi, yalnızca dönemi kısaldı. Ama Can Demir'in 11, 12 ve 13 Temmuz geceleri artık kapsanmıyor." />
+
+<Sql id="5.7/oda-kisalt-tamam" title="Tadilatı 14 Temmuz'a çekmek" caption="Can Demir 14 Temmuz sabahı çıkıyor ([10,14) aralığı 14'ü kapsamıyor). Kısaltma bu sefer bir rezervasyonu açıkta bırakmadı." />
+
+<Tuzak>
+**Zamansal yabancı anahtarda yalnızca NO ACTION var.** Doküman açıkça söylüyor: RESTRICT, CASCADE, SET NULL ve SET DEFAULT desteklenmiyor.
+
+<Sql id="5.7/fk-cascade-yok" title="ON DELETE CASCADE ile" />
+
+`PERIOD` iki tarafta da yazılmalı:
+
+<Sql id="5.7/fk-period-tek-taraf" title="PERIOD yalnızca bir tarafta" />
+
+Başvurulan tabloda da eşleşen bir zamansal birincil anahtar ya da UNIQUE kısıtı olmalı.
+</Tuzak>
+
+<Sql id="5.7/fk-katalog" title="Kısıtın tanımı" />
+
+<Derin title="Çoklu aralıklar (multirange)">
+Dönem kolonu bir **çoklu aralık** da olabilir: tek bir değerde birden fazla, birbirinden ayrık aralık. Otelin personel vardiyalarında Aylin'in iki satırı var; ilk satır iki ayrı dönemi birlikte tutuyor:
+
+<Sql id="5.7/multirange" title="Vardiyalar" caption="İki satırın çoklu aralıkları birbirine değiyor ama çakışmıyor: ilki 4 Temmuz'da ara veriyor, ikincisi tam o boşluğu dolduruyor." />
+
+<Sql id="5.7/multirange-hata" title="Çakışan vardiya" caption="10 Temmuz, ilk satırın ikinci parçası ([8,11)) içinde." />
+
+Boş çoklu aralık (`{}`) da, boş aralık gibi, yasak.
+</Derin>
+
+## Sistem zamanı
+
+Doküman kısa ve net: PostgreSQL **şimdilik sistem zamanını desteklemiyor**. Bir satırın veritabanında ne zaman eklenip değiştiğini otomatik tutan bir özellik yok. Doküman iki yol gösteriyor: **tetikleyicilerle** (her değişiklikte eski hâli bir geçmiş tablosuna yazan bir tetikleyici) taklit etmek, ya da bu işi yapan **dış eklentiler** kullanmak. Tetikleyiciler kitabın ilerleyen kısımlarının konusu.
+
+5.6'daki `xmin` bir sistem zamanı değil: satırı hangi işlemin yazdığını söyler, ne zaman yazdığını değil; ve eski sürümler VACUUM ile silinir.
+
+## Akılda kalsın
+
+<Ozet>
+- **Uygulama zamanı** bir şeyin dünyadaki geçmişi, **sistem zamanı** veritabanının geçmişi. PostgreSQL 19 yalnızca uygulama zamanını kısıtlarla destekliyor.
+- Dönem tek bir kolon: aralık ya da çoklu aralık. `[başlangıç, bitiş)`: ardışık dönemler birbirine değer, çakışmaz.
+- **`PRIMARY KEY (oda, donem WITHOUT OVERLAPS)`**: aynı oda birçok satırda olabilir, dönemleri çakışamaz. Dönem NULL ya da boş olamaz. `UNIQUE` ile NULL'a izin verilir.
+- Arkasında bir GiST indeksi var ve davranışı 5.5'teki EXCLUDE kısıtıyla aynı. **btree_gist** eklentisi gerekir.
+- **`FOR PORTION OF` PostgreSQL 19'da yok.** Dönemin bir parçasını değiştirmek için satırı elle böl; önce eskisini kısalt ya da sil, sonra yenisini ekle.
+- **`FOREIGN KEY (oda_no, PERIOD kalis) REFERENCES oda (oda_no, PERIOD hizmette)`**: başvurulan anahtar, başvuranın bütün dönemi boyunca var olmalı. Birden fazla satır birlikte kapsayabilir.
+- Zamansal yabancı anahtarda yalnızca **NO ACTION** var. Başvurulan dönemi silmek ya da kısaltmak, açıkta kalan bir rezervasyon varsa reddedilir.
+</Ozet>
+
+<Mulakat>
+**"Ürün fiyatlarının geçmişini tutmamız gerekiyor ve bir ürünün aynı gün iki fiyatı olmamalı. Nasıl tasarlarsın?"**
+
+"Fiyat tablosuna bir daterange dönem kolonu koyar, birincil anahtarı PRIMARY KEY (urun_id, donem WITHOUT OVERLAPS) olarak tanımlarım. Bu, PostgreSQL 18'den beri var ve arka planda bir GiST dışlama indeksiyle aynı ürün için çakışan dönemleri engelliyor; btree_gist eklentisi gerekiyor. Açık uçlu aralıkla '[2026-06-01,)' güncel fiyatı ifade ederim. Belli bir tarihteki fiyatı donem @> tarih ile sorarım. Fiyat değişince eski satırın dönemini kapatıp yenisini eklerim; PostgreSQL 19'da FOR PORTION OF olmadığı için bunu bir işlem içinde elle yapmak gerekiyor."
+</Mulakat>
+
+<Mulakat>
+**"Zamansal yabancı anahtar sıradan yabancı anahtardan nasıl farklıdır?"**
+
+"Sıradan yabancı anahtar yalnızca başvurulan satırın var olup olmadığına bakar. Zamansal yabancı anahtar, PERIOD ile işaretlenen dönem boyunca var olup olmadığına bakar: rezervasyonun her gecesi, odanın hizmette olduğu dönemlerin içinde kalmalı. Bunu tek bir satırın değil, eşleşen bütün satırların birlikte karşılaması yeterli. Başvurulan taraf değişince de kontrol çalışır: bir dönemi silmek ya da bir rezervasyonu açıkta bırakacak kadar kısaltmak reddedilir. Şimdilik yalnızca NO ACTION destekleniyor; CASCADE ya da SET NULL kullanılamaz."
+</Mulakat>
+
+<Kaynak page="ddl-temporal-tables.html" label="5.7 Temporal Tables" />
+
+<Gezinti id="5.7" />

@@ -1,0 +1,116 @@
+export const metadata = {
+  title: "6.2 Veriyi Güncellemek",
+  description: "UPDATE ile var olan satırları değiştirmek: WHERE ile satır seçmek, ifadeyle yeni değer, birden çok kolon, eski değerler, WHERE'siz UPDATE ve = NULL tuzağı.",
+};
+
+<Baslik
+  id="6.2"
+  lead="Veritabanındaki veriyi değiştirmeye güncelleme denir. Tek bir satırı, bazı satırları ya da bütün satırları güncelleyebilirsin; her kolon diğerlerinden bağımsız güncellenebilir. Bunun için üç şey gerekir: tablo, kolon ve yeni değer, bir de hangi satırların değişeceği."
+/>
+
+<Senaryo>
+**Cüzdan**'da bakiyeler gün boyu değişiyor: biri para yatırıyor, aktif hesaplara faiz işleniyor, bir hesap donduruluyor. Her değişiklik bir `UPDATE`.
+
+Ama bir UPDATE yanlış satırları seçerse, para yanlış hesaba gider ya da bütün hesaplar sıfırlanır. Bu bölümün asıl konusu bu: **hangi satırlar?**
+</Senaryo>
+
+<Sql id="6.2/kurulum" title="Dört hesap" caption="CHECK: bakiye eksiye düşemez." />
+
+## Satırı nasıl seçersin?
+
+SQL'de satırların sabit bir kimliği ya da sırası yoktur; "üçüncü satırı güncelle" diyemezsin. Satırları bir **koşulla** seçersin. Tek bir satırı güvenle seçmenin yolu birincil anahtardır:
+
+<Sql id="6.2/tek" title="Bir hesap" caption="UPDATE 1: koşula uyan tek satır güncellendi." />
+
+Koşula hiçbir satır uymazsa bu hata değildir:
+
+<Sql id="6.2/sifir" title="Olmayan hesap" caption="UPDATE 0. Uygulama 'güncelledim' sanabilir; etkilenen satır sayısını kontrol et." />
+
+Birincil anahtar yoksa, aynı değerlere sahip satırları birbirinden ayıramazsın. Hepsi birlikte güncellenir:
+
+<Sql id="6.2/anahtarsiz" title="Anahtarsız tablo" caption="İki aynı havale ikisi de 60 oldu; birini seçmenin yolu yok. Bir de sıraya bak: ORDER BY olmadığı için güncellenen satırlar sona geçti. UPDATE, satırın yeni bir sürümünü yazar; ORDER BY yoksa sıra garanti değildir." />
+
+## Yeni değer bir ifade olabilir
+
+Yeni değer sabit olmak zorunda değil. Bir ifade, satırın **eski** değerlerini kullanabilir:
+
+<Sql id="6.2/ifade" title="Aktif hesaplara %5 faiz" caption="Her satır kendi bakiyesiyle hesaplandı. Kapalı hesap WHERE'e uymadı." />
+
+`SET` ile birden çok kolon, virgülle ayrılarak güncellenir:
+
+<Sql id="6.2/coklu-kolon" title="Hesabı dondurmak" />
+
+`SET` listesindeki bütün ifadeler satırın güncellemeden **önceki** değerlerini görür. Yazılış sırası önemli değil:
+
+<Sql id="6.2/eski-deger" title="Çekim ve önceki bakiye" caption="bakiye önce yazıldığı halde onceki_bakiye, düşülmemiş 5670.00'ı aldı." />
+
+Kolonu varsayılanına döndürmek için `DEFAULT`:
+
+<Sql id="6.2/default" title="Hesabı yeniden açmak" />
+
+<UpdateDiff />
+
+## İki tuzak
+
+<Tuzak>
+**`WHERE kolon = NULL` hiçbir satırı seçmez.** NULL ile `=` karşılaştırmasının sonucu her zaman NULL'dur, doğru değil. UPDATE hata vermez, sadece `UPDATE 0` döner. NULL'u aramak için `IS NULL`:
+
+<Sql id="6.2/null-esit" title="Kampanyasız hesaplar" caption="İlk komut UPDATE 0, ikincisi UPDATE 2." />
+</Tuzak>
+
+<Tuzak>
+**WHERE'siz UPDATE, tablodaki her satırı değiştirir.** Sunucu sormaz, uyarmaz:
+
+<Sql id="6.2/wheresiz" title="Bir deneme tablosunda" caption="UPDATE 4: bütün bakiyeler sıfır." />
+
+Üretimde elle UPDATE çalıştırırken önce aynı WHERE ile bir `SELECT` çalıştır ve satır sayısını gör. Sonra UPDATE'i bir işlemin (`BEGIN`) içinde çalıştır; sayı beklediğin gibi değilse `ROLLBACK`.
+</Tuzak>
+
+## Kısıtlar UPDATE'te de geçerli
+
+Bir satır kısıtı çiğneyecek hale gelirse komutun tamamı reddedilir:
+
+<Sql id="6.2/check-hata" title="Herkesten 1000 düş" caption="Barış'ın hesabı eksiye düşecekti. DETAIL, reddedilen satırın yeni halini gösteriyor." />
+
+<Sql id="6.2/check-hata-sonra" title="Diğer hesaplar?" caption="Hiçbiri değişmedi. Tek komut: ya hepsi ya hiçbiri." />
+
+<Derin title="Doküman dışında bilmen gerekenler">
+- PostgreSQL'de `UPDATE ... FROM başka_tablo` ile başka bir tabloya bakarak güncelleme yapılabilir (bir eklenti). Birleşim bir satır için birden çok eşleşme üretirse hangi değerin kullanılacağı belirsizdir.
+- `UPDATE`, satırı yerinde değiştirmez; yeni bir sürüm yazar, eskisi daha sonra VACUUM ile temizlenir (13. ve 24. bölümler). Bu yüzden çok satırlı büyük UPDATE'ler tablonun boyutunu geçici olarak büyütür.
+- Bir satırın yeni değeri eskisiyle aynı olsa bile UPDATE yine yeni bir sürüm yazar ve satırı sayar.
+</Derin>
+
+<Zihin title="Zihnindeki resim: banka gişesi">
+- **WHERE:** Gişedeki görevliye verdiğin müşteri listesi. Liste yoksa görevli şubedeki herkesi işleme alır.
+- **Birincil anahtar:** Hesap numarası. "Aslı'nın hesabı" demek yetmez; iki Aslı olabilir.
+- **SET ifadesi:** Görevlinin her hesap için baktığı ekran. Ekranda hep işlemden önceki bakiye yazar.
+- **Kısıt:** Sistemin "bakiye eksiye düşemez" kuralı. Bir hesap takılırsa bütün toplu işlem iptal.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- UPDATE üç şeyle çalışır: **tablo**, **SET kolon = yeni değer**, **WHERE** ile seçilen satırlar.
+- Satırlar konumla değil **koşulla** seçilir. Tek bir satırı güvenle seçmenin yolu **birincil anahtardır**.
+- Koşula uyan satır yoksa sonuç `UPDATE 0`'dır, hata değil.
+- Yeni değer bir ifade olabilir; SET'teki her ifade satırın **eski** değerlerini görür.
+- `= NULL` hiçbir satırı seçmez; `IS NULL` kullan.
+- **WHERE'siz UPDATE bütün satırları değiştirir.** Önce aynı WHERE ile SELECT, sonra işlem içinde UPDATE.
+- Kısıtı çiğneyen tek bir satır bütün komutu geri alır.
+</Ozet>
+
+<Mulakat>
+**"Üretimde elle bir UPDATE çalıştırman gerekiyor. Nasıl güvenli yaparsın?"**
+
+"Önce aynı WHERE koşuluyla SELECT count(*) çalıştırıp kaç satır etkileneceğini görürüm. Sonra BEGIN ile bir işlem açar, UPDATE'i çalıştırır, dönen 'UPDATE n' sayısını beklediğimle karşılaştırırım; gerekirse RETURNING ile değişen satırları görürüm. Sayı tutuyorsa COMMIT, tutmuyorsa ROLLBACK. Koşulu birincil anahtarla kurmaya çalışırım. Psql'de bunu alışkanlık haline getirmek için `\set AUTOCOMMIT off` kullanılabilir."
+</Mulakat>
+
+<Mulakat>
+**"UPDATE t SET a = b, b = a ne yapar?"**
+
+"İki kolonun değerlerini yer değiştirir. SET listesindeki bütün ifadeler satırın güncellemeden önceki değerlerini görür; a'ya b'nin eski değeri, b'ye a'nın eski değeri yazılır. Bazı programlama dillerindeki gibi sıralı atama değil, aynı anda yapılan bir atamadır."
+</Mulakat>
+
+<Kaynak page="dml-update.html" label="6.2 Updating Data" />
+
+<Gezinti id="6.2" />

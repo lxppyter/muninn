@@ -1,0 +1,204 @@
+export const metadata = {
+  title: "5.12 Kalıtım",
+  description: "INHERITS ile bir tablonun kolonlarını başka bir tabloya miras vermek: ONLY, tableoid, hangi kısıtların miras kaldığı, INSERT'in yönlenmemesi, birden fazla ebeveyn ve kalıtımın sınırları.",
+};
+
+<Baslik
+  id="5.12"
+  lead="PostgreSQL'de bir tablo, başka bir tablodan kalıtım (inheritance) alabilir: ebeveynin bütün kolonları çocuğa geçer, çocuk kendi kolonlarını ekler. Ebeveyne yapılan bir sorgu, varsayılan olarak çocukların satırlarını da getirir. Bu, PostgreSQL'e özgü bir özellik; SQL standardındaki tip kalıtımı başka bir şey."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı** artık yalnızca kitap satmıyor: dergi ve kırtasiye de var. Her ürünün bir kodu, adı ve fiyatı var. Kitapların ayrıca yazarı ve sayfa sayısı, dergilerin sayı numarası var.
+
+Kasada "bütün ürünler" listesine, depoda yalnızca kitaplara bakılıyor. Hepsini tek tabloya koyup kırtasiye satırlarında `yazar` kolonunu boş bırakmak yerine, ortak kolonları bir **ebeveyn** tabloya, özel kolonları **çocuk** tablolara koymayı deniyorsun.
+</Senaryo>
+
+<Sql id="5.12/kurulum" title="urun, kitap ve dergi" />
+
+`kitap` tablosunda yalnızca iki kolon tanımladık, ama dört kolonu da var:
+
+<Sql id="5.12/kitap-kolonlari" title="Kitap tablosu" caption="urun_id, ad ve fiyat ebeveynden geldi; yazar ve sayfa kitabın kendi kolonları." />
+
+## Ebeveyne sorgu: çocuklar dahil
+
+<Sql id="5.12/hepsi" title="Bütün ürünler" caption="Ebeveyne yazdığımız iki satır ve çocuklara yazdığımız üç satır birlikte geldi." />
+
+Doküman kuralı şöyle koyuyor: bir sorgu ya yalnızca bir tablonun satırlarını, ya da o tablonun ve bütün alt tablolarının satırlarını görür. **Varsayılan ikincisi.** Yalnızca ebeveynin kendi satırları için `ONLY`:
+
+<Sql id="5.12/only" title="ONLY urun" caption="Yalnızca kırtasiye: doğrudan urun tablosuna eklenmiş satırlar." />
+
+Tablo adından sonra yazılan `*` alt tabloları dahil et demek. Eski sürümlerde varsayılan değiştirilebildiği için var; bugün yazmasan da aynı:
+
+<Sql id="5.12/yildiz" title="urun*" />
+
+### Satır hangi tablodan geldi?
+
+Her tablonun gizli bir `tableoid` kolonu var (5.6). Kalıtımda çok işe yarar:
+
+<Sql id="5.12/tableoid" title="tableoid" caption="Sayılar her kurulumda farklı olur." />
+
+`regclass` tipine çevirince sayı yerine tablonun adı görünür:
+
+<Sql id="5.12/regclass" title="tableoid::regclass" />
+
+## INSERT yönlenmez
+
+Ebeveyne yazılan bir INSERT, satırı uygun çocuğa **göndermez**. Doküman açıkça söylüyor: INSERT her zaman tam olarak yazılan tabloya ekler.
+
+<Sql id="5.12/insert-yonlenmez" title="Ebeveyne yazarlı bir ürün" caption="urun tablosunda yazar kolonu yok." />
+
+<Sql id="5.12/insert-ebeveyne" title="Yazarsız ekleyince" caption="Simyacı bir kitap ama kitap tablosuna değil urun tablosuna gitti. Kitap sorgularında görünmeyecek." />
+
+<Tuzak>
+**Ebeveyne INSERT, çocuğa değil ebeveynin kendisine yazar.** "Bu bir kitap, doğru tabloya gider" diye düşünürsen yanılırsın. Satır kaybolmaz ama yanlış yerde durur: `SELECT ... FROM kitap` onu hiç bulmaz. Satırı doğru çocuğa yazmak uygulamanın işidir. (Bölümlenmiş tablolarda, 5.13, bu yönlendirme kendiliğinden yapılır.)
+</Tuzak>
+
+## Hangi kısıtlar miras kalır?
+
+Doküman ayrımı net yapıyor: **CHECK** ve **NOT NULL** kısıtları çocuklara geçer (`NO INHERIT` ile işaretlenmedikçe). **Benzersizlik, birincil anahtar ve yabancı anahtar** kısıtları geçmez.
+
+<Sql id="5.12/check-miras" title="Fiyatı 0 olan kitap" caption="Hata kitap tablosunda, ama kısıtın adı urun_fiyat_check: ebeveynden geldi." />
+
+<Sql id="5.12/notnull-miras" title="Adı olmayan kitap" />
+
+Birincil anahtar ise gelmiyor:
+
+<Sql id="5.12/pk-miras-yok" title="Aynı kodla iki ürün daha" caption="1 numara hem urun'da hem kitap'ta var. 10 numara kitap tablosunun içinde bile iki kez var: kitabın hiç birincil anahtarı yok." />
+
+Katalogda farkı görelim:
+
+<Sql id="5.12/kisitlar" title="pg_constraint" caption="kitap'ta CHECK ve NOT NULL kısıtları var (conislocal f, coninhcount 1: kendi tanımı değil, bir ebeveynden geldi). Birincil anahtar (p) yalnızca urun'da." />
+
+Yabancı anahtar da yalnızca tek bir tabloya bakar. Siparişler `urun`'a başvursun:
+
+<Sql id="5.12/fk-yok" title="Kitap sipariş etmek" caption="11 numaralı kitap, SELECT ... FROM urun'da görünüyor. Ama yabancı anahtar yalnızca urun tablosunun kendisine bakıyor, çocuklarına değil." />
+
+<Tuzak>
+**İndeksler, benzersizlik ve yabancı anahtarlar kalıtım ağacına yayılmaz.** Doküman bunu kalıtımın "ciddi bir sınırlaması" olarak anıyor. Ebeveyndeki birincil anahtar, çocuklarda aynı kodun tekrar etmesini engellemez. Ebeveyne başvuran bir yabancı anahtar, çocuklardaki satırları kabul etmez ve dokümana göre **bunun iyi bir çözümü yok**. Kimlik numarasının bütün ağaçta benzersiz olması gerekiyorsa kalıtım yanlış araç.
+</Tuzak>
+
+Örnek satırları temizleyelim:
+
+<Sql id="5.12/temizle" title="Fazlalıkları silmek" />
+
+## UPDATE, DELETE ve ALTER çocuklara iner
+
+SELECT gibi, UPDATE ve DELETE de varsayılan olarak çocukları kapsar ve `ONLY`'yi tanır:
+
+<Sql id="5.12/update-hepsi" title="Bütün fiyatlara 10 TL" caption="Beş satır güncellendi: üç tablodan." />
+
+<Sql id="5.12/update-only" title="Yalnızca kırtasiye" caption="Kırtasiye eski fiyatına döndü, kitaplar ve dergi zamlı kaldı." />
+
+Aşağıda dört komutu dört hedefle dene. Her biri gerçek sunucuda çalıştırılıp geri alındı:
+
+<InheritanceTree />
+
+Ebeveynin tanımını değiştiren `ALTER TABLE` komutları da aşağı iner:
+
+<Sql id="5.12/alter-yayilir" title="Ebeveyne stok kolonu" caption="dergi tablosunda da stok kolonu var." />
+
+<Sql id="5.12/rename-yayilir" title="Kolonu yeniden adlandırmak" caption="Ad üç tabloda da değişti. attinhcount, kolonun kaç ebeveynden geldiğini sayıyor." />
+
+Doküman `ALTER TABLE ... RENAME`'i ağaca inmeyen komutlar arasında sayıyor: **tabloyu** yeniden adlandırmak yalnızca o tabloyu etkiler. **Kolonu** yeniden adlandırmak ise yukarıda gördüğün gibi iner. Miras kalan bir kolonun adı bütün ağaçta aynı olmak zorunda, bu yüzden burada `ONLY` kabul edilmiyor:
+
+<Sql id="5.12/rename-only-hata" title="ONLY ile yeniden adlandırmak" />
+
+Miras kalan kolonu çocuktan silemezsin, ebeveyni de çocuklar dururken silemezsin:
+
+<Sql id="5.12/cocuktan-silinmez" title="Kitaptan fiyat kolonunu silmek" />
+
+<Sql id="5.12/ebeveyn-silinmez" title="Ebeveyni silmek" caption="Bütün ağacı silmek için DROP TABLE urun CASCADE (5.16)." />
+
+## Bağı sonradan kurmak ve koparmak
+
+`ALTER TABLE ... NO INHERIT` bir çocuğu ağaçtan ayırır. Tablo ve satırları yerinde kalır:
+
+<Sql id="5.12/no-inherit" title="Dergiyi ayırmak" caption="urun artık dört satır görüyor. dergi tablosu ve satırı duruyor." />
+
+`INHERIT` bağı geri kurar:
+
+<Sql id="5.12/inherit" title="Dergiyi geri bağlamak" />
+
+Var olan bir tabloyu bağlamak için tablonun ebeveynle **uyumlu** olması gerekir. Dokümana göre çocukta aynı ad ve tipte kolonlar, aynı ad ve ifadede CHECK kısıtları ve eşleşen NOT NULL kısıtları olmalı. Plaklar için bir tablomuz olsun ve üç kez deneyelim:
+
+<Sql id="5.12/inherit-notnull" title="NOT NULL eksik" />
+
+<Sql id="5.12/inherit-tip" title="fiyat text" />
+
+<Sql id="5.12/inherit-check" title="CHECK eksik" caption="Kolonlar ve NOT NULL'lar tamam, ama urun_fiyat_check aynı adla çocukta da olmalı." />
+
+Uyumlu bir tablo oluşturmanın kolay yolu `LIKE`. Ebeveynde CHECK kısıtı varsa doküman `INCLUDING CONSTRAINTS` eklemeni söylüyor:
+
+<Sql id="5.12/like" title="LIKE ... INCLUDING CONSTRAINTS" caption="e-kitap tablosu tek seferde bağlandı ve satırı urun sorgusunda göründü." />
+
+Bağı ekleyip koparabilmek, kalıtımla tablo bölümleme yapılan eski düzenlerde kullanılırdı. 5.13'te bunun bugünkü hâlini, bildirimsel bölümlemeyi (declarative partitioning) göreceğiz.
+
+## Birden fazla ebeveyn
+
+Bir tablonun birden fazla ebeveyni olabilir. Kolonları, ebeveynlerin kolonlarının birleşimidir. Aynı adlı kolonlar **birleştirilir**:
+
+<Sql id="5.12/coklu" title="Hem kitap hem stoklu" caption="ad kolonu iki ebeveynde de vardı; tek kolona birleşti (attinhcount 2) ve NOTICE bunu söyledi." />
+
+Birleşmek için tiplerin aynı olması gerekir:
+
+<Sql id="5.12/coklu-catisma" title="text ve varchar(20)" />
+
+Doküman birleşmenin diğer kurallarını da sayıyor: kolonun kaynaklarından birinde NOT NULL varsa birleşen kolon NOT NULL olur; aynı adlı CHECK kısıtları birleşir ama ifadeleri farklıysa hata verir.
+
+## Yetkiler
+
+Kalıtımlı bir sorguda yetki **yalnızca ebeveyn** için kontrol edilir:
+
+<Sql id="5.12/yetki" title="Kasiyer urun'u okuyor" caption="Kasiyerin yalnızca urun'da SELECT yetkisi var, ama çocukların satırları da geldi." />
+
+<Sql id="5.12/yetki-cocuk" title="Kasiyer kitap'ı okuyor" caption="Aynı satırlar, çocuk tablonun adıyla istenince yasak." />
+
+Satır güvenliği (5.10) için de benzer bir kural var: kalıtımlı sorguda çocuklardan gelen satırlara **ebeveynin** politikaları uygulanır. Çocuğun politikaları yalnızca sorguda doğrudan çocuğun adı geçtiğinde uygulanır, o zaman da ebeveyninkiler yok sayılır.
+
+<Derin title="Hangi komut ağaca iner?">
+Doküman genel bir kural veriyor: veri sorgulayan, veri değiştiren ve şema değiştiren komutlar (SELECT, UPDATE, DELETE, ALTER TABLE'ın çoğu) varsayılan olarak çocukları kapsar ve `ONLY`'yi destekler. `INSERT` ve `ALTER TABLE ... RENAME` kapsamaz.
+
+Bakım ve ayar komutlarının çoğu, örneğin `REINDEX`, yalnızca tek bir fiziksel tabloda çalışır. İstisna `VACUUM` ve `ANALYZE`: varsayılan olarak çocukları da işler ve `ONLY` ile sınırlanabilir. Her komutun davranışı kendi başvuru sayfasında yazılı.
+
+Dış tablolar (5.14) da ağacın bir parçası olabilir. Bu durumda dış tablonun desteklemediği bir işlem bütün ağaçta desteklenmez.
+</Derin>
+
+<Zihin title="Zihnindeki resim: kitapçının raf etiketleri">
+`urun` dükkânın genel "Ürünler" tabelası; `kitap` ve `dergi` onun altındaki reyonlar. Her reyon tabelanın üstündeki bilgileri (kod, ad, fiyat) taşır, kendi bilgisini ekler.
+
+- "Bütün ürünleri say" dersen bütün reyonları dolaşırsın. **ONLY** yalnızca reyonu olmayan, tabelanın hemen altındaki rafı sayar.
+- Tabelaya asılan kural (CHECK, NOT NULL) bütün reyonlara geçer.
+- Ama **kasadaki kod defteri** (birincil anahtar, indeks) her reyonda ayrı tutulur. Aynı kod iki reyonda da olabilir ve kimse fark etmez.
+- Yeni gelen bir kitabı "ürünler" tabelasının altına bırakırsan, kendiliğinden kitap reyonuna yürümez (INSERT).
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- `CREATE TABLE cocuk (...) INHERITS (ebeveyn)`: çocuk, ebeveynin bütün kolonlarını alır ve kendi kolonlarını ekler.
+- Ebeveyne yapılan SELECT, UPDATE, DELETE ve ALTER varsayılan olarak **çocukları da kapsar**. `ONLY` yalnızca ebeveyni hedefler; `tablo*` eski bir yazımdır.
+- `tableoid::regclass` satırın hangi tablodan geldiğini gösterir.
+- **INSERT yönlenmez**: tam olarak yazılan tabloya ekler.
+- **CHECK ve NOT NULL** miras kalır. **Birincil anahtar, benzersizlik, indeksler ve yabancı anahtarlar** kalmaz; ebeveyne başvuran yabancı anahtar çocuktaki satırları görmez.
+- Miras kalan kolon çocuktan silinemez; ebeveyn çocuklar dururken `CASCADE` olmadan silinemez.
+- `ALTER TABLE ... INHERIT / NO INHERIT` bağı kurar ve koparır. Çocuk uyumlu olmalı: kolonlar, NOT NULL'lar ve CHECK'ler eşleşmeli. `LIKE ... INCLUDING CONSTRAINTS` kolay yol.
+- Birden fazla ebeveynde aynı adlı kolonlar birleşir; tipler farklıysa hata.
+- Yetki ve RLS, kalıtımlı sorguda **ebeveyn** üzerinden kontrol edilir.
+</Ozet>
+
+<Mulakat>
+**"PostgreSQL'de tablo kalıtımının en büyük sınırlaması nedir?"**
+
+"İndekslerin, benzersizlik kısıtlarının ve yabancı anahtarların yalnızca tek bir tabloya uygulanması. Ebeveyndeki birincil anahtar, çocuk tablolarda aynı değerin tekrarını engellemez; çocukların kendi birincil anahtarı bile yoktur, elle eklemek gerekir. Başka bir tablodan ebeveyne yabancı anahtar kurarsam, çocuklardaki satırlara başvuramam; dokümana göre bunun iyi bir çözümü yok. Ayrıca INSERT ebeveyne yazılınca satır çocuğa yönlenmez. Bu yüzden yeni tasarımlarda veriyi bölmek için kalıtım yerine bildirimsel bölümlemeyi, alt türler için de genellikle tek tablo ya da ayrı tablolar ve yabancı anahtarları tercih ederim."
+</Mulakat>
+
+<Mulakat>
+**"Bir kullanıcının ebeveyn tabloda SELECT yetkisi var. Çocuk tablodaki satırları görebilir mi?"**
+
+"Ebeveyn üzerinden sorguladığı sürece evet: kalıtımlı sorgularda yetki yalnızca ebeveyn için kontrol edilir ve çocukların satırları da gelir. Çocuk tabloyu adıyla sorgularsa, o tabloda ayrıca yetkisi yoksa 'permission denied' alır. RLS'te de aynı mantık var: ebeveyn üzerinden yapılan sorguda çocuk satırlarına ebeveynin politikaları uygulanır. Bu yüzden hassas bir çocuk tabloyu yalnızca kendi yetkileriyle korumaya çalışmak yetmez; ebeveynin yetkilerine de bakarım."
+</Mulakat>
+
+<Kaynak page="ddl-inherit.html" label="5.12 Inheritance" />
+
+<Gezinti id="5.12" />

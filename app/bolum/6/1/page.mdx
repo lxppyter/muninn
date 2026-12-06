@@ -1,0 +1,131 @@
+export const metadata = {
+  title: "6.1 Veri Eklemek",
+  description: "INSERT ile tabloya satır eklemek: kolon sırası, kolon adları, varsayılan değerler, DEFAULT ve DEFAULT VALUES, çok satırlı VALUES, bir sorgunun sonucunu eklemek.",
+};
+
+<Baslik
+  id="6.1"
+  lead="Yeni oluşturulan bir tablo boştur. Veri, satır satır eklenir. Tek komutla birden çok satır eklenebilir, ama yarım satır eklenemez: bazı kolonların değerini bilmesen bile her INSERT tam bir satır oluşturur."
+/>
+
+<Senaryo>
+**Martı Otel**'e rezervasyonlar resepsiyondan, telefondan ve bir bekleme listesinden geliyor. Resepsiyondaki görevli her bilgiyi bilir; telefondaki görevli bazen sadece adı ve odayı alır; bekleme listesi ise toplu olarak aktarılır.
+
+Hepsi aynı komutla tabloya girer: `INSERT`. Fark, eksik bilginin nasıl tamamlandığında.
+</Senaryo>
+
+<Sql id="6.1/kurulum" title="Rezervasyon tablosu" caption="gece ve durum kolonlarının varsayılanı var; oda'nın yok; misafir boş bırakılamaz." />
+
+## Değerleri kolon sırasıyla vermek
+
+En kısa biçim: değerler, tablo tanımındaki kolon sırasıyla yazılır.
+
+<Sql id="6.1/sirali" title="Sırayla" />
+
+Değerler sabit olmak zorunda değil; her biri bir ifade de olabilir. Ama bu biçimde kolon sırasını bilmen gerekir. Sırayı şaşırırsan iki şey olabilir. Tip uymazsa sunucu reddeder:
+
+<Sql id="6.1/sira-hata" title="Misafir adı rez_no'ya gitti" />
+
+Tip uyarsa reddetmez:
+
+<Sql id="6.1/sessiz-karisma" title="Niyet: 104 numaralı oda, 2 gece" caption="Oda 2, 104 gece. İkisi de integer olduğu için sunucu itiraz etmedi." />
+
+Bu yüzden doküman kolon adlarını açıkça yazmayı öneriyor. O zaman sıra önemsizleşir:
+
+<Sql id="6.1/adli" title="Kolon adlarıyla" caption="Kolonlar istenen sırada yazıldı; her değer adının gösterdiği yere gitti." />
+
+<Tuzak>
+**Kolon listesiz INSERT, tablo değişince sessizce bozulur.** Bugün doğru çalışan `INSERT INTO rezervasyon VALUES (...)`, yarın biri araya bir kolon eklerse ya da kolon sırası farklı bir ortamda kurulursa yanlış kolonlara yazar. Tipler uyuyorsa hata bile almazsın. Uygulama kodunda ve betiklerde kolon listesini her zaman yaz.
+</Tuzak>
+
+## Eksik kolonlar
+
+Bilmediğin kolonları listeden çıkarırsın; onlar **varsayılan değerlerini** alır. Varsayılanı olmayan kolon NULL olur (bkz. 5.2):
+
+<Sql id="6.1/eksik" title="Telefon rezervasyonu" caption="gece 1 ve durum 'beklemede': ikisi de varsayılan." />
+
+Kolon listesi yazmadan da kısa bir değer listesi verebilirsin. Değerler soldan başlayarak kolonlara dağılır, kalanlar varsayılanını alır. Bu, PostgreSQL'e özgü bir eklentidir:
+
+<Sql id="6.1/soldan" title="Sadece iki değer" caption="oda'nın varsayılanı yok: NULL." />
+
+Ama "eksik" kolon NOT NULL ise ve varsayılanı yoksa, satır oluşmaz:
+
+<Sql id="6.1/eksik-hata" title="Misafir adı olmadan" caption="Sunucu, oluşturmaya çalıştığı tam satırı DETAIL'de gösteriyor: gece ve durum varsayılanlarıyla dolmuş, misafir null." />
+
+## DEFAULT ve DEFAULT VALUES
+
+Bir kolonu listede tutup yine de varsayılanını istemek için `DEFAULT` yazılır:
+
+<Sql id="6.1/default-kelime" title="DEFAULT" />
+
+Bütün satırı varsayılanlarla eklemek için `DEFAULT VALUES` var. Bütün kolonları varsayılanlı bir tabloda işe yarar:
+
+<Sql id="6.1/default-values" title="Kapı sayacı" caption="Her INSERT, varsayılanlardan oluşan bir satır ekledi." />
+
+<Sql id="6.1/default-values-hata" title="rezervasyon'da DEFAULT VALUES" caption="misafir'in varsayılanı yok; NULL olur ve NOT NULL'a takılır." />
+
+Aşağıda her biçimde satırın hücrelerinin nereden geldiğine bak:
+
+<InsertRow />
+
+## Tek komutta birden çok satır
+
+<Sql id="6.1/coklu" title="Üç rezervasyon" caption="INSERT 0 3: tek komut, üç satır." />
+
+Tek komut olduğu için ya hepsi girer ya hiçbiri:
+
+<Sql id="6.1/coklu-hata" title="İkinci satırda misafir yok" />
+
+<Sql id="6.1/coklu-hata-sonra" title="İlk satır girdi mi?" caption="Hayır. 12 numaralı satır geçerliydi ama komut bir bütün olarak geri alındı." />
+
+## Bir sorgunun sonucunu eklemek
+
+`VALUES` yerine bir `SELECT` yazılabilir. Sorgu kaç satır döndürürse o kadar satır eklenir: sıfır, bir ya da çok:
+
+<Sql id="6.1/sorgudan" title="Bugünün bekleme listesi" caption="Bugüne ait iki istek rezervasyona dönüştü; dünkü istek alınmadı." />
+
+Doküman bu örneği `WHERE release_date = 'today'` ile veriyor. Biz sabit bir tarih yazdık; böylece sayfadaki çıktı her gün aynı kalıyor.
+
+<Sql id="6.1/sorgudan-bos" title="Eşleşen satır yok" caption="INSERT 0 0: hata değil, sadece eklenecek satır yok." />
+
+<Derin title="Çok satır eklerken: COPY">
+- Binlerce ya da milyonlarca satır yüklerken `COPY`, INSERT'ten çok daha hızlıdır; ama daha az esnektir (ifade, alt sorgu, koşul yazamazsın).
+- Toplu yüklemede performans için diğer adımlar (indeksleri sonradan kurmak, tek işlemde yüklemek, `maintenance_work_mem`) 14.4'te.
+- INSERT'in çıktısındaki `INSERT 0 3`'teki ilk sayı tarihsel bir alan (eskiden eklenen satırın OID'i); bugün hep 0. İkinci sayı eklenen satır sayısı.
+</Derin>
+
+<Zihin title="Zihnindeki resim: otelin kayıt formu">
+Tablo, boş satırları olan bir kayıt defteri. INSERT, bir formu doldurup deftere yapıştırmak.
+
+- **Kolon listesi:** Formdaki alan etiketleri. Etiketli formda neyi nereye yazdığın belli; etiketsiz formda kutuların sırasını ezbere bilmen gerekir.
+- **Varsayılan:** Formda önceden basılı değer: "1 gece", "beklemede".
+- **NOT NULL:** Formdaki zorunlu alan. Boş form deftere yapıştırılmaz.
+- **Çok satırlı INSERT:** Bir deste formu tek seferde teslim etmek. Biri hatalıysa deste geri gelir.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- INSERT her zaman **tam bir satır** oluşturur; yazılmayan kolonlar varsayılanını, varsayılanı yoksa NULL alır.
+- Kolon adlarını **açıkça yaz**. Kolon listesiz INSERT, tipler uyuyorsa yanlış kolonlara **sessizce** yazabilir.
+- `DEFAULT` bir kolon için, `DEFAULT VALUES` bütün satır için varsayılanı ister.
+- Çok satırlı `VALUES` tek komuttur: bir satır hatalıysa hiçbiri eklenmez.
+- `INSERT ... SELECT` sorgunun döndürdüğü kadar satır ekler; sıfır satır hata değildir.
+- Çok büyük yüklemeler için `COPY` kullan.
+</Ozet>
+
+<Mulakat>
+**"INSERT INTO t VALUES (...) ile INSERT INTO t (a, b, c) VALUES (...) arasındaki fark ne? Hangisini kullanırsın?"**
+
+"İlki değerleri tablo tanımındaki kolon sırasıyla eşleştirir, ikincisi adla. Ben her zaman kolon listesini yazarım. Tabloya kolon eklenirse ya da sıra bir ortamdan diğerine farklıysa, listesiz INSERT ya hata verir ya da, daha kötüsü, tipler uyuyorsa değerleri yanlış kolonlara sessizce yazar. Kolon listesi aynı zamanda kodu okuyana neyin nereye gittiğini gösterir ve eklenmeyen kolonların varsayılanını almasını açıkça bırakır."
+</Mulakat>
+
+<Mulakat>
+**"Bir tabloya bir milyon satır yüklemen gerekiyor. Nasıl yaparsın?"**
+
+"Tek tek INSERT yerine COPY kullanırım; her satır için ayrı komut ve ayrı işlem maliyetinden kurtulur. COPY kullanamıyorsam çok satırlı INSERT'leri büyük partiler halinde ve tek işlem içinde gönderirim. Tablo yeni oluşturulduysa indeksleri ve yabancı anahtarları yüklemeden sonra kurarım, sonra ANALYZE çalıştırırım. Bir sorgunun sonucunu taşıyorsam INSERT ... SELECT ile veriyi hiç istemciye çekmeden sunucuda kopyalarım."
+</Mulakat>
+
+<Kaynak page="dml-insert.html" label="6.1 Inserting Data" />
+
+<Gezinti id="6.1" />

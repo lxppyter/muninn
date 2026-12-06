@@ -1,0 +1,129 @@
+export const metadata = {
+  title: "6.4 Değişen Satırlardan Veri Döndürmek",
+  description: "RETURNING ile INSERT, UPDATE, DELETE ve MERGE'ün değiştirdiği satırları ikinci bir sorgu olmadan almak: üretilen kimlikler, tetikleyici değerleri, old ve new, ON CONFLICT ve PostgreSQL 19'daki DO SELECT.",
+};
+
+<Baslik
+  id="6.4"
+  lead="Bazen değiştirdiğin satırların verisine ihtiyaç duyarsın: yeni satırın kimliği, güncellenen değer, silinen kayıt. INSERT, UPDATE, DELETE ve MERGE komutlarının isteğe bağlı RETURNING yan tümcesi bu veriyi döndürür. Böylece veriyi toplamak için ikinci bir sorgu çalıştırman gerekmez; özellikle satırı güvenilir biçimde bulmanın zor olduğu durumlarda bu çok değerlidir."
+/>
+
+<Senaryo>
+**Patili Veteriner Kliniği**'nin resepsiyon uygulaması yeni bir hayvanı kaydettikten sonra ona verilen numarayı ekranda göstermek istiyor. Veteriner kilo güncellemelerinde eski ve yeni kiloyu birlikte görmek istiyor. Silinen kayıtlar da bir arşiv tablosuna taşınmalı.
+
+Hepsi aynı yan tümceyle çözülüyor: `RETURNING`.
+</Senaryo>
+
+<Sql id="6.4/kurulum" title="Hayvanlar ve dosya kodu tetikleyicisi" caption="hayvan_id sunucuda üretilir; dosya_kodu'nu bir BEFORE INSERT tetikleyicisi hesaplar." />
+
+RETURNING'in içeriği, bir SELECT'in çıktı listesiyle aynıdır: hedef tablonun kolon adları ya da onları kullanan ifadeler. `RETURNING *` bütün kolonları sırasıyla döndürür.
+
+## INSERT: eklenen satır
+
+En yaygın kullanım, sunucunun ürettiği değeri almaktır:
+
+<Sql id="6.4/insert-id" title="Yeni hayvanın numarası" caption="Uygulama numarayı bilmiyordu; IDENTITY üretti, RETURNING geri verdi." />
+
+RETURNING, satırı **tetikleyiciler değiştirdikten sonraki** haliyle görür:
+
+<Sql id="6.4/insert-tetikleyici" title="Tetikleyicinin hesapladığı kod" caption="dosya_kodu'nu biz vermedik; tetikleyici yazdı, RETURNING gösterdi." />
+
+`INSERT ... SELECT` ile birden çok satır eklenirken her satır döner:
+
+<Sql id="6.4/insert-select" title="Sahiplendirme listesinden" />
+
+## UPDATE: yeni değerler
+
+UPDATE'te RETURNING varsayılan olarak satırın **yeni** halini döndürür:
+
+<Sql id="6.4/update" title="Kedilere %10" caption="Zeytin'in kilosu yoktu: NULL * 1.10 da NULL. Ama satır yine güncellendi ve sayıldı." />
+
+## old ve new
+
+RETURNING'de `old.` ve `new.` ile satırın değişiklikten önceki ve sonraki halini açıkça isteyebilirsin:
+
+<Sql id="6.4/old-new" title="Eski kilo, yeni kilo, fark" caption="Tek komut, tek gidiş-dönüş. new.kilo yazmak kilo yazmakla aynı; ama okuyana ne istediğini açıkça söyler." />
+
+Bu adlar sorgudaki başka bir adla çakışırsa `RETURNING WITH (OLD AS ..., NEW AS ...)` ile değiştirilebilir:
+
+<Sql id="6.4/old-new-ad" title="Başka adlarla" />
+
+INSERT'te eski satır yoktur, DELETE'te yeni satır yoktur. Bu durumda o taraf NULL döner:
+
+<Sql id="6.4/insert-old" title="INSERT'te old" caption="eski_ad NULL." />
+
+<ReturningOldNew />
+
+## ON CONFLICT: eklendi mi, güncellendi mi?
+
+`INSERT ... ON CONFLICT DO UPDATE` ile çakışan satır güncellenir. Bu satırlar için old **doludur**. Böylece hangi satırın eklendiğini, hangisinin güncellendiğini RETURNING'den anlarsın:
+
+<Sql id="6.4/on-conflict" title="Tartı sonuçları: bazıları kayıtlı, bazıları yeni" caption="C-01'in eski kilosu var: güncellendi. C-09'unki NULL: eklendi." />
+
+PostgreSQL 19 bir seçenek daha getiriyor: `ON CONFLICT DO SELECT`. Çakışan satır değiştirilmez, sadece RETURNING ile döndürülür:
+
+<Sql id="6.4/do-select" title="Kayıtlıysa getir, değilse ekle" caption="C-02 zaten vardı: dokunulmadı, kimliği döndü. C-10 eklendi. Kimliğine bak: 12." />
+
+<Tuzak>
+**ON CONFLICT kimlik numaralarında boşluk bırakır.** Çakışan her satır için de sıradan (sequence) bir değer alınır; INSERT bir UPDATE'e ya da SELECT'e dönüşse bile o değer harcanır. Yukarıda C-09'a 10, C-10'a 12 verildi; 9 ve 11 hiçbir satırda yok. ROLLBACK da sıradaki değeri geri almaz. Kimlik kolonları **benzersizdir, ardışık değildir**; "kaç kayıt var?" sorusunu en büyük id'ye bakarak cevaplama.
+</Tuzak>
+
+## DELETE: silinen satır
+
+DELETE'te RETURNING, silinen satırın içeriğini döndürür:
+
+<Sql id="6.4/delete" title="Kuşların kaydı siliniyor" />
+
+En kullanışlı kalıplardan biri, silinen satırları bir CTE ile doğrudan başka bir tabloya taşımaktır:
+
+<Sql id="6.4/delete-arsiv" title="Silip arşive taşımak" caption="Tek komut: satır silindi ve arşive yazıldı. Arada başka bir oturumun araya girebileceği bir boşluk yok." />
+
+## MERGE
+
+MERGE'de RETURNING hem kaynak satırı hem de eklenen, güncellenen ya da silinen hedef satırı görebilir. Aynı adlı kolonların karışmaması için tablo adıyla nitelemek önerilir. `merge_action()` her satırda ne yapıldığını söyler:
+
+<Sql id="6.4/merge" title="Tartı listesini işlemek" caption="Tekir güncellendi (eski kilosu var), Şans eklendi (eski kilosu NULL)." />
+
+<Derin title="RETURNING hakkında bilmen gerekenler">
+- `old`/`new` desteği PostgreSQL 18'de geldi; `ON CONFLICT DO SELECT` PostgreSQL 19'da. Daha eski sürümlerde RETURNING yalnızca yeni (DELETE'te silinen) satırı döndürür.
+- Bir DELETE bir kural (5.15) tarafından UPDATE'e çevrilirse, new değerleri NULL olmayabilir.
+- RETURNING'in döndürdüğü satırlar, istemciye bir SELECT sonucu gibi gelir. Uygulama kütüphaneleri genelde bunu "son eklenen id" almak için kullanır; `currval()` ya da ayrı bir SELECT'ten daha güvenlidir.
+- `WITH ... (DELETE/UPDATE ... RETURNING)` kalıbı, bir komutun değiştirdiği satırları aynı ifadede başka bir komuta aktarmanın yoludur (7. bölüm, WITH sorguları).
+</Derin>
+
+<Zihin title="Zihnindeki resim: işlem fişi">
+Resepsiyona bir form verdin. RETURNING, görevlinin sana geri verdiği fiş.
+
+- **INSERT:** "Kaydınız açıldı, numaranız 4."
+- **UPDATE:** "Kilo 31,50'den 30,00'a güncellendi." (old ve new)
+- **DELETE:** "Şu kayıt silindi:" ve kaydın son hali.
+- **ON CONFLICT:** "Bu çip zaten kayıtlıydı, bilgisini güncelledik" ya da "yeni kayıt açtık". Fişin "eski" kısmı boşsa yeni kayıttır.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- `RETURNING`, INSERT, UPDATE, DELETE ve MERGE'ün değiştirdiği satırları **ikinci bir sorgu olmadan** döndürür.
+- Varsayılanda: INSERT ve UPDATE **yeni** satırı, DELETE **silinen** satırı döndürür.
+- RETURNING satırı **tetikleyicilerden sonraki** haliyle görür; sunucunun ürettiği kimlikleri ve hesaplanan kolonları almanın yolu budur.
+- `old.` ve `new.` ile değişiklik öncesi ve sonrası birlikte alınır. INSERT'te old, DELETE'te new NULL'dur.
+- `ON CONFLICT DO UPDATE`'te old doluysa satır güncellenmiştir. PostgreSQL 19'daki `DO SELECT` çakışan satıra dokunmadan onu döndürür.
+- Kimlikler benzersizdir, ardışık değildir: ON CONFLICT ve ROLLBACK boşluk bırakır.
+- `WITH silinen AS (DELETE ... RETURNING *) INSERT INTO arsiv ...` ile taşıma tek komutta yapılır.
+</Ozet>
+
+<Mulakat>
+**"Yeni eklenen satırın id'sini uygulamaya nasıl döndürürsün?"**
+
+"INSERT ... RETURNING id ile. Ayrı bir SELECT max(id) yarış durumuna açıktır: arada başka bir oturum satır ekleyebilir. currval() aynı oturumda doğru değeri verir ama ikinci bir gidiş-dönüş ister ve tetikleyiciler başka sıraları kullanıyorsa kafa karıştırabilir. RETURNING, satırı tetikleyicilerden sonraki haliyle, tek komutta döndürür; birden çok satır eklerken her birinin id'sini de verir."
+</Mulakat>
+
+<Mulakat>
+**"Bir upsert'te hangi satırların eklendiğini, hangilerinin güncellendiğini nasıl anlarsın?"**
+
+"PostgreSQL 18'den beri RETURNING'de old ve new var. INSERT ... ON CONFLICT DO UPDATE ... RETURNING old.id IS NULL AS eklendi dersem, eklenen satırlarda old NULL, güncellenenlerde dolu gelir. MERGE kullanıyorsam merge_action() doğrudan INSERT, UPDATE ya da DELETE döndürür. Eski sürümlerde bunun için xmax = 0 gibi sistem kolonu hilelerine başvuruluyordu; artık gerek yok."
+</Mulakat>
+
+<Kaynak page="dml-returning.html" label="6.4 Returning Data from Modified Rows" />
+
+<Gezinti id="6.4" />

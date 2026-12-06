@@ -1,0 +1,198 @@
+// Table of contents, in the same order as the official PostgreSQL 19 docs.
+// `docs` is the page name under https://www.postgresql.org/docs/current/
+// A section with `ready: true` has a page on this site.
+
+export const DOCS_BASE = "https://www.postgresql.org/docs/current/";
+
+export interface Section {
+  id: string; // "4.1"
+  title: string; // official English title
+  tr: string; // Turkish title
+  docs: string;
+  ready?: boolean;
+}
+
+export interface Chapter {
+  no: number;
+  title: string;
+  tr: string;
+  docs: string;
+  sections?: Section[];
+}
+
+export interface Part {
+  id: string;
+  title: string;
+  tr: string;
+  docs: string;
+  chapters: Chapter[];
+}
+
+export const PARTS: Part[] = [
+  {
+    id: "II",
+    title: "The SQL Language",
+    tr: "SQL Dili",
+    docs: "sql.html",
+    chapters: [
+      {
+        no: 4,
+        title: "SQL Syntax",
+        tr: "SQL Sözdizimi",
+        docs: "sql-syntax.html",
+        sections: [
+          { id: "4.1", title: "Lexical Structure", tr: "Sözcüksel Yapı", docs: "sql-syntax-lexical.html", ready: true },
+          { id: "4.2", title: "Value Expressions", tr: "Değer İfadeleri", docs: "sql-expressions.html", ready: true },
+          { id: "4.3", title: "Calling Functions", tr: "Fonksiyon Çağırma", docs: "sql-syntax-calling-funcs.html", ready: true },
+        ],
+      },
+      {
+        no: 5,
+        title: "Data Definition",
+        tr: "Veri Tanımlama",
+        docs: "ddl.html",
+        sections: [
+          { id: "5.1", title: "Table Basics", tr: "Tablo Temelleri", docs: "ddl-basics.html", ready: true },
+          { id: "5.2", title: "Default Values", tr: "Varsayılan Değerler", docs: "ddl-default.html", ready: true },
+          { id: "5.3", title: "Identity Columns", tr: "Kimlik Kolonları", docs: "ddl-identity-columns.html", ready: true },
+          { id: "5.4", title: "Generated Columns", tr: "Üretilen Kolonlar", docs: "ddl-generated-columns.html", ready: true },
+          { id: "5.5", title: "Constraints", tr: "Kısıtlar", docs: "ddl-constraints.html", ready: true },
+          { id: "5.6", title: "System Columns", tr: "Sistem Kolonları", docs: "ddl-system-columns.html", ready: true },
+          { id: "5.7", title: "Temporal Tables", tr: "Zamansal Tablolar", docs: "ddl-temporal-tables.html", ready: true },
+          { id: "5.8", title: "Modifying Tables", tr: "Tabloları Değiştirme", docs: "ddl-alter.html", ready: true },
+          { id: "5.9", title: "Privileges", tr: "Yetkiler", docs: "ddl-priv.html", ready: true },
+          { id: "5.10", title: "Row Security Policies", tr: "Satır Güvenliği Politikaları", docs: "ddl-rowsecurity.html", ready: true },
+          { id: "5.11", title: "Schemas", tr: "Şemalar", docs: "ddl-schemas.html", ready: true },
+          { id: "5.12", title: "Inheritance", tr: "Kalıtım", docs: "ddl-inherit.html", ready: true },
+          { id: "5.13", title: "Table Partitioning", tr: "Tablo Bölümleme", docs: "ddl-partitioning.html", ready: true },
+          { id: "5.14", title: "Foreign Data", tr: "Dış Veri", docs: "ddl-foreign-data.html", ready: true },
+          { id: "5.15", title: "Other Database Objects", tr: "Diğer Veritabanı Nesneleri", docs: "ddl-others.html", ready: true },
+          { id: "5.16", title: "Dependency Tracking", tr: "Bağımlılık Takibi", docs: "ddl-depend.html", ready: true },
+        ],
+      },
+      {
+        no: 6,
+        title: "Data Manipulation",
+        tr: "Veri İşleme",
+        docs: "dml.html",
+        sections: [
+          { id: "6.1", title: "Inserting Data", tr: "Veri Eklemek", docs: "dml-insert.html", ready: true },
+          { id: "6.2", title: "Updating Data", tr: "Veriyi Güncellemek", docs: "dml-update.html", ready: true },
+          { id: "6.3", title: "Deleting Data", tr: "Veri Silmek", docs: "dml-delete.html", ready: true },
+          { id: "6.4", title: "Returning Data from Modified Rows", tr: "Değişen Satırlardan Veri Döndürmek", docs: "dml-returning.html", ready: true },
+        ],
+      },
+      {
+        no: 7,
+        title: "Queries",
+        tr: "Sorgular",
+        docs: "queries.html",
+        sections: [
+          { id: "7.1", title: "Overview", tr: "Genel Bakış", docs: "queries-overview.html", ready: true },
+          { id: "7.2", title: "Table Expressions", tr: "Tablo İfadeleri", docs: "queries-table-expressions.html", ready: true },
+          { id: "7.3", title: "Select Lists", tr: "Seçim Listeleri", docs: "queries-select-lists.html", ready: true },
+          { id: "7.4", title: "Combining Queries (UNION, INTERSECT, EXCEPT)", tr: "Sorguları Birleştirmek (UNION, INTERSECT, EXCEPT)", docs: "queries-union.html", ready: true },
+          { id: "7.5", title: "Sorting Rows (ORDER BY)", tr: "Satırları Sıralamak (ORDER BY)", docs: "queries-order.html", ready: true },
+          { id: "7.6", title: "LIMIT and OFFSET", tr: "LIMIT ve OFFSET", docs: "queries-limit.html", ready: true },
+          { id: "7.7", title: "VALUES Lists", tr: "VALUES Listeleri", docs: "queries-values.html", ready: true },
+          { id: "7.8", title: "WITH Queries (Common Table Expressions)", tr: "WITH Sorguları (Ortak Tablo İfadeleri)", docs: "queries-with.html", ready: true },
+        ],
+      },
+      {
+        no: 8,
+        title: "Data Types",
+        tr: "Veri Tipleri",
+        docs: "datatype.html",
+        sections: [
+          { id: "8.0", title: "Overview: Choosing a Type", tr: "Genel Bakış: Hangi Tip?", docs: "datatype.html", ready: true },
+          { id: "8.1", title: "Numeric Types", tr: "Sayısal Tipler", docs: "datatype-numeric.html", ready: true },
+          { id: "8.2", title: "Monetary Types", tr: "Parasal Tipler", docs: "datatype-money.html", ready: true },
+          { id: "8.3", title: "Character Types", tr: "Karakter Tipleri", docs: "datatype-character.html", ready: true },
+          { id: "8.4", title: "Binary Data Types", tr: "İkili Veri Tipleri", docs: "datatype-binary.html", ready: true },
+          { id: "8.5", title: "Date/Time Types", tr: "Tarih ve Saat Tipleri", docs: "datatype-datetime.html", ready: true },
+          { id: "8.6", title: "Boolean Type", tr: "Boolean Tipi", docs: "datatype-boolean.html", ready: true },
+          { id: "8.7", title: "Enumerated Types", tr: "Sıralı Liste (Enum) Tipleri", docs: "datatype-enum.html", ready: true },
+          { id: "8.8", title: "Geometric Types", tr: "Geometrik Tipler", docs: "datatype-geometric.html", ready: true },
+          { id: "8.9", title: "Network Address Types", tr: "Ağ Adresi Tipleri", docs: "datatype-net-types.html", ready: true },
+          { id: "8.10", title: "Bit String Types", tr: "Bit Dizisi Tipleri", docs: "datatype-bit.html", ready: true },
+          { id: "8.11", title: "Text Search Types", tr: "Metin Arama Tipleri", docs: "datatype-textsearch.html", ready: true },
+          { id: "8.12", title: "UUID Type", tr: "UUID Tipi", docs: "datatype-uuid.html", ready: true },
+          { id: "8.13", title: "XML Type", tr: "XML Tipi", docs: "datatype-xml.html", ready: true },
+          { id: "8.14", title: "JSON Types", tr: "JSON Tipleri", docs: "datatype-json.html", ready: true },
+          { id: "8.15", title: "Arrays", tr: "Diziler", docs: "arrays.html", ready: true },
+          { id: "8.16", title: "Composite Types", tr: "Bileşik Tipler", docs: "rowtypes.html", ready: true },
+          { id: "8.17", title: "Range Types", tr: "Aralık Tipleri", docs: "rangetypes.html", ready: true },
+          { id: "8.18", title: "Domain Types", tr: "Domain Tipleri", docs: "domains.html", ready: true },
+          { id: "8.19", title: "Object Identifier Types", tr: "Nesne Tanımlayıcı (OID) Tipleri", docs: "datatype-oid.html", ready: true },
+          { id: "8.20", title: "pg_lsn Type", tr: "pg_lsn Tipi", docs: "datatype-pg-lsn.html", ready: true },
+          { id: "8.21", title: "Pseudo-Types", tr: "Sözde Tipler", docs: "datatype-pseudo.html", ready: true },
+        ],
+      },
+      {
+        no: 9,
+        title: "Functions and Operators",
+        tr: "Fonksiyonlar ve Operatörler",
+        docs: "functions.html",
+        sections: [
+          { id: "9.0", title: "Overview: Which Functions?", tr: "Genel Bakış: Hangi Fonksiyonlar?", docs: "functions.html", ready: true },
+          { id: "9.1", title: "Logical Operators", tr: "Mantıksal Operatörler", docs: "functions-logical.html" },
+          { id: "9.2", title: "Comparison Functions and Operators", tr: "Karşılaştırma Fonksiyonları ve Operatörleri", docs: "functions-comparison.html" },
+          { id: "9.3", title: "Mathematical Functions and Operators", tr: "Matematik Fonksiyonları ve Operatörleri", docs: "functions-math.html" },
+          { id: "9.4", title: "String Functions and Operators", tr: "Metin Fonksiyonları ve Operatörleri", docs: "functions-string.html" },
+          { id: "9.7", title: "Pattern Matching", tr: "Desen Eşleme", docs: "functions-matching.html" },
+          { id: "9.8", title: "Data Type Formatting Functions", tr: "Biçimlendirme Fonksiyonları", docs: "functions-formatting.html" },
+          { id: "9.9", title: "Date/Time Functions and Operators", tr: "Tarih ve Saat Fonksiyonları", docs: "functions-datetime.html" },
+          { id: "9.17", title: "JSON Functions and Operators", tr: "JSON Fonksiyonları ve Operatörleri", docs: "functions-json.html" },
+          { id: "9.18", title: "Sequence Manipulation Functions", tr: "Sequence Fonksiyonları", docs: "functions-sequence.html" },
+          { id: "9.19", title: "Conditional Expressions", tr: "Koşul İfadeleri", docs: "functions-conditional.html" },
+          { id: "9.22", title: "Aggregate Functions", tr: "Toplama (Aggregate) Fonksiyonları", docs: "functions-aggregate.html" },
+          { id: "9.23", title: "Window Functions", tr: "Pencere (Window) Fonksiyonları", docs: "functions-window.html" },
+          { id: "9.25", title: "Subquery Expressions", tr: "Alt Sorgu İfadeleri", docs: "functions-subquery.html" },
+          { id: "9.26", title: "Row and Array Comparisons", tr: "Satır ve Dizi Karşılaştırmaları", docs: "functions-comparisons.html" },
+          { id: "9.27", title: "Set Returning Functions", tr: "Küme Döndüren Fonksiyonlar", docs: "functions-srf.html" },
+          { id: "9.28", title: "System Information Functions and Operators", tr: "Sistem Bilgisi Fonksiyonları", docs: "functions-info.html" },
+          { id: "9.29", title: "System Administration Functions", tr: "Sistem Yönetimi Fonksiyonları", docs: "functions-admin.html" },
+        ],
+      },
+      { no: 10, title: "Type Conversion", tr: "Tip Dönüşümü", docs: "typeconv.html" },
+      { no: 11, title: "Indexes", tr: "İndeksler", docs: "indexes.html" },
+      { no: 12, title: "Full Text Search", tr: "Tam Metin Arama", docs: "textsearch.html" },
+      { no: 13, title: "Concurrency Control", tr: "Eşzamanlılık Kontrolü", docs: "mvcc.html" },
+      { no: 14, title: "Performance Tips", tr: "Performans İpuçları", docs: "performance-tips.html" },
+      { no: 15, title: "Parallel Query", tr: "Paralel Sorgu", docs: "parallel-query.html" },
+    ],
+  },
+  {
+    id: "III",
+    title: "Server Administration",
+    tr: "Sunucu Yönetimi",
+    docs: "admin.html",
+    chapters: [
+      { no: 16, title: "Installation from Binaries", tr: "Hazır Paketten Kurulum", docs: "install-binaries.html" },
+      { no: 17, title: "Installation from Source Code", tr: "Kaynak Koddan Kurulum", docs: "installation.html" },
+      { no: 18, title: "Server Setup and Operation", tr: "Sunucu Kurulumu ve İşletimi", docs: "runtime.html" },
+      { no: 19, title: "Server Configuration", tr: "Sunucu Yapılandırması", docs: "runtime-config.html" },
+      { no: 20, title: "Client Authentication", tr: "İstemci Kimlik Doğrulama", docs: "client-authentication.html" },
+      { no: 21, title: "Database Roles", tr: "Veritabanı Rolleri", docs: "user-manag.html" },
+      { no: 22, title: "Managing Databases", tr: "Veritabanlarını Yönetmek", docs: "managing-databases.html" },
+      { no: 23, title: "Localization", tr: "Yerelleştirme", docs: "charset.html" },
+      { no: 24, title: "Routine Database Maintenance Tasks", tr: "Rutin Bakım İşleri", docs: "maintenance.html" },
+      { no: 25, title: "Backup and Restore", tr: "Yedekleme ve Geri Yükleme", docs: "backup.html" },
+      { no: 26, title: "High Availability, Load Balancing, and Replication", tr: "Yüksek Erişilebilirlik, Yük Dengeleme ve Replikasyon", docs: "high-availability.html" },
+      { no: 27, title: "Monitoring Database Activity", tr: "Veritabanı Etkinliğini İzleme", docs: "monitoring.html" },
+      { no: 28, title: "Reliability and the Write-Ahead Log", tr: "Güvenilirlik ve WAL", docs: "wal.html" },
+      { no: 29, title: "Logical Replication", tr: "Mantıksal Replikasyon", docs: "logical-replication.html" },
+      { no: 30, title: "Just-in-Time Compilation (JIT)", tr: "Anında Derleme (JIT)", docs: "jit.html" },
+      { no: 31, title: "Regression Tests", tr: "Regresyon Testleri", docs: "regress.html" },
+    ],
+  },
+];
+
+export const sectionHref = (id: string) => `/bolum/${id.replace(".", "/")}/`;
+
+export function findSection(id: string) {
+  for (const part of PARTS)
+    for (const ch of part.chapters)
+      for (const s of ch.sections ?? []) if (s.id === id) return { part, chapter: ch, section: s };
+  return null;
+}

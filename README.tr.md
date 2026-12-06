@@ -1,0 +1,85 @@
+# Muninn
+
+**Dokümanı oku. Resmini zihnine çiz.**
+
+> *Just the source.* — lxppyter
+
+Muninn, resmi PostgreSQL 19 dokümanının Türkçe anlatımıdır. Dokümanı bölüm bölüm, aynı sırayla izler ve her konuyu gerçek bir senaryo, etkileşimli görseller ve gerçek bir PostgreSQL 19 sunucusundan alınmış sorgu çıktılarıyla anlatır.
+
+*Muninn, İskandinav mitolojisinde Odin'in hafızayı temsil eden kuzgunudur: her gün dünyayı dolaşır ve gördüklerini geri getirir.*
+
+Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı izler ve sunucunun gerçekten ne döndürdüğünü gösterir.
+
+[English](README.md)
+
+![Muninn ana sayfa](docs/screenshots/ana-sayfa.png)
+
+## Neler var?
+
+- **Önce senaryo.** Her bölüm gerçek bir durumla açılır: bir hata, bir soru, bir iş isteği. Örnekleri beş sabit senaryo taşır: Sayfa kitapçısı, Cüzdan, Patili Veteriner, Martı Otel ve Hızlı Kargo.
+- **Yalnızca gerçek çıktı.** Hiçbir sonuç elle yazılmaz. Sitedeki her sorgu PostgreSQL 19'da çalıştırılır; çıktısı, hata mesajları dahil, olduğu gibi kaydedilip gösterilir.
+- **Etkileşimli görseller.** 30'dan fazla görsel (birleştirmeler, küme işlemleri, özyineleme, saat dilimleri, satır güvenliği, bölüm budama…) girdiyi değiştirip PostgreSQL'in ne yaptığını görmeni sağlar.
+- **Tuzaklar ve mülakat soruları.** Her bölüm sık yapılan bir hata, kısa bir özet ve örnek cevaplı bir mülakat sorusuyla biter.
+- **Doküman çok genişse seçerek.** 9. bölümden itibaren başlıklar, günlük işte kullanılan ve mülakatlarda sorulanlara göre seçilir; menü dokümanın numaralarını korur.
+
+![Ana sayfadaki bölümler](docs/screenshots/ana-sayfa-bolumler.png)
+
+![Bir ders sayfası: 8.5 Tarih ve Saat Tipleri](docs/screenshots/ders-sayfasi.png)
+
+## Durum
+
+| Kısım | Bölüm | Durum |
+|---|---|---|
+| II. SQL Dili | 4 SQL Sözdizimi | 3 / 3 |
+| | 5 Veri Tanımlama | 16 / 16 |
+| | 6 Veri İşleme | 4 / 4 |
+| | 7 Sorgular | 8 / 8 |
+| | 8 Veri Tipleri | 22 / 22 |
+| | 9 Fonksiyonlar ve Operatörler | devam ediyor |
+| | 10–15 | planlandı |
+| III. Sunucu Yönetimi | 16–31 | planlandı |
+
+## Teknolojiler
+
+- [Next.js 16](https://nextjs.org), statik export ile: site düz HTML, CSS ve JS'tir; çalışırken sunucu ya da veritabanı gerekmez
+- Ders sayfaları için [MDX](https://mdxjs.com), stil için [Tailwind CSS v4](https://tailwindcss.com)
+- Çıktıları üretmek için [node-postgres](https://node-postgres.com) ve yerel bir PostgreSQL 19 Docker konteyneri
+
+## Proje yapısı
+
+```text
+app/bolum/<bölüm>/<başlık>/page.mdx   ders sayfaları
+examples/<başlık>.sql                 sitede gösterilen bütün sorgular
+generated/                            PostgreSQL 19'dan kaydedilen çıktılar
+components/                           sayfa blokları ve etkileşimli görseller
+scripts/                              örnekleri çalıştırma, görsel verisini üretme ve kontrol
+lib/toc.ts                            içindekiler
+```
+
+## Yerelde çalıştırmak
+
+Gerekenler: Node.js 20+ ve Docker (yalnızca çıktıları yeniden üretmek için).
+
+```bash
+npm ci
+npm run dev          # http://localhost:3000
+```
+
+Site `generated/` içindeki kayıtlı çıktılardan derlenir; okumak ya da derlemek için Docker gerekmez.
+
+### Çıktıları yeniden üretmek
+
+```bash
+npm run examples -- 8.5   # tek bir başlığın örneklerini çalıştır
+npm run data              # bütün örnekleri çalıştır, görsel verisini üret ve kontrol et
+```
+
+`npm run data`, çalışmıyorsa `127.0.0.1:55419` adresine bağlı bir `postgres:19` konteyneri başlatır, her örneği temiz bir veritabanında çalıştırır ve bir sorgu sayfanın beklediğinden farklı davranırsa hata verir.
+
+### Derlemek
+
+```bash
+npm run build        # statik siteyi out/ klasörüne yazar
+```
+
+`out/` klasörü herhangi bir statik barındırma hizmetine yüklenebilir.

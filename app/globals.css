@@ -1,0 +1,227 @@
+@import "tailwindcss";
+
+/* Palette taken from lxppyter.github.io */
+@theme inline {
+  --color-ground: #0b0c0e;
+  --color-raised: #14161a;
+  --color-raised-2: #1a1d22;
+  --color-rule: #2b2f36;
+  --color-muted: #9299a3;
+  --color-pale: #e8eaed;
+  --color-signal: #e5484d;
+  --color-signal-deep: #b3262b;
+  --color-tint: #180d10;
+  --color-rose: #e5484d;
+  --color-danger: #ff8a8e;
+
+  /* token colours for SQL visuals */
+  --color-tk-keyword: #e5484d;
+  --color-tk-ident: #e8eaed;
+  --color-tk-qident: #f5b971;
+  --color-tk-string: #8bd5a6;
+  --color-tk-number: #7fb4ff;
+  --color-tk-bits: #6fd3d3;
+  --color-tk-operator: #ff9e64;
+  --color-tk-special: #9299a3;
+  --color-tk-param: #c39bff;
+  --color-tk-comment: #5f6672;
+
+  --font-serif: var(--font-playfair);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains);
+}
+
+html {
+  background: var(--color-ground);
+  color: var(--color-pale);
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* JetBrains Mono joins => into one arrow glyph; in a SQL guide the reader
+   must see the two characters they will actually type. */
+.font-mono,
+code,
+pre,
+kbd {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+::selection {
+  background: #e5484d55;
+}
+
+/* Scrollbars: a thin dark track with a dim thumb that turns red on hover,
+   instead of the system's light grey bar. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2b2f36 transparent;
+}
+html {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3f47 var(--color-ground);
+}
+/* Safari and older Chromium ignore scrollbar-color. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #2b2f36;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #e5484d;
+  background-clip: padding-box;
+}
+
+/* Desktop sidebar can be hidden; the choice is kept in localStorage. */
+html[data-sidebar="closed"] .site-sidebar {
+  display: none;
+}
+
+
+/* Subtle grid, like a blueprint */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, #2b2f3633 1px, transparent 1px),
+    linear-gradient(to bottom, #2b2f3633 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@layer components {
+/* Long-form lesson text */
+.prose-lesson {
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  color: #d4d7dc;
+}
+.prose-lesson > * + * {
+  margin-top: 1.1rem;
+}
+.prose-lesson h2 {
+  font-family: var(--font-serif), serif;
+  font-size: 2.1rem;
+  line-height: 1.15;
+  color: var(--color-pale);
+  margin-top: 4.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-rule);
+}
+.prose-lesson h3 {
+  font-family: var(--font-serif), serif;
+  font-size: 1.5rem;
+  color: var(--color-pale);
+  margin-top: 2.75rem;
+}
+.prose-lesson h4 {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.8rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-signal);
+  margin-top: 2rem;
+}
+.prose-lesson a:not(.not-prose *) {
+  color: var(--color-pale);
+  text-decoration: underline;
+  text-decoration-color: var(--color-signal);
+  text-underline-offset: 3px;
+}
+.prose-lesson strong {
+  color: var(--color-pale);
+  font-weight: 600;
+}
+.prose-lesson em {
+  font-family: var(--font-serif), serif;
+  font-style: italic;
+  color: var(--color-pale);
+}
+.prose-lesson ul:not(.not-prose *) {
+  list-style: none;
+  padding-left: 0;
+}
+.prose-lesson ul > li:not(.not-prose *) {
+  position: relative;
+  padding-left: 1.4rem;
+  margin-top: 0.45rem;
+}
+.prose-lesson ul > li:not(.not-prose *)::before {
+  content: "";
+  position: absolute;
+  left: 0.2rem;
+  top: 0.8em;
+  width: 0.45rem;
+  height: 1px;
+  background: var(--color-signal);
+}
+.prose-lesson ol:not(.not-prose *) {
+  list-style: decimal;
+  padding-left: 1.4rem;
+}
+.prose-lesson ol > li:not(.not-prose *) {
+  margin-top: 0.45rem;
+  padding-left: 0.3rem;
+}
+.prose-lesson ol > li:not(.not-prose *)::marker {
+  color: var(--color-signal);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.85em;
+}
+.prose-lesson :not(pre) > code:not(.not-prose *) {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.86em;
+  background: var(--color-raised-2);
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+  color: #f0f1f3;
+  overflow-wrap: break-word;
+}
+.prose-lesson table:not(.not-prose *) {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+.prose-lesson th:not(.not-prose *) {
+  text-align: left;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  font-weight: 400;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--color-rule);
+}
+.prose-lesson td:not(.not-prose *) {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid #2b2f3688;
+  vertical-align: top;
+}
+/* Three text columns must still fit a 375px phone. */
+@media (max-width: 640px) {
+  .prose-lesson table:not(.not-prose *) {
+    font-size: 0.85rem;
+  }
+  .prose-lesson th:not(.not-prose *) {
+    letter-spacing: 0.04em;
+    font-size: 0.66rem;
+  }
+  .prose-lesson th:not(.not-prose *),
+  .prose-lesson td:not(.not-prose *) {
+    padding: 0.5rem 0.4rem;
+  }
+}
+}

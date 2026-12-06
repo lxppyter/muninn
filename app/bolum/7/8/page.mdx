@@ -1,0 +1,163 @@
+export const metadata = {
+  title: "7.8 WITH Sorguları (Ortak Tablo İfadeleri)",
+  description: "WITH ile sorguyu adlandırılmış adımlara bölmek, WITH RECURSIVE ile ağaç ve graf gezmek, SEARCH ve CYCLE, MATERIALIZED ve NOT MATERIALIZED, WITH içinde INSERT, UPDATE ve DELETE.",
+};
+
+<Baslik
+  id="7.8"
+  lead="WITH, büyük bir sorguyu adlandırılmış yardımcı sorgulara böler. Her biri, yalnızca o sorgu süresince var olan geçici bir tablo gibi kullanılır. Bunlara ortak tablo ifadesi (CTE, common table expression) denir."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da dört farklı iş var:
+- Yoğun şehirlerin raporu birkaç adımda hesaplanıyor.
+- Merkezler bir hiyerarşi oluşturuyor: genel müdürlük, bölgeler, aktarma merkezleri, şubeler.
+- Şehirler arası hatlar döngü içeriyor: İzmir'den yine İstanbul'a dönülebiliyor.
+- Teslim edilen gönderiler her gece arşive taşınıyor.
+
+Dördünün de aracı WITH.
+</Senaryo>
+
+<Sql id="7.8/kurulum" title="Merkezler, hatlar, gönderiler" />
+
+## WITH içinde SELECT
+
+Yoğun şehirler, toplam ağırlığı şehir ortalamasının üstünde olan şehirlerdir. Rapor iki ara adımla yazılır; her adımın bir adı var ve sonraki adımlar onu bir tablo gibi kullanır:
+
+<Sql id="7.8/adimlar" title="İki adımlı rapor" caption="sehir_toplam iki kez kullanıldı: yogun_sehir içinde hem FROM'da hem alt sorguda." />
+
+Aynı sorgu iç içe alt sorgularla da yazılabilirdi. WITH'in kazancı okunabilirliktir: sorgu yukarıdan aşağıya, adım adım okunur.
+
+## Özyinelemeli sorgular
+
+`WITH RECURSIVE`, bir CTE'nin **kendine** başvurmasına izin verir. Biçim hep aynıdır: özyinelemesiz bir başlangıç kısmı, `UNION [ALL]`, ve CTE'nin kendisine başvuran özyinelemeli kısım.
+
+<Sql id="7.8/sayac" title="1'den 5'e" />
+
+RECURSIVE yazmayı unutursan, PostgreSQL hata mesajında bunu hatırlatır:
+
+<Sql id="7.8/recursive-unutma" title="RECURSIVE olmadan" />
+
+Adı özyineleme olsa da çalışma biçimi aslında **yinelemedir**:
+1. Başlangıç kısmı bir kez çalışır. Sonucu çıktıya eklenir ve **çalışma tablosu** olur.
+2. Özyinelemeli kısım, CTE adının yerine yalnızca çalışma tablosunu koyarak çalışır. Ürettiği satırlar çıktıya eklenir ve yeni çalışma tablosu olur.
+3. Çalışma tablosu boş kalana kadar 2. adım tekrarlanır.
+
+`UNION ALL` yerine `UNION` yazılırsa, her adımda tekrar eden satırlar atılır.
+
+### Ağaç gezmek
+
+Marmara Bölge ve altındaki bütün merkezler:
+
+<Sql id="7.8/agac" title="Bir merkezin altındakiler" />
+
+Her satıra geldiği yolu bir dizi olarak taşımak, hiyerarşiyi okunur kılar:
+
+<Sql id="7.8/yol" title="Genel müdürlükten şubeye" />
+
+### Arama sırası: SEARCH
+
+Özyinelemeli sorgunun çıktısı adım adım üretilir: önce bütün bölgeler, sonra bütün aktarma merkezleri. Buna **genişlik öncelikli** sıra denir. **Derinlik öncelikli** sırada ise bir dalın sonuna kadar inilir, sonra öbür dala geçilir. `SEARCH` yan tümcesi istenen sırayı veren bir kolon ekler:
+
+<Sql id="7.8/search-derinlik" title="SEARCH DEPTH FIRST" caption="Marmara'nın bütün dalı bitmeden Ege'ye geçilmedi." />
+
+<Sql id="7.8/search-genislik" title="SEARCH BREADTH FIRST" caption="Seviye seviye: önce bölgeler, sonra aktarma merkezleri, sonra şubeler." />
+
+SEARCH yalnızca bir sıralama kolonu ekler; bu sırayı görmek için yine de `ORDER BY` gerekir.
+
+<RecursionSteps />
+
+### Döngüler: CYCLE
+
+Hatlar bir ağaç değil, bir **graf**: İstanbul → Bursa → İzmir → İstanbul bir döngü. Özyinelemeli kısım her adımda yeni satır üretmeye devam eder ve sorgu hiç bitmez. Aşağıdaki sorgu bitti, çünkü dıştaki `LIMIT` yeterli satır gelince durdu; İstanbul'un yeniden göründüğüne dikkat et:
+
+<Sql id="7.8/dongu-limit" title="Döngü, LIMIT ile kesildi" caption="Satırların sırası tanımlı değil; burada adım sırasıyla geldiler." />
+
+<Tuzak>
+**LIMIT, sonsuz özyinelemeye karşı bir güvence değildir.** LIMIT yalnızca dıştaki sorgu satırları sırayla tükettiği için işe yaradı. Dış sorgu satırları sıralasaydı ya da başka bir tabloyla birleştirseydi, önce bütün satırları isterdi ve sorgu yine hiç bitmezdi. Döngü içerebilecek her veride döngüyü sorgunun kendisinde engelle.
+</Tuzak>
+
+Klasik yol, ziyaret edilen düğümleri bir dizide taşımak ve onlara geri dönmemektir:
+
+<Sql id="7.8/dongu-elle" title="Ziyaret edilen şehirlere dönme" />
+
+`CYCLE` yan tümcesi bunu kendisi yapar. Yolu bir kolonda tutar ve bir satır, yolunda zaten bulunan bir şehre dönerse onu `dongu = true` ile işaretleyip bir daha genişletmez:
+
+<Sql id="7.8/cycle" title="CYCLE sehir SET dongu USING yol" caption="İki satır İstanbul'a geri döndü ve işaretlendi; sorgu orada durdu." />
+
+## Somutlaştırma: MATERIALIZED
+
+Bir CTE yalnızca bir kez kullanılıyorsa, özyinelemeli değilse ve yan etkisi yoksa, PostgreSQL onu dış sorgunun içine katar. Böylece dıştaki `WHERE` koşulu CTE'nin içine iner ve indeks kullanılabilir:
+
+<Sql id="7.8/inline" title="Varsayılan: içe katıldı" caption="CTE planda yok; doğrudan birincil anahtar indeksi kullanıldı." />
+
+`MATERIALIZED`, CTE'nin önce ayrı olarak hesaplanmasını zorlar. Koşul artık içeri inemez; bütün tablo okunur, sonra süzülür:
+
+<Sql id="7.8/materialized" title="MATERIALIZED" />
+
+Tersine, birden çok kez kullanılan bir CTE varsayılan olarak bir kez hesaplanır. Bu, pahalı bir hesabı tekrarlamamak için iyidir; ama her kullanımda farklı bir koşul varsa, `NOT MATERIALIZED` her kullanımın kendi koşuluyla ayrı çalışmasını sağlar.
+
+<Tuzak>
+**Eski "optimizasyon bariyeri" alışkanlığı.** PostgreSQL 12'den önce her CTE somutlaştırılırdı ve WITH, planlayıcıyı bir sorgunun parçalarını ayrı çalıştırmaya zorlamanın bilinen yoluydu. Bugün varsayılan davranış farklı. Eski bir sorgu bu davranışa güveniyorsa, açıkça `MATERIALIZED` yazmak gerekir.
+</Tuzak>
+
+## WITH içinde veri değiştirmek
+
+WITH içinde `INSERT`, `UPDATE`, `DELETE` ve `MERGE` de kullanılabilir. Gönderileri arşive tek komutla taşımak:
+
+<Sql id="7.8/arsivle" title="DELETE ... RETURNING, sonra INSERT" />
+
+<Sql id="7.8/arsiv-sonrasi" title="Sonuç" caption="Taşıma ve silme tek komutta, tek işlemde yapıldı: ya ikisi birden olur ya hiçbiri." />
+
+WITH içindeki bütün ifadeler **aynı anlık görüntüyle** (snapshot) çalışır. Birbirlerinin tablolarda yaptığı değişiklikleri göremezler; aralarındaki tek iletişim yolu `RETURNING`'dir:
+
+<Sql id="7.8/ayni-anlik" title="UPDATE'in değişikliği dış sorguda görünmüyor" caption="Dış sorgu gonderi'de hâlâ eski ağırlığı (0.5) görüyor; yeni değer yalnızca RETURNING'den geldi." />
+
+Veri değiştiren bir CTE, dış sorgu onu okumasa da **tamamen** çalışır:
+
+<Sql id="7.8/kullanilmayan" title="Okunmayan DELETE" caption="sil hiç kullanılmadı, ama arşiv boşaldı." />
+
+<Tuzak>
+**Aynı satırı iki kez değiştirmek.** WITH içindeki iki ifade aynı satırı güncellemeye ya da silmeye çalışırsa yalnızca biri uygulanır ve hangisinin uygulanacağı tahmin edilemez. Bir satırı tek bir ifadenin değiştireceği şekilde tasarla.
+</Tuzak>
+
+<Derin title="Kurallar ve sınırlar">
+- Veri değiştiren bir WITH yalnızca en üst seviyede yazılabilir; bir alt sorgunun içindeki WITH'te kullanılamaz.
+- Özyinelemeli kısımda toplama fonksiyonu kullanılamaz ("aggregate functions are not allowed in a recursive query's recursive term"). CTE'ye bir dış birleşimin (LEFT JOIN gibi) içinden de başvurulamaz. Özyinelemeli kısım her adımda yalnızca çalışma tablosunu gördüğü için bu tür işlemler anlamlı bir sonuç vermezdi.
+- `UNION` (ALL'suz), tamamen aynı satırlar tekrar ettiğinde döngüyü durdurur. Ama satırda yol ya da toplam süre gibi değişen bir kolon varsa satırlar hiç tekrar etmez; o zaman CYCLE ya da yol dizisi gerekir.
+- `CYCLE`, yol kolonunu satır tiplerinden oluşan bir dizi olarak tutar. Derin bir grafta bu dizi büyür; çok büyük graflarda bu maliyeti hesaba kat.
+</Derin>
+
+<Zihin title="Zihnindeki resim: kargonun gece vardiyası">
+- **WITH:** Vardiya planı. Her adımın bir adı var ve sonraki adım önceki adımın listesini kullanıyor.
+- **WITH RECURSIVE:** "Bugün gelen paketlerin bir sonraki durağını yaz; yarın o listeden devam et." Liste boş kalınca iş biter.
+- **CYCLE:** Paketin üstündeki durak damgaları. Aynı damga ikinci kez basılacaksa paket döngüye girmiştir.
+- **WITH içinde DELETE + INSERT:** Rafı boşaltıp arşive taşımak tek bir iş emri: ya hepsi olur ya hiçbiri.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- WITH, sorguyu adlandırılmış adımlara böler. Bir CTE yalnızca o sorgu boyunca vardır.
+- WITH RECURSIVE: başlangıç kısmı, UNION [ALL], özyinelemeli kısım. Çalışma tablosu boş kalınca durur.
+- SEARCH DEPTH / BREADTH FIRST sıralama kolonu ekler; sıra için yine ORDER BY gerekir.
+- Döngü içerebilecek veride CYCLE kullan ya da yolu dizide taşı. LIMIT güvenilir bir koruma değildir.
+- Tek kullanılan, yan etkisiz CTE dış sorguya katılır. MATERIALIZED ve NOT MATERIALIZED bunu değiştirir.
+- WITH içinde INSERT / UPDATE / DELETE / MERGE yazılabilir. Hepsi aynı anlık görüntüyü görür, aralarındaki tek iletişim RETURNING'dir ve okunmasalar da tamamen çalışırlar.
+</Ozet>
+
+<Mulakat>
+**"Bir çalışan tablosunda her çalışanın yöneticisi ust_id kolonunda. Bir yöneticinin altındaki herkesi nasıl bulursun?"**
+
+"WITH RECURSIVE ile. Başlangıç kısmı yöneticinin kendisini seçer. Özyinelemeli kısım, çalışan tablosunu CTE ile ust_id = CTE.id koşuluyla birleştirerek bir alt seviyeyi bulur. PostgreSQL bunu çalışma tablosu boş kalana kadar tekrarlar. Seviyeyi bir sayaçla, geldiği yolu bir diziyle taşırım. Veride döngü olabilecekse, örneğin yanlışlıkla iki kişi birbirinin yöneticisi yapılmışsa, CYCLE yan tümcesi eklerim; yoksa sorgu hiç bitmez."
+</Mulakat>
+
+<Mulakat>
+**"CTE'ler performansı kötüleştirir mi?"**
+
+"PostgreSQL 12'den önce her CTE ayrı hesaplanırdı ve dıştaki koşullar içeri inemezdi; bu yüzden 'CTE bir optimizasyon bariyeridir' denirdi. 12'den beri, bir kez kullanılan ve yan etkisi olmayan bir CTE dış sorguya katılır ve alt sorgu gibi optimize edilir. Birden çok kez kullanılan CTE ise bir kez hesaplanır. İkisini de MATERIALIZED ve NOT MATERIALIZED ile değiştirebilirim. Bir sorgu yavaşsa EXPLAIN'de CTE Scan olup olmadığına bakarım."
+</Mulakat>
+
+<Kaynak page="queries-with.html" label="7.8 WITH Queries (Common Table Expressions)" />
+
+<Gezinti id="7.8" />

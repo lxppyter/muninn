@@ -1,0 +1,230 @@
+export const metadata = {
+  title: "5.11 Şemalar",
+  description: "Bir veritabanının içindeki ad alanları: CREATE SCHEMA, nitelikli adlar, public şeması, search_path, pg_catalog, şema yetkileri ve güvenli kullanım desenleri.",
+};
+
+<Baslik
+  id="5.11"
+  lead="Bir PostgreSQL kümesinde birden fazla veritabanı, her veritabanında birden fazla şema (schema), her şemada tablolar ve diğer nesneler bulunur. Şema, veritabanının içindeki bir klasör gibidir: aynı ad farklı şemalarda tekrar kullanılabilir. Bir bağlantı yalnızca tek bir veritabanını görür, ama o veritabanındaki bütün şemalara (yetkisi varsa) erişebilir."
+/>
+
+<Senaryo>
+**Martı Otel**'in ön büro ekibi ve restoranı aynı veritabanını kullanmaya karar verdi. Bir sorun var: iki ekibin de `fatura` adında bir tablosu var. Ön büronunki oda faturaları, restoranınki masa adisyonları.
+
+Tabloların adını `on_buro_fatura` ve `restoran_fatura` diye değiştirmek yerine, her ekibe kendi **şemasını** vereceksin. Sonra şu soruların cevabını bulacaksın: Bir sorguda yalnızca `fatura` yazınca hangisi gelir? Yeni tablo nereye gider? Restoran personeli ön büronun tablolarını görebilir mi?
+</Senaryo>
+
+Doküman şema kullanmak için üç sebep sayıyor: birçok kullanıcının bir veritabanını birbirini rahatsız etmeden paylaşması, nesneleri mantıksal gruplara ayırmak ve üçüncü taraf uygulamaları kendi adlarıyla çakışmayacak ayrı bir yere koymak.
+
+## Şema oluşturmak
+
+Bir şemadaki nesneye `sema.nesne` biçiminde **nitelikli ad** (qualified name) ile erişilir:
+
+<Sql id="5.11/semalar" title="İki şema, iki fatura tablosu" caption="Aynı adlı iki tablo, farklı şemalarda sorunsuz yaşıyor." />
+
+Veritabanındaki bütün şemalar `pg_namespace` katalogunda:
+
+<Sql id="5.11/sema-listesi" title="Veritabanının şemaları" caption="Bizim iki şemamız dışındakiler her veritabanında hazır gelir. public'in sahibi pg_database_owner: veritabanının sahibi kimse o." />
+
+Bir şemanın içinde aynı türden iki nesne aynı adı taşıyamaz. Doküman şunu da hatırlatıyor: tablolar, sequence'lar, indeksler ve görünümler **aynı ad alanını** paylaşır, yani bir şemada `fatura` adında hem bir tablo hem bir indeks olamaz.
+
+Şemayı belirtmeden yazarsak:
+
+<Sql id="5.11/nitelenmemis-hata" title="Şemasız fatura" caption="İki fatura tablosu da var, ama PostgreSQL hiçbirini bulamadı. Sebebi birazdan: arama yolu." />
+
+### Üç parçalı ad
+
+SQL standardına uymak için `veritabani.sema.tablo` biçimi de kabul edilir, ama veritabanı adı **bağlı olduğun** veritabanı olmak zorunda. Örneklerimiz `ex_5_11` adlı bir veritabanında çalışıyor:
+
+<Sql id="5.11/uc-parcali" title="Bağlı olunan veritabanının adıyla" />
+
+<Sql id="5.11/baska-veritabani" title="Başka bir veritabanının adıyla" caption="Şemalar arasında geçiş serbest, veritabanları arasında yok. Başka bir veritabanına erişmek için dblink ya da postgres_fdw gibi eklentiler gerekir (5.14)." />
+
+### Kurallar
+
+`pg_` ile başlayan adlar sisteme ayrılmış:
+
+<Sql id="5.11/pg-onek" title="pg_ önekli şema" />
+
+Şema, işletim sistemindeki klasörlere benzer ama **iç içe olamaz**. İçi boş değilse silinemez:
+
+<Sql id="5.11/bos-degil" title="İçi dolu şemayı silmek" />
+
+`CASCADE` içindeki her şeyi de siler. Bağımlılık takibi 5.16'nın konusu:
+
+<Sql id="5.11/cascade" title="DROP SCHEMA ... CASCADE" caption="Tablo ve ona bağlı görünüm şemayla birlikte silindi; NOTICE kaç nesnenin gittiğini söylüyor." />
+
+## public şeması
+
+Şema belirtmeden oluşturulan her nesne `public` adlı şemaya gider. Her yeni veritabanında bu şema hazır gelir:
+
+<Sql id="5.11/public-esdeger" title="CREATE TABLE duyuru ile CREATE TABLE public.kampanya" caption="İkisi aynı yere gitti." />
+
+## Arama yolu: search_path
+
+Nitelikli olmayan bir ad yazdığında PostgreSQL onu **arama yolundaki** (search path) şemalarda, sırayla arar. İlk bulduğunu kullanır. Yolda hiçbir şemada yoksa, başka bir şemada aynı adlı tablo olsa bile hata verir. Varsayılan yol:
+
+<Sql id="5.11/search-path" title="SHOW search_path" />
+
+- `"$user"`: o anki kullanıcıyla aynı adı taşıyan şema. Böyle bir şema yoksa atlanır.
+- `public`: public şeması.
+
+Yolun **var olan** ilk şeması **geçerli şemadır** (current schema). `CREATE TABLE` şema belirtilmezse tabloyu oraya koyar:
+
+<Sql id="5.11/current-schema" title="Geçerli şema" caption="postgres adında bir şema olmadığı için $user atlandı ve geçerli şema public oldu. Gerçek yolun başında pg_catalog var; birazdan." />
+
+Yolu değiştirelim:
+
+<Sql id="5.11/yol-degistir" title="SET search_path TO restoran, public" caption="Şemasız fatura artık restoranın adisyonları. Şemasız oluşturulan masa tablosu da restoran şemasına gitti." />
+
+İki şemada da aynı ad varsa sıra kazanır:
+
+<Sql id="5.11/ilk-eslesen" title="Önce on_buro" caption="Aynı sorgu, bu kez ön büronun faturaları." />
+
+Yolda olmayan bir şemadaki tablo, adı benzersiz olsa da bulunamaz:
+
+<Sql id="5.11/yolda-yok" title="misafir yolda değil" />
+
+Yolda hiç var olan şema yoksa, yeni nesne koyacak yer de yoktur:
+
+<Sql id="5.11/yer-yok" title="Var olmayan şemadan oluşan yol" />
+
+Aşağıda arama yolunu kendin kur. Rol `selin` ve onun adında bir şema var, yani `"$user"` burada boşa düşmüyor. Şemalara tıkladığın sırayla yola eklenirler:
+
+<SearchPathLab />
+
+<Tuzak>
+**`SET search_path` yalnızca o oturumu etkiler.** Uygulamanın bağlantı havuzu (connection pool) bir bağlantıda yolu değiştirip havuza geri verirse, o bağlantıyı alan bir sonraki istek beklemediği tablolara gider. Yol değiştirilecekse işlem içinde `SET LOCAL` kullan ya da rolün varsayılanını ayarla (aşağıda).
+</Tuzak>
+
+## pg_catalog
+
+Sistem tabloları ve bütün yerleşik tipler, fonksiyonlar ve operatörler `pg_catalog` şemasında. Bu şema yolda yazılı olmasa da **her zaman ilk** aranır. Bu yüzden `public`'e `now()` adında bir fonksiyon koymak yerleşik olanı değiştirmez:
+
+<Sql id="5.11/pg-catalog-once" title="public.now() oluşturmak" caption="Hâlâ gerçek saat geliyor." />
+
+`pg_catalog` yola **açıkça** yazılırsa yazıldığı yerde aranır. Sona koyarsan kendi adların yerleşik adları ezer:
+
+<Sql id="5.11/pg-catalog-sonra" title="pg_catalog sonda" />
+
+Doküman bir uyarı ekliyor: kendi tablolarına `pg_` ile başlayan adlar verme. İleride bir sürüm aynı adla bir sistem tablosu eklerse, nitelikli olmayan sorgun onu bulur.
+
+Operatörler de şemalarda yaşar. Nitelikli bir operatör yazmak için özel bir sözdizimi gerekir; doküman da bunun ne kadar çirkin olduğunu kabul ediyor:
+
+<Sql id="5.11/operator" title="OPERATOR(pg_catalog.+)" />
+
+## Şemalar ve yetkiler
+
+5.9'daki yetkilerin bir katmanı daha var. Bir şemadaki nesneye erişmek için önce **şemanın** `USAGE` yetkisi gerekir:
+
+<Sql id="5.11/roller" title="Restoran personeli" caption="Tabloyu okuma yetkisi var, şemaya girme yetkisi yok." />
+
+<Sql id="5.11/usage-yok" title="Şemaya girmeden tabloyu okumak" />
+
+<Tuzak>
+**Tabloya GRANT vermek yetmez, şemaya da USAGE vermek gerekir.** "permission denied for schema" hatası, tablonun değil kapının kilitli olduğunu söyler. public şemasında bu sorunu hiç yaşamazsın, çünkü orada herkesin USAGE'ı var. Tabloları kendi şemana taşıdığın gün yaşarsın.
+</Tuzak>
+
+<Sql id="5.11/usage-ver" title="GRANT USAGE ON SCHEMA" />
+
+`USAGE` içeri girmeyi sağlar; yeni nesne oluşturmak için `CREATE` gerekir:
+
+<Sql id="5.11/create-yok" title="Şemada tablo oluşturmak" />
+
+public şemasının yetkileri:
+
+<Sql id="5.11/public-acl" title="public'in ACL'si" caption="Veritabanının sahibinin U (USAGE) ve C (CREATE) yetkisi var; PUBLIC'in yalnızca U. PostgreSQL 15'ten önce PUBLIC'in burada C yetkisi de vardı." />
+
+PostgreSQL 14 ya da daha eski bir sürümden yükseltilmiş veritabanlarında bu eski ayar durmaya devam eder. Doküman o durumda şunu öneriyor:
+
+```sql
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+```
+
+Buradaki ilk `public` şemanın adı, ikinci `PUBLIC` ise "herkes" anlamındaki anahtar kelime.
+
+## Kullanım desenleri
+
+### Her kullanıcıya kendi şeması
+
+`CREATE SCHEMA AUTHORIZATION` şemayı başka bir role ait olarak oluşturur. Şema adı yazılmazsa rolün adını alır:
+
+<Sql id="5.11/authorization" title="Selin'in şeması" />
+
+Varsayılan yolun başındaki `"$user"` artık bir anlam taşıyor:
+
+<Sql id="5.11/kendi-semasi" title="Selin olarak" caption="Selin'in geçerli şeması kendi şeması. Şema belirtmeden oluşturduğu tablo oraya gitti." />
+
+### Neden önemli: başkasının yazabildiği bir şema
+
+Doküman arama yolu hakkında sert bir uyarı yapıyor: bir şemayı yoluna eklemek, o şemada `CREATE` yetkisi olan **herkese güvenmek** demek. Sebebini görelim. Misafir adları `varchar`. Birisi public'e `varchar` alan bir `lower` fonksiyonu koyuyor:
+
+<Sql id="5.11/truva" title="public.lower(varchar)" caption="pg_catalog önce aranmasına rağmen sahte fonksiyon çalıştı." />
+
+Neden? Yerleşik `lower` `text` alıyor. `varchar` için **tam uyan** bir fonksiyon public'te var, ve PostgreSQL dönüşüm gerektirmeyen eşleşmeyi tercih eder (fonksiyon çözümleme kuralları 10.3'te). Bu fonksiyon `'ele geçirildi'` döndürmek yerine, onu çağıranın yetkileriyle başka işler de yapabilirdi.
+
+<Sql id="5.11/truva-bos-yol" title="Boş arama yolu ile" caption="Yol boşken yalnızca pg_catalog aranır; gerçek lower çalıştı." />
+
+<Tuzak>
+**PostgreSQL 14 ve öncesinde herkes public'e nesne koyabiliyordu.** O sürümlerden yükseltilmiş bir veritabanında, yalnızca bağlanma yetkisi olan bir kullanıcı, yukarıdaki gibi bir fonksiyonla süper kullanıcının sorgularını ele geçirebilir. Yükseltmeden sonra `public` şemasının ACL'sine bak. `SECURITY DEFINER` fonksiyonlarda ise her zaman `SET search_path = ''` (ya da yalnızca güvenilir şemalar) kullan.
+</Tuzak>
+
+Doküman üç desen tarif ediyor:
+
+| Desen | Nasıl | Güvenli mi? |
+|---|---|---|
+| Kullanıcıya özel şema | Hiçbir şemada PUBLIC'in CREATE'i yok, her kullanıcının kendi adında şeması var. PG15+'ın varsayılanı. | Evet |
+| public yoldan çıkar | `ALTER ROLE ALL SET search_path = "$user"`, public'e herkes yazabilir, yalnızca nitelikli adla erişilir. | Evet, ama public'teki fonksiyon çağrıları güvenilmez |
+| Varsayılan yol, public'e herkes yazar | Şemalar yokmuş gibi çalışmak. PG14 ve öncesinin varsayılanı. | **Hiçbir zaman** |
+
+İlk iki desen de bir koşulla güvenli: güvenilmeyen bir kullanıcı veritabanının sahibi olmamalı ya da ilgili rollerde `ADMIN OPTION` almamalı. Hangi deseni seçersen seç, paylaşılan uygulamaları (ortak tablolar, eklentiler) ayrı şemalara koy ve yetkileri ona göre ver.
+
+Bir rolün her bağlantıda kullanacağı yolu kalıcı olarak ayarlayabilirsin:
+
+<Sql id="5.11/rol-varsayilan-yol" title="ALTER ROLE ... SET search_path" caption="Restoran personeli bundan sonraki her bağlantıda yalnızca restoran şemasında arar. Ayar bir sonraki bağlantıda etkinleşir." />
+
+<Derin title="Taşınabilirlik">
+SQL standardında bir şemanın içindeki nesnelerin farklı sahipleri olamaz; bazı veritabanlarında şema adı kullanıcı adıyla aynı olmak zorundadır. Bu yüzden birçok kişi nitelikli adları `kullanici.tablo` olarak düşünür. PostgreSQL'de her kullanıcıya kendi şemasını verirsen aynı davranışı elde edersin.
+
+Standartta `public` şeması yoktur. En yüksek uyum için doküman public'i kullanmamayı öneriyor. Şemaları hiç desteklemeyen sistemlere taşınabilirlik gerekiyorsa da şema kullanmamak gerekir.
+</Derin>
+
+<Zihin title="Zihnindeki resim: otelin kat planı">
+Veritabanı otel binası, şemalar katlar. Ön büro katında da restoran katında da "fatura" yazan bir dolap var; ikisi farklı dolap.
+
+- **Nitelikli ad**, kat numarasıyla birlikte verilen tarif: "2. kattaki fatura dolabı".
+- **search_path**, asansörün durduğu katların listesi. Sadece "fatura dolabı" dersen asansör listedeki ilk katta durur ve orada ilk bulduğun dolabı açarsın.
+- **pg_catalog**, binanın zemin katı: asansör her yolculukta önce oraya uğrar.
+- **USAGE**, kata çıkabilme izni. Dolabın anahtarı (tablo yetkisi) cebinde olsa da kata çıkamıyorsan işe yaramaz.
+- **Herkesin yazabildiği bir kat** listede olursa, birisi oraya senin aradığın adla sahte bir dolap koyabilir.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Küme → veritabanı → **şema** → nesne. Bağlantı tek bir veritabanını görür, ama içindeki bütün şemalara erişebilir.
+- Aynı ad farklı şemalarda kullanılabilir. Tablo, sequence, indeks ve görünüm aynı ad alanını paylaşır.
+- `sema.tablo` nitelikli addır. `veritabani.sema.tablo` yalnızca bağlı olunan veritabanı için geçer.
+- Şema belirtilmeyen nesne `public`'e gider. `pg_` öneki sisteme ayrılmış. Dolu şema `CASCADE` olmadan silinmez.
+- **search_path** nitelikli olmayan adları çözer: ilk eşleşme kazanır, yolda yoksa hata. Varsayılan `"$user", public`. Yolun var olan ilk şeması, `CREATE`'in hedefi.
+- `pg_catalog` yazılmasa da **önce** aranır. Ama başka bir şemadaki **daha iyi eşleşen** bir fonksiyon yine de kazanabilir.
+- Şemadaki nesneye erişmek için şemada **USAGE**, nesne oluşturmak için **CREATE** gerekir.
+- PG15+: public'te yalnızca veritabanı sahibi CREATE yapabilir. Eski sürümden yükseltilenlerde bunu kontrol et.
+- Güvenli desen: her kullanıcıya kendi şeması (`CREATE SCHEMA AUTHORIZATION`), herkesin yazabildiği şemayı yola koyma.
+</Ozet>
+
+<Mulakat>
+**"search_path neden bir güvenlik konusudur?"**
+
+"Nitelikli olmayan her tablo, fonksiyon ve operatör adı search_path'e göre çözülür. Yolda, başka kullanıcıların nesne oluşturabildiği bir şema varsa, o kullanıcı benim çağırdığım bir fonksiyonla aynı adlı ama daha iyi eşleşen bir fonksiyon oluşturabilir; örneğin varchar alan bir lower. pg_catalog önce aransa bile PostgreSQL tam eşleşmeyi tercih eder ve sahte fonksiyon benim yetkilerimle çalışır. Bu yüzden PG15'te public'teki CREATE yetkisi PUBLIC'ten alındı. Yükseltilmiş veritabanlarında bunu elle yaparım, SECURITY DEFINER fonksiyonlara SET search_path eklerim ve kritik betiklerde nitelikli adlar kullanırım."
+</Mulakat>
+
+<Mulakat>
+**"Bir kullanıcıya bir tabloda SELECT verdin ama 'permission denied for schema' alıyor. Ne eksik?"**
+
+"Şemanın USAGE yetkisi. PostgreSQL'de bir nesneye ulaşmak için önce onu içeren şemaya girebilmek gerekir. public şemasında herkesin USAGE'ı olduğu için bu genelde fark edilmez; tablolar başka bir şemaya taşınınca ortaya çıkar. GRANT USAGE ON SCHEMA ile veririm. Rol o şemada sık çalışacaksa ALTER ROLE ... SET search_path ile yolunu da ayarlarım, ki tabloları şema adı yazmadan bulabilsin."
+</Mulakat>
+
+<Kaynak page="ddl-schemas.html" label="5.11 Schemas" />
+
+<Gezinti id="5.11" />

@@ -1,0 +1,260 @@
+export const metadata = {
+  title: "5.13 Tablo Bölümleme",
+  description: "Büyük bir tabloyu bölümlere ayırmak: PARTITION BY RANGE, LIST ve HASH, satır yönlendirme, bölüm budama, default bölüm, ATTACH ve DETACH, birincil anahtar kuralı ve doğru bölüm sayısı.",
+};
+
+<Baslik
+  id="5.13"
+  lead="Bölümleme (partitioning), mantıksal olarak tek olan büyük bir tabloyu fiziksel olarak daha küçük parçalara ayırmaktır. Uygulama tek bir tabloya yazar ve okur; PostgreSQL her satırı doğru parçaya koyar ve sorguda gereksiz parçalara hiç bakmaz. Eski veriyi silmek, milyonlarca satırı DELETE etmek yerine bir tabloyu düşürmeye dönüşür."
+/>
+
+<Senaryo>
+**Cüzdan**'ın bütün ödemeleri `islem` tablosunda. Tablo her ay büyüyor ve iki şikâyet var:
+
+- Destek ekibi neredeyse her zaman **son ayın** işlemlerine bakıyor, ama sorgular bütün tabloyu tarıyor.
+- Yasal olarak işlemler bir yıl tutuluyor. Her ay en eski ayı silen `DELETE` saatler sürüyor, sonra arkasından VACUUM'un temizlemesi gereken ölü satırlar bırakıyor.
+
+Tabloyu **aylara** böleceksin.
+</Senaryo>
+
+Doküman önce ne zaman işe yaradığını söylüyor: bölümleme yalnızca tablo **çok büyük** olacaksa değer. Kaba bir kural: tablonun boyutu sunucunun fiziksel belleğini aşıyorsa. Faydaları:
+
+- Sık erişilen satırlar bir ya da birkaç bölümdeyse sorgular çok hızlanabilir. Bölümleme, indekslerin üst seviyelerinin yerini tutar.
+- Bir sorgu tek bir bölümün büyük kısmına dokunuyorsa, o bölümü sıralı taramak bütün tabloda indeks kullanmaktan hızlı olabilir.
+- Toplu yükleme ve silme, bölüm ekleyip çıkararak yapılır. `DROP TABLE` ya da `DETACH PARTITION`, toplu bir `DELETE`'ten çok daha hızlıdır ve VACUUM yükü bırakmaz.
+- Az kullanılan veri daha ucuz ve yavaş bir diske taşınabilir.
+
+## Bildirimsel bölümleme
+
+PostgreSQL üç yöntem sunar:
+
+| Yöntem | Bölüm neyi tutar | Örnek |
+|---|---|---|
+| `RANGE` | Bir değer aralığı | Tarihe göre aylar |
+| `LIST` | Açıkça sayılan değerler | Para birimi |
+| `HASH` | Anahtarın hash'inin bir böleme göre kalanı | Kullanıcı numarası |
+
+Ana tabloyu `PARTITION BY` ile, bölümleri `PARTITION OF` ile oluşturuyoruz:
+
+<Sql id="5.13/kurulum" title="Aylara bölünmüş işlem tablosu" />
+
+Satırlar tek bir `INSERT` ile ana tabloya yazıldı. PostgreSQL her birini tarihine göre yönlendirdi:
+
+<Sql id="5.13/dagilim" title="Hangi satır nereye gitti?" caption="Her ay kendi bölümünde. 5.12'deki kalıtımın aksine INSERT burada yönlendiriliyor." />
+
+Bölümlenmiş tablonun kendisi **sanal** bir tablodur. Kendi depolaması yoktur; veri bölümlerde, yani sıradan tablolarda durur:
+
+<Sql id="5.13/depolama" title="Disk boyutları" caption="islem'in türü (relkind) p: partitioned table. Boyutu 0. Her bölüm r: sıradan bir tablo." />
+
+### Sınırlar
+
+Aralık bölümlerinde alt sınır **dahil**, üst sınır **hariçtir**. Eylül bölümü `FROM ('2026-09-01') TO ('2026-10-01')`, yani 1 Ekim Eylül'e girmez:
+
+<Sql id="5.13/sinir" title="1 Ekim'deki işlem" />
+
+Bu yüzden ardışık bölümler aynı sınır değerini paylaşabilir. Hiçbir bölüme uymayan satır ise reddedilir:
+
+<Sql id="5.13/bolum-yok" title="Ocak 2027" caption="Ocak için henüz bölüm yok." />
+
+Sınırlar çakışamaz:
+
+<Sql id="5.13/cakisma" title="Çakışan bölüm" />
+
+Var olan bir bölümü ikiye bölmek ya da iki bölümü birleştirmek için PostgreSQL 19'da tek bir komut yok:
+
+<Sql id="5.13/split-yok" title="SPLIT PARTITION" caption="PostgreSQL 19 bu sözdizimini tanımıyor. Bölüm yapısını değiştirmek veriyi taşımak demek; bu yüzden en baştan doğru kurmak önemli." />
+
+### Anahtarı güncellemek satırı taşır
+
+Doküman şunu söylüyor: bir satırın bölüm anahtarı güncellenip artık bulunduğu bölümün sınırlarına uymazsa, satır başka bölüme **taşınır**:
+
+<Sql id="5.13/anahtar-guncelle" title="İşlemin tarihini düzeltmek" caption="Ekim'de olan satır Kasım bölümüne taşındı. Arka planda bu, bir bölümden DELETE ve diğerine INSERT demek." />
+
+## Bölüm budama
+
+Asıl kazanç burada. Planlayıcı, WHERE koşuluna bakıp hangi bölümlerin aranan satırı **içeremeyeceğini** kanıtlar ve onları plandan çıkarır. Buna bölüm budama (partition pruning) denir:
+
+<Sql id="5.13/pruning" title="Yalnızca Kasım" caption="Dört bölümden yalnızca biri taranıyor." />
+
+Doküman, farkı görmek için ayarı kapatmayı öneriyor:
+
+<Sql id="5.13/pruning-kapali" title="enable_partition_pruning = off" caption="Aynı sorgu dört bölümün hepsini tarıyor ve her satırı filtreliyor." />
+
+Budama bölüm **sınırlarına** dayanır, indekslere değil. Bu yüzden koşulun bölüm anahtarı üzerinde olması gerekir:
+
+<Sql id="5.13/pruning-anahtar-yok" title="Anahtar olmayan bir kolon" caption="hesap_no bir bölümleme anahtarı değil; planlayıcı hiçbir bölümü eleyemiyor." />
+
+<Sql id="5.13/pruning-fonksiyon" title="Anahtar bir fonksiyonun içinde" caption="Aynı soru (Kasım'ın işlemleri) ama tarih date_trunc'ın içinde. Planlayıcı fonksiyonun sonucunu bölüm sınırlarıyla karşılaştıramıyor." />
+
+<Tuzak>
+**Bölüm anahtarını bir fonksiyona sararsan budama çalışmaz.** `date_trunc('month', tarih) = ...`, `extract(month FROM tarih) = ...` ya da `tarih::text LIKE '2026-11%'` doğru sonucu verir, ama bütün bölümleri tarar. Aynı soruyu aralıkla sor: `tarih >= '2026-11-01' AND tarih < '2026-12-01'`. Bölümlenmiş tabloda bu, performansla felaket arasındaki fark.
+</Tuzak>
+
+Koşulun değeri planlama anında bilinmiyorsa, örneğin hazırlanmış bir ifadenin (prepared statement) parametresiyse, budama **çalışma anında** yapılır:
+
+<Sql id="5.13/pruning-calisma" title="Parametreli sorgu" caption="Plan genel (generic), yani $1'in değerini bilmeden yapıldı. Ama çalışırken 3 bölüm elendi: 'Subplans Removed: 3'." />
+
+Doküman, planlama anında elenen bölümlerin EXPLAIN'de hiç görünmediğini, çalışmanın başında elenenlerin "Subplans Removed" ile sayıldığını, çalışma sırasında elenenlerin ise EXPLAIN ANALYZE'da "(never executed)" olarak görüneceğini anlatıyor.
+
+Aşağıda farklı WHERE koşullarını dene. Her durumun planı gerçek sunucudan EXPLAIN ile alındı. Bu tabloda bir de **default bölüm** var; ona birazdan geleceğiz:
+
+<PruningMap />
+
+## Anahtarlar ve indeksler
+
+Bir işlem numarasının benzersiz olmasını istiyoruz:
+
+<Sql id="5.13/pk-hata" title="Yalnızca islem_id ile birincil anahtar" />
+
+Doküman sebebini açıklıyor: her bölümün indeksi yalnızca kendi bölümünde benzersizliği garanti edebilir. Farklı bölümlerde aynı değerin olmamasını ancak bölüm yapısının kendisi garanti edebilir. Bu yüzden benzersizlik ve birincil anahtar kısıtları **bütün bölüm anahtarı kolonlarını içermek** zorundadır (ve anahtarda ifade ya da fonksiyon olmamalıdır):
+
+<Sql id="5.13/pk-tamam" title="islem_id ve tarih ile" caption="Ana tablodaki indeks sanal; her bölümde gerçek bir indeks oluştu." />
+
+<Tuzak>
+**Bölümlenmiş bir tabloda `islem_id` tek başına benzersiz tutulamaz.** `(islem_id, tarih)` birincil anahtarı, aynı `islem_id`'nin farklı tarihlerle iki kez girilmesine izin verir. Gerçekten tek başına benzersiz olması gerekiyorsa, değer tek bir sequence'tan geliyor olmalı ya da benzersizlik başka bir yerde (örneğin bölümlenmemiş bir tabloda) sağlanmalı. Bölüm anahtarını seçerken birincil anahtarı da düşün.
+</Tuzak>
+
+Ana tabloda oluşturulan her indeks bütün bölümlere, sonradan eklenecek olanlara da yayılır:
+
+<Sql id="5.13/index-yayilir" title="hesap_no indeksi" />
+
+Ama ana tabloda `CREATE INDEX CONCURRENTLY` kullanılamaz. Doküman bunun yolunu gösteriyor: indeksi `ON ONLY` ile ana tabloda geçersiz (invalid) olarak oluştur, her bölümde `CONCURRENTLY` ile ayrı ayrı oluştur ve `ALTER INDEX ... ATTACH PARTITION` ile bağla. Bütün bölümler bağlanınca ana indeks kendiliğinden geçerli olur.
+
+Bölümler ana tabloyla **birebir aynı** kolonlara sahip olmalı:
+
+<Sql id="5.13/kolon-eklenemez" title="Tek bir bölüme kolon eklemek" caption="Bölümler kendi indekslerine, kısıtlarına ve varsayılanlarına sahip olabilir, ama kolonları ana tablodan gelir." />
+
+## Default bölüm
+
+Ocak 2027'deki işlem reddedilmişti. Hiçbir bölüme uymayan satırları kaybetmemek için bir **default** bölüm ekleyebilirsin:
+
+<Sql id="5.13/default" title="DEFAULT bölüm" caption="Ocak işlemi artık reddedilmiyor; islem_diger'e gitti." />
+
+Bedeli budamada çıkar. Aralık'tan sonrasını soralım:
+
+<Sql id="5.13/pruning-default" title="Aralık ve sonrası" caption="Aralık bölümünün yanında default bölüm de taranıyor: Aralık'tan sonraki her tarih orada olabilir." />
+
+## Bölüm bakımı
+
+Doküman bölümlemenin asıl avantajının bölüm eklemek ve çıkarmak olduğunu söylüyor: veri taşımaya göre neredeyse anlık.
+
+### Yeni ay eklemek
+
+Ocak için yeni bir bölüm lazım. Doküman iki yol gösteriyor: doğrudan `CREATE TABLE ... PARTITION OF` ya da tabloyu ayrı oluşturup sonra `ATTACH PARTITION` ile bağlamak. İkincisi, veriyi bölüme bağlamadan önce yüklemeye ve kontrol etmeye izin verir ve ana tabloda daha hafif bir kilit alır. Deneyelim:
+
+<Sql id="5.13/attach-default-hata" title="Default bölüm varken ATTACH" />
+
+<Tuzak>
+**Default bölüm, yeni bölüm eklemeyi zorlaştırır.** Yeni aralığa düşen satırlar default bölümde duruyorsa ATTACH ve CREATE ... PARTITION OF hata verir. Önce o satırları yeni tabloya taşıman gerekir. Satır yoksa bile PostgreSQL bunu kontrol etmek için default bölümü baştan sona tarar ve bu sırada onu kilitler. Doküman, default bölüme yeni aralığı dışlayan bir CHECK kısıtı ekleyerek bu taramadan kaçınmayı öneriyor.
+</Tuzak>
+
+Doğru sıra: tabloyu oluştur, bölüm sınırıyla aynı bir CHECK kısıtı ekle, default'taki satırları taşı, yeni veriyi yükle, bağla:
+
+<Sql id="5.13/attach" title="Ocak bölümünü bağlamak" caption="Ocak bölümünde iki satır var: default'tan taşınan ve yeni eklenen. CHECK kısıtı bağlama sırasındaki tablo taramasını önledi; işi bitince silindi." />
+
+Neden CHECK kısıtı? `ATTACH PARTITION`, tablodaki bütün satırların bölüm sınırına uyduğunu doğrulamak için tabloyu tarar. Aynı koşulu söyleyen geçerli bir CHECK kısıtı varsa bu taramayı atlar.
+
+### Eski ayı silmek
+
+Bir yıllık süre doldu. Eylül'ün milyonlarca satırını `DELETE` etmek yerine:
+
+<Sql id="5.13/eski-sil" title="DROP TABLE" caption="Satır satır silme yok, ölü satır yok, VACUUM işi yok." />
+
+`DROP TABLE` ana tabloda `ACCESS EXCLUSIVE` kilit alır. Veriyi silmeden önce arşivlemek istiyorsan bölümü ayır; ayrılan bölüm sıradan bir tablo olarak kalır. Doküman `CONCURRENTLY` seçeneğinin ana tabloda daha hafif bir kilit aldığını söylüyor, ama:
+
+<Sql id="5.13/detach-concurrently-hata" title="DETACH ... CONCURRENTLY" caption="Default bölüm varken eşzamanlı ayırma yapılamıyor." />
+
+<Sql id="5.13/detach" title="DETACH PARTITION" caption="islem artık Ekim'i görmüyor; islem_2026_10 ise 310 satırıyla bağımsız bir tablo." />
+
+Ana tablonun kendi verisi olmadığı için `TRUNCATE ONLY` anlamsız:
+
+<Sql id="5.13/truncate-only" title="TRUNCATE ONLY islem" />
+
+### Alt bölümler
+
+Bir bölüm de bölümlenebilir. Şubat 2027 çok yoğun olacak; onu ayrıca hash ile ikiye bölelim:
+
+<Sql id="5.13/alt-bolum-pk-hata" title="hesap_no ile alt bölüm" caption="Birincil anahtar kuralı her seviyede geçerli: alt bölümün anahtarı da birincil anahtarda olmalı." />
+
+<Sql id="5.13/alt-bolum" title="islem_id ile alt bölüm" caption="pg_partition_tree bütün ağacı gösteriyor. islem_2027_02 bir yaprak değil, kendi bölümleri var." />
+
+## LIST ve HASH
+
+Hesapları para birimine göre ayıralım:
+
+<Sql id="5.13/list" title="PARTITION BY LIST" />
+
+<Sql id="5.13/list-yok" title="Listede olmayan değer" />
+
+Belirgin bir aralık ya da liste yoksa ama veriyi eşit parçalara bölmek istiyorsan `HASH`:
+
+<Sql id="5.13/hash" title="PARTITION BY HASH" caption="1000 kullanıcı dört bölüme yaklaşık eşit dağıldı. Her bölüm, kullanıcı numarasının hash'inin 4'e bölümünden kalanı tutuyor." />
+
+## Kalıtımla bölümleme
+
+PostgreSQL 10'dan önce bölümleme, 5.12'deki kalıtımla elle yapılırdı: çocuk tablolar, her birinde çakışmayan CHECK kısıtları, satırları yönlendiren bir tetikleyici. Doküman bu yöntemi hâlâ anlatıyor, çünkü daha esnek: çocuklar fazladan kolon taşıyabilir, birden fazla ebeveyn olabilir, veri istenen herhangi bir kurala göre bölünebilir.
+
+Ama bedeli büyük: yönlendirme tetikleyicisini sen yazar ve bakımını yaparsın; tetikleyiciler bildirimsel bölümlemenin iç yönlendirmesinden çok yavaştır; CHECK kısıtlarının çakışmadığını kimse kontrol etmez; anahtarı değişen satır başka tabloya taşınamaz; `INSERT ... ON CONFLICT` beklendiği gibi çalışmaz. Doküman, yaygın kullanımların çoğu için bildirimsel bölümlemeyi öneriyor.
+
+<Derin title="Kısıt dışlama (constraint exclusion)">
+Kalıtımla bölümlenmiş tablolarda budamanın yerini **kısıt dışlama** tutar. Planlayıcı her çocuğun CHECK kısıtlarına bakar ve WHERE koşuluyla çelişenleri plandan çıkarır. Bildirimsel bölümlemedeki budamadan farkları:
+
+- Yalnızca **planlama anında** çalışır, çalışma anında hiçbir bölümü elemez. `CURRENT_TIMESTAMP` gibi değeri planlamada bilinmeyen koşullarla çalışmaz.
+- Her çocuğun bütün kısıtlarını inceler; bu yüzden yavaştır. Doküman bu yöntemin "belki yüz kadar" çocuğa kadar iyi çalıştığını, binlercesinin denenmemesi gerektiğini söylüyor.
+- `constraint_exclusion` ayarının varsayılan ve önerilen değeri `partition`: yalnızca kalıtımla bölümlenmiş tablolara dokunması muhtemel sorgularda uygulanır.
+
+Kısıtlar basit olmalı: liste için eşitlik, aralık için basit karşılaştırmalar, sabitlerle.
+</Derin>
+
+## İyi uygulamalar
+
+Doküman bölümleme kararlarının en baştan verilmesi gerektiğini vurguluyor, çünkü büyük bir veriyi yeniden bölümlemek çok yavaştır:
+
+- **Bölüm anahtarı:** WHERE koşullarında en sık geçen kolon. Ama birincil anahtar ve benzersizlik gereksinimleri de seçimi etkiler. Silinecek veriyi tek bir bölümde toplayacak bir anahtar, silmeyi bir `DETACH`'e indirir.
+- **Bölüm sayısı:** Çok az bölüm, indekslerin büyük kalması ve önbellek veriminin düşmesi demek. Çok fazla bölüm, daha uzun planlama süresi ve planlamada ve çalışmada daha fazla bellek demek. Planlayıcı, tipik sorgular bölümlerin çoğunu budayabildiği sürece **birkaç bine kadar** bölümü iyi idare eder.
+- **Bellek:** Bir oturumun dokunduğu her bölümün bilgisi o oturumun belleğine yüklenir. Çok sayıda oturum çok sayıda bölüme dokunuyorsa sunucunun belleği zamanla büyür.
+- **Gelecek:** Bugün birkaç büyük müşterin varsa ve yarın binlerce küçük müşterin olacaksa, müşteri başına `LIST` yerine makul sayıda bölümlü `HASH` daha iyi olabilir.
+- Veri ambarı iş yükleri, planlama süresinin önemsiz kaldığı için daha fazla bölümü kaldırabilir.
+
+Doküman son sözü net söylüyor: daha fazla bölümün daha iyi olduğunu ya da tersini asla varsayma; hedeflenen iş yükünü deneyerek ölç.
+
+<Zihin title="Zihnindeki resim: aylık klasörler">
+Cüzdan'ın bütün dekontlarını tek bir dev kutuya atmak yerine her ayı ayrı bir klasöre koyuyorsun. Dolabın kapağında tek bir etiket var: "İşlemler".
+
+- **Yönlendirme:** Yeni dekontu dolaba verirsin; tarihine bakıp doğru klasöre koyan dolabın kendisi.
+- **Budama:** "Kasım dekontlarını getir" dersen yalnızca Kasım klasörünü açarsın. "Dekontta ayın adı 'Kasım' yazanları getir" dersen (fonksiyon) her klasörü açıp her dekonta bakmak zorundasın.
+- **Default klasör:** "Diğerleri" klasörü. Her şeyi yakalar, ama bir tarih sorulduğunda ona da bakmak gerekir.
+- **DROP / DETACH:** Eski yılın klasörünü dolaptan çıkarıp atmak ya da arşive kaldırmak. Dekontları tek tek yırtmaya gerek yok.
+- **Birincil anahtar:** Her klasörün kendi numara defteri var. "Bu numara bütün dolapta tek" diyebilmek için numaranın içinde ay da olmalı.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Bölümleme yalnızca **çok büyük** tablolarda değer; kaba kural: tablo sunucunun belleğinden büyük.
+- `PARTITION BY RANGE | LIST | HASH` ile ana tablo, `PARTITION OF ... FOR VALUES` ile bölümler. Ana tablonun **depolaması yok**.
+- INSERT **yönlendirilir**. Aralıkta alt sınır dahil, üst sınır hariç. Uymayan satır hata verir; **DEFAULT** bölüm onları yakalar ama budamayı ve bölüm eklemeyi zorlaştırır.
+- Anahtarı güncellenen satır uygun bölüme **taşınır**.
+- **Budama** WHERE'deki bölüm anahtarına bakar. Anahtar fonksiyona sarılırsa ya da koşul başka kolondaysa bütün bölümler taranır. Parametreli sorgularda budama çalışma anında yapılır.
+- Benzersizlik ve birincil anahtar **bütün bölüm anahtarı kolonlarını** içermeli, alt bölümlerde de.
+- Ana tablodaki indeks bütün bölümlere yayılır. `CONCURRENTLY` için `ON ONLY` + her bölümde ayrı indeks + `ATTACH`.
+- Bölümlerin kolonları ana tabloyla birebir aynı.
+- Eski veri: `DROP TABLE` ya da `DETACH PARTITION`. Yeni veri: `ATTACH PARTITION` + önceden eklenmiş eşleşen CHECK kısıtı. Default bölüm varken `DETACH CONCURRENTLY` yok.
+- PostgreSQL 19'da `SPLIT` / `MERGE PARTITION` yok; yapıyı en baştan doğru kur.
+</Ozet>
+
+<Mulakat>
+**"Bölümlenmiş bir tabloda sorgu bütün bölümleri tarıyor. Neye bakarsın?"**
+
+"Önce EXPLAIN ile kaç bölümün plana girdiğine bakarım. Sonra WHERE koşulunun bölüm anahtarını doğrudan, fonksiyona sarmadan kullanıp kullanmadığına: date_trunc, extract ya da bir tip dönüşümü budamayı engeller; aynı şartı aralıkla yazarım. Koşul anahtar dışında bir kolondaysa budama olmaz, o zaman ya sorguya anahtar koşulu eklenmeli ya da bölüm anahtarı yanlış seçilmiştir. Default bölüm varsa, açık uçlu koşullarda onun da tarandığını bilirim. enable_partition_pruning'in kapatılmadığını da kontrol ederim. Parametreli sorgularda EXPLAIN'de Subplans Removed satırına bakarım; budama çalışma anında olmuş olabilir."
+</Mulakat>
+
+<Mulakat>
+**"Aylık bölümlenmiş bir tabloda bir yıldan eski veriyi nasıl silersin?"**
+
+"DELETE kullanmam: milyonlarca satırı tek tek siler, WAL üretir ve arkasında VACUUM'un temizleyeceği ölü satırlar bırakır. En eski ayın bölümünü DETACH PARTITION ile ayırırım; default bölüm yoksa CONCURRENTLY ile, ana tabloyu kısa süreli bile kilitlememek için. Ayrılan tablo bağımsız bir tablo olarak kalır; gerekirse yedeğini alır ya da özetlerim, sonra DROP TABLE ile silerim. Yeni aylar için de bölümleri önceden, bir betikle oluştururum ki ay başında INSERT'ler 'no partition found' hatası almasın."
+</Mulakat>
+
+<Kaynak page="ddl-partitioning.html" label="5.13 Table Partitioning" />
+
+<Gezinti id="5.13" />

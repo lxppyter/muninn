@@ -1,0 +1,117 @@
+export const metadata = {
+  title: "7.1 Genel Bakış",
+  description: "SELECT sorgusunun genel yapısı: seçim listesi, tablo ifadesi, sıralama. Tablosuz SELECT ve bir sorgunun mantıksal işlenme sırası.",
+};
+
+<Baslik
+  id="7.1"
+  lead="Veritabanından veri almaya sorgu denir. SQL'de sorgu SELECT komutuyla yazılır. Bu bölüm, önceki bölümlerde oluşturduğumuz tablolardan veriyi istediğimiz biçimde çekmenin yollarını anlatıyor; 7.1 ise bütün parçaları bir arada gösteren kısa bir genel bakış."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nın sahibi her sabah aynı türden sorular soruyor: "Hangi kitaplar var?", "Rafta ne kadarlık stok duruyor?", "Hangi yazarın kitapları daha çok stokta?"
+
+Her biri bir `SELECT`. Bu bölümde SELECT'in parçalarını ve bu parçaların **hangi sırayla** işlendiğini göreceğiz.
+</Senaryo>
+
+<Sql id="7.1/kurulum" title="Kitapçının rafları" />
+
+Bir SELECT'in genel biçimi şöyle:
+
+```sql
+[WITH with_sorgulari]
+SELECT secim_listesi
+FROM tablo_ifadesi
+[siralama]
+```
+
+Sonraki bölümler bu parçaları tek tek anlatıyor: tablo ifadesi (7.2), seçim listesi (7.3), sıralama (7.5). WITH sorguları ileri bir konu olduğu için en sona (7.8) kalıyor.
+
+## En basit sorgu
+
+<Sql id="7.1/yildiz" title="SELECT *" caption="Bütün satırlar, tablonun bütün kolonları. Sonucun nasıl görüneceği istemciye bağlı; psql bunu bir tablo olarak çizer." />
+
+`*`, tablo ifadesinin sağladığı bütün kolonlar demektir. Seçim listesi kolonların bir kısmını seçebilir ya da onlardan değer hesaplayabilir:
+
+<Sql id="7.1/kolonlar" title="Hesaplanan kolon" caption="stok_degeri tabloda yok; her satır için fiyat * stok olarak hesaplandı." />
+
+`FROM kitap` en basit tablo ifadesidir: tek bir tabloyu okur. Tablo ifadeleri birleşimler (join), alt sorgular ve daha fazlasını içerebilir (7.2).
+
+## Tablosuz SELECT
+
+Tablo ifadesi tamamen atlanabilir. O zaman SELECT bir hesap makinesi gibi çalışır:
+
+<Sql id="7.1/hesap" title="SELECT 3 * 4" caption="Kolonun adı ?column?: bir ifadeye ad vermezsen PostgreSQL böyle adlandırır." />
+
+Bir fonksiyonu çağırmak için de kullanılır:
+
+<Sql id="7.1/fonksiyon" title="Fonksiyonlar" />
+
+Doküman burada `SELECT random()` örneğini veriyor. Her çağrıda farklı sonuç döndüğü için sayfada sabit bir çıktı göstermek üzere `setseed` ile tohumladık:
+
+<Sql id="7.1/rastgele" title="random()" caption="Aynı satırdaki iki random() çağrısı bile farklı değer üretti." />
+
+## Hangi sırayla işlenir?
+
+SELECT, yazıldığı sırayla değil, **mantıksal bir sırayla** işlenir: önce FROM, sonra WHERE, GROUP BY, HAVING; SELECT listesi ancak bunlardan sonra; en sonda ORDER BY ve LIMIT. Aşağıda her adımda elde kalan satırlara bak:
+
+<QueryStages />
+
+Bu sıranın en sık karşılaşılan sonucu: SELECT'te verdiğin takma ad (`AS`), WHERE'de henüz yoktur:
+
+<Sql id="7.1/takma-ad-hata" title="Takma ad WHERE'de" />
+
+ORDER BY ise SELECT'ten sonra geldiği için onu kullanabilir. WHERE'de ifadeyi yeniden yazarsın:
+
+<Sql id="7.1/takma-ad-order" title="WHERE'de ifade, ORDER BY'da ad" />
+
+<Sql id="7.1/tam" title="Görseldeki sorgu" caption="Bütün parçalar bir arada." />
+
+<Tuzak>
+**Takma ad WHERE, GROUP BY ve HAVING'de güvenilir değildir.** Takma ad SELECT listesinde doğar; WHERE ve HAVING ondan önce işlendiği için onu görmez. (PostgreSQL, GROUP BY'da bir kolon adı yerine çıktı kolonunun adını kabul eder, ama tablo kolonuyla aynı adı taşıyorsa tablo kolonu kazanır.) Koşullarda ifadeyi tekrar yaz ya da sorguyu bir alt sorguya veya WITH'e sar.
+</Tuzak>
+
+<Derin title="Mantıksal sıra, fiziksel sıra değildir">
+- Yukarıdaki sıra, sonucun **ne olacağını** tanımlar; sunucunun işi **nasıl yapacağını** değil. Planlayıcı koşulları erken uygulayabilir, indeks kullanabilir, LIMIT'e ulaşınca durabilir. Sonuç, mantıksal sırayla işlenmiş gibi olmak zorundadır.
+- ORDER BY olmadan satırların sırası **tanımsızdır**. Bugün ekleme sırasıyla gelmesi, yarın da öyle geleceği anlamına gelmez (bkz. 6.2'deki anahtarsız UPDATE örneği).
+- Gerçek planı görmek için `EXPLAIN` (14. bölüm).
+</Derin>
+
+<Zihin title="Zihnindeki resim: kitapçıda sipariş hazırlamak">
+- **FROM:** Depodaki bütün kitapları masaya dök.
+- **WHERE:** 400 TL ve üstünü kenara ayır.
+- **GROUP BY:** Kalanları yazarlara göre yığınlara ayır.
+- **HAVING:** Çok küçük yığınları kaldır.
+- **SELECT:** Her yığın için bir kart yaz: yazar ve toplam stok.
+- **ORDER BY:** Kartları büyükten küçüğe diz.
+- **LIMIT:** İlk ikisini müşteriye ver.
+
+Karta yazdığın "toplam stok" başlığı, kitapları ayırırken henüz ortada yoktu.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- Sorgular `SELECT` ile yazılır: `[WITH ...] SELECT seçim_listesi FROM tablo_ifadesi [sıralama]`.
+- `*` bütün kolonlar demektir; seçim listesi kolon seçebilir ya da değer hesaplayabilir.
+- FROM atlanabilir: `SELECT 3 * 4` ya da `SELECT random()`.
+- Mantıksal sıra: **FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY → LIMIT**.
+- SELECT'teki takma ad WHERE'de kullanılamaz; ORDER BY'da kullanılabilir.
+- ORDER BY yoksa satır sırası garanti değildir.
+</Ozet>
+
+<Mulakat>
+**"SELECT'te tanımladığın bir takma adı neden WHERE'de kullanamıyorsun?"**
+
+"Çünkü sorgu mantıksal olarak FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY sırasıyla işlenir. Takma ad SELECT aşamasında doğar; WHERE ondan önce çalıştığı için o adı henüz bilmez. ORDER BY ise sonra geldiği için kullanabilir. WHERE'de ifadeyi tekrar yazarım ya da hesaplamayı bir alt sorguda veya CTE'de yapıp dışarıdaki sorguda filtrelerim."
+</Mulakat>
+
+<Mulakat>
+**"WHERE ile HAVING arasındaki fark nedir?"**
+
+"WHERE gruplamadan önce tek tek satırları eler; toplama fonksiyonlarını kullanamaz. HAVING gruplamadan sonra grupları eler ve sum, count gibi toplamları kullanabilir. Satır bazında elenebilecek bir koşulu HAVING'e değil WHERE'e yazarım; böylece gruplanacak satır sayısı baştan azalır."
+</Mulakat>
+
+<Kaynak page="queries-overview.html" label="7.1 Overview" />
+
+<Gezinti id="7.1" />

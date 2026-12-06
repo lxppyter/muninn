@@ -1,0 +1,229 @@
+export const metadata = {
+  title: "5.10 Satır Güvenliği Politikaları",
+  description: "Row-Level Security ile aynı tablodaki satırları role göre gizlemek: ENABLE ROW LEVEL SECURITY, CREATE POLICY, USING ve WITH CHECK, izin veren ve kısıtlayıcı politikalar, BYPASSRLS ve sızıntılar.",
+};
+
+<Baslik
+  id="5.10"
+  lead="5.9'daki yetkiler tabloya ve kolona bakar: bu rol bu tabloyu okuyabilir mi? Satır güvenliği (Row-Level Security, RLS) bir adım ileri gider: bu rol bu tablonun hangi satırlarını görebilir, hangilerini değiştirebilir? Kural, her sorguya PostgreSQL tarafından kendiliğinden eklenir."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun bütün gönderileri tek bir `gonderi` tablosunda. Her kurye mobil uygulamadan kendi veritabanı rolüyle bağlanıyor ve paketlerinin durumunu güncelliyor.
+
+- Kurye **Ali** yalnızca kendi paketlerini görmeli ve güncellemeli.
+- Bir paketi başka bir kuryenin üstüne atamamalı.
+- Durum yalnızca `depoda`, `yolda` ya da `teslim` olabilmeli.
+- Arşivlenmiş gönderiler kimseye görünmemeli. Yedekleme ise hepsini görmeli.
+
+Uygulama kodu `WHERE kurye = ...` yazmayı bir gün unutabilir. Kuralı veritabanının kendisine koyacaksın.
+</Senaryo>
+
+Rolleri oluşturalım. `kargo_yedek`'in `BYPASSRLS` özniteliğini sonra kullanacağız:
+
+<Sql id="5.10/roller" title="Hızlı Kargo'nun rolleri" />
+
+Tablonun sahibi `kargo_merkez`. Kuryelere tablo düzeyinde SELECT, INSERT ve UPDATE yetkisi veriyoruz:
+
+<Sql id="5.10/kurulum" title="Gönderiler ve personel" />
+
+## Önce: yetki var, kural yok
+
+5.9'dan bildiğimiz durum. Ali'nin SELECT yetkisi var, o yüzden bütün satırları görür:
+
+<Sql id="5.10/rls-yok" title="RLS kapalıyken Ali" caption="Ali, Ayşe'nin ve Can'ın paketlerini de görüyor." />
+
+## ENABLE ROW LEVEL SECURITY
+
+Satır güvenliği tablo başına açılır:
+
+<Sql id="5.10/rls-ac" title="RLS'i açmak" caption="Ali artık hiçbir satır görmüyor." />
+
+Henüz hiçbir politika (policy) yazmadık. Doküman bunu açıkça söylüyor: RLS açık ve politika yoksa **varsayılan ret** (default deny) uygulanır. Hiçbir satır görünmez, hiçbir satır değiştirilemez.
+
+<Sql id="5.10/rls-ac-update" title="Güncelleme denemesi" caption="UPDATE 0. Ne hata ne uyarı." />
+
+<Tuzak>
+**RLS hata vermez, satırı sessizce gizler.** 5.9'daki GRANT eksikliği "permission denied" ile bağırır. RLS ise sorguya görünmez bir `WHERE` ekler: SELECT boş döner, UPDATE ve DELETE "0 satır" der. Uygulama "paket bulunamadı" ile "bu pakete yetkin yok" arasındaki farkı göremez. Hata ayıklarken ilk soru şu olmalı: bu tabloda RLS açık mı?
+</Tuzak>
+
+### Sahip ve FORCE
+
+Tablonun sahibi politikalara tabi değildir:
+
+<Sql id="5.10/sahip-gorur" title="Sahip olarak" caption="kargo_merkez altı satırın hepsini görüyor." />
+
+Doküman, sahibin de kurallara uymasını istiyorsan `FORCE` kullanmanı söylüyor:
+
+<Sql id="5.10/force" title="FORCE ROW LEVEL SECURITY" caption="FORCE açıkken sahip de 0 satır gördü. Sonra NO FORCE ile geri aldık: relrowsecurity açık, relforcerowsecurity kapalı." />
+
+Süper kullanıcılar ve `BYPASSRLS` özniteliği olan roller ise FORCE olsa bile her zaman politikaları atlar. RLS'i açıp kapatmak ve politika yazmak her zaman sahibin işidir.
+
+## İlk politika
+
+Politika, bir satırın görünür olup olmadığına karar veren bir boolean ifadedir. Her satır için, kullanıcının sorgusundaki koşullardan **önce** hesaplanır:
+
+<Sql id="5.10/kurye-politika" title="Her kurye kendi paketi" caption="Ali yalnızca kurye kolonunda kendi adı olan iki satırı görüyor." />
+
+Politikanın parçaları:
+
+- `kurye_kendi`: politikanın adı. Ad tablo başına tekil.
+- `TO kargo_ali, ...`: hangi rollere uygulanacağı. Yazılmazsa `PUBLIC`, yani herkes.
+- `FOR`: hangi komutlara. Yazılmazsa `ALL`: SELECT, INSERT, UPDATE ve DELETE.
+- `USING (...)`: **var olan** satırlardan hangileri görünür ve değiştirilebilir.
+
+Ali, Ayşe'nin paketini teslim edildi olarak işaretlemeye çalışırsa:
+
+<Sql id="5.10/baskasinin-paketi" title="Başkasının paketi" caption="UPDATE 0. Ali için 3 numaralı paket yok. Paket hâlâ 'yolda'." />
+
+### USING aynı zamanda WITH CHECK'tir
+
+Ali kendi paketini Ayşe'nin üstüne atamaya çalışırsa ne olur? Satırı görüyor, değiştirebilir:
+
+<Sql id="5.10/devretme-hata" title="Paketi başkasına atamak" />
+
+Bu kez **hata** var. Sebebi dokümanda: yalnızca `USING` yazılmış bir politika, aynı ifadeyi `WITH CHECK` olarak da kullanır. `WITH CHECK`, INSERT ve UPDATE'in **yazdığı yeni satırı** kontrol eder. Yeni satırda `kurye = 'kargo_ayse'`, yani Ali için `kurye = current_user` false.
+
+| Koşul | Neyi kontrol eder | Uymazsa |
+|---|---|---|
+| `USING` | Var olan satır | Satır yok sayılır, sessizce |
+| `WITH CHECK` | Yazılacak yeni satır | Hata |
+
+Aynı kural INSERT için de geçerli:
+
+<Sql id="5.10/insert-hata" title="Başkası adına paket eklemek" />
+
+<Sql id="5.10/insert-kendine" title="Kendi adına paket eklemek" caption="7 numaralı paket eklendi ve Ali onu görüyor." />
+
+Politikalar `pg_policies` görünümünde (psql'de `\d gonderi` tablonun altında da gösterir):
+
+<Sql id="5.10/pg-policies" title="pg_policies" caption="with_check NULL: ayrıca yazılmadı, USING kullanılıyor. Politika ALL komutları için geçerli." />
+
+## Birden fazla politika
+
+Kuryeler aynı şubedeki diğer paketleri de **görebilsin**, ama yalnızca kendilerininkini değiştirebilsin. Sadece SELECT için ikinci bir politika ekliyoruz:
+
+<Sql id="5.10/sube-politika" title="Şubedeki paketleri görmek" caption="Ali artık Kadıköy'deki beş paketi görüyor: kendi üç paketi ve Ayşe'nin ikisi." />
+
+Bir role aynı komut için birden fazla politika uyuyorsa, bunlar **OR** ile birleşir: satırın birine uyması yeterli. Doküman bunu, bir rolün üyesi olduğu bütün rollerin yetkilerine sahip olmasına benzetiyor. Bu politikalar **izin veren** (permissive) politikalardır ve varsayılan budur.
+
+`sube_gor` yalnızca SELECT için. UPDATE'te tek politika hâlâ `kurye_kendi`:
+
+<Sql id="5.10/sube-update-yok" title="Görüyor ama değiştiremiyor" caption="Ali 3 numaralı paketi artık görüyor, ama UPDATE yine 0 satır." />
+
+### WITH CHECK'i ayrıca yazmak
+
+Durum kuralını politikaya ekleyelim. `USING` aynı kalıyor, `WITH CHECK` ayrıca yazılıyor:
+
+<Sql id="5.10/durum-kural" title="ALTER POLICY" caption="Artık with_check kolonu dolu. PostgreSQL IN listesini = ANY(ARRAY[...]) biçiminde saklıyor." />
+
+<Sql id="5.10/durum-hata" title="Geçersiz durum" />
+
+<Sql id="5.10/durum-tamam" title="Geçerli durum" />
+
+## Kısıtlayıcı politikalar
+
+Arşivlenmiş gönderiler kimseye görünmesin. Bunu her politikanın içine `AND NOT arsiv` diye yazmak yerine **kısıtlayıcı** (restrictive) bir politika ekliyoruz:
+
+<Sql id="5.10/kisitlayici" title="AS RESTRICTIVE" caption="Ayşe'nin arşivdeki 6 numaralı paketi Ali'nin listesinden düştü." />
+
+Kısıtlayıcı politikalar **AND** ile birleşir: hepsine birden uyulması gerekir. `TO` yazmadık, yani herkese uygulanıyor. Ama tek başına hiçbir satırı açmaz:
+
+<Sql id="5.10/kisitlayici-tek" title="Stajyer" caption="Stajyerin SELECT yetkisi var, ona uyan kısıtlayıcı bir politika var, ama izin veren politika yok. Sonuç: 0 satır." />
+
+Kural şöyle: satır görünür ⇔ (izin verenlerden **en az biri** true) **ve** (kısıtlayıcıların **hepsi** true). Aşağıda bunu dene. Bir rol seç, RLS'i ve politikaları aç kapat. Her durum gerçek sunucuda o rolle çalıştırıldı:
+
+<RlsPlayground />
+
+## Uygulama tek rolle bağlanıyorsa
+
+Gerçek hayatta çoğu uygulama her kullanıcı için ayrı veritabanı rolü açmaz; tek bir rolle bağlanır. Bu durumda politika `current_user` yerine, uygulamanın her işlemin başında ayarladığı bir değeri okuyabilir:
+
+<Sql id="5.10/uygulama-ayari" title="current_setting ile şube" caption="Beşiktaş'taki iki paketten 5 numaralı arşivde, kısıtlayıcı politika onu da gizledi." />
+
+<Tuzak>
+**`current_setting` ile kurulan RLS, veritabanı kullanıcısına karşı bir güvenlik sınırı değildir.** `SET kargo.sube = ...` komutunu herkes çalıştırabilir. Bu desen yalnızca SQL'i uygulamanın kendisi yazıyorsa ve kullanıcı doğrudan veritabanına bağlanamıyorsa işe yarar: uygulamadaki bir `WHERE` unutkanlığına karşı korur, kötü niyetli bir veritabanı kullanıcısına karşı korumaz.
+</Tuzak>
+
+## Politikaları atlamak
+
+`BYPASSRLS` özniteliği olan rol politikaları hiç hesaba katmaz. Yedek alan rol için doğru seçim bu:
+
+<Sql id="5.10/bypassrls" title="BYPASSRLS ile" caption="Arşivdekiler dahil yedi satırın hepsi." />
+
+Peki yedeği yanlış rolle alırsan? Eksik bir yedek, hiç yedek olmamasından kötüdür, çünkü fark edilmez. Doküman bunun için `row_security` ayarını öneriyor. `off` yapıldığında RLS atlanmaz; bunun yerine sonucu bir politikanın etkileyeceği her sorgu **hata** verir:
+
+<Sql id="5.10/row-security-off" title="row_security = off, kurye olarak" />
+
+<Sql id="5.10/yedek-off" title="row_security = off, BYPASSRLS ile" caption="Politika etkilemediği için sorgu çalıştı." />
+
+`pg_dump` bunu kendiliğinden yapar: varsayılan olarak `row_security = off` ile çalışır ve RLS'e takılan bir tablo görürse yedeği yarıda keser.
+
+## Sızıntılar
+
+Doküman, benzersizlik, birincil anahtar ve yabancı anahtar kontrollerinin **her zaman RLS'i atladığını** söylüyor. Bütünlük için böyle olmak zorunda, ama bilgi sızdırabilir. Ali, göremediği 4 numaralı paketin numarasıyla bir paket eklemeyi denerse:
+
+<Sql id="5.10/benzersiz-sizinti" title="Görünmeyen satıra çarpmak" caption="PostgreSQL DETAIL satırını gizledi (RLS açıkken anahtar değeri gösterilmez). Ama hatanın kendisi, 4 numaralı bir gönderinin var olduğunu söylüyor." />
+
+<Tuzak>
+**RLS bir satırı gizler, varlığını değil.** Göremediğin bir anahtara çarpınca "duplicate key" alırsın. Gizli tutulması gereken bilgi anahtarın kendisindeyse (TC kimlik numarası, e-posta), RLS tek başına yetmez. Doküman buna **gizli kanal** (covert channel) diyor ve şemayı tasarlarken hesaba katmanı istiyor.
+</Tuzak>
+
+RLS'i kapatmak politikaları silmez, yalnızca yok sayar:
+
+<Sql id="5.10/devre-disi" title="DISABLE ROW LEVEL SECURITY" caption="Ali yine yedi satırın hepsini görüyor ama dört politika yerinde duruyor. Sonra RLS'i yeniden açtık." />
+
+Son olarak, doküman tablonun bütününe yapılan işlemlerin, yani `TRUNCATE` ve `REFERENCES`'ın, RLS'e tabi olmadığını söylüyor:
+
+<Sql id="5.10/truncate" title="TRUNCATE yetkisi olan kurye" caption="Ali dört satır görüyordu, ama yedi satırın hepsini sildi." />
+
+<Derin title="Alt sorgulu politikalar ve yarış durumu">
+`sube_gor` politikası başka bir tabloya (`personel`) bakıyor. Doküman bu tür politikaların bir yarış durumu (race condition) açabileceğini anlatıyor.
+
+Diyelim ki merkez Ali'yi Beşiktaş'a atıyor ve aynı işlemde bir Kadıköy paketine gizli bir not yazıyor. Ali tam o anda `SELECT ... FOR UPDATE` ile Kadıköy paketlerini okursa, READ COMMITTED seviyesinde satırın **yeni** hâlini görür (FOR UPDATE, işlemin bitmesini bekleyip satırı yeniden okur). Ama politikadaki alt sorgu `personel` tablosunu sorgunun **başındaki** anlık görüntüden okur: Ali hâlâ Kadıköy'de sayılır ve notu görür.
+
+Dokümanın önerdiği çözümler: alt sorguda `FOR SHARE` kullanmak (ama bu, kullanıcının `personel`'de UPDATE yetkisi olmasını gerektirir), referans tablosunu güncellerken `ACCESS EXCLUSIVE` kilit almak ya da güncellemeden sonra eşzamanlı işlemlerin bitmesini beklemek. En güvenlisi, politikaların mümkün olduğunca yalnızca o satırın kendi kolonlarına bakması.
+
+Bir de **leakproof** fonksiyonlar var: bilgi sızdırmayacağı garanti edilen fonksiyonlar. Planlayıcı yalnızca bunları politikadan önce çalıştırabilir. Bir sorgunun `WHERE` kısmındaki sıradan bir fonksiyon, gizli satırları hata mesajıyla dışarı taşıyamasın diye politikadan sonra çalışır.
+</Derin>
+
+<Zihin title="Zihnindeki resim: kargo deposundaki gözlük">
+GRANT, depo kapısının anahtarı: içeri girebilir misin? RLS ise depoya girene takılan bir gözlük: rafta hangi paketleri görebilirsin?
+
+- **Gözlük yoksa** (RLS kapalı) her şey görünür.
+- **Gözlük var, filtre yoksa** (politika yok) her şey kararır.
+- **İzin veren politikalar** gözlüğe pencere açar; her yeni pencere görüşü genişletir (OR).
+- **Kısıtlayıcı politikalar** pencerelerin üstüne perde çeker; her perde görüşü daraltır (AND).
+- **WITH CHECK** depo çıkışındaki kontrol: elindeki paketi rafa geri koyarken, koyduğun yer senin rafın mı?
+- Deponun **sahibi** ve **BYPASSRLS** rolü gözlüğü hiç takmaz.
+</Zihin>
+
+## Akılda kalsın
+
+<Ozet>
+- RLS, GRANT'in üstüne gelen ikinci bir katman: tablo yetkisi olan rolün **hangi satırlara** erişebileceğini belirler.
+- `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` ile açılır. Politika yoksa **varsayılan ret**: hiçbir satır.
+- RLS **hata vermez**: gizli satırlar SELECT'te görünmez, UPDATE ve DELETE'te "0 satır" olur.
+- **Sahip** ve süper kullanıcı politikalara tabi değil; sahip için `FORCE ROW LEVEL SECURITY` gerekir. **BYPASSRLS** her zaman atlar.
+- `USING` var olan satırı, `WITH CHECK` yazılan yeni satırı kontrol eder. Yalnızca USING yazılırsa WITH CHECK olarak da kullanılır. WITH CHECK ihlali **hata** verir.
+- **İzin veren** politikalar OR, **kısıtlayıcı** politikalar AND ile birleşir. Kısıtlayıcı tek başına hiçbir satır açmaz.
+- `row_security = off`, RLS'i atlamaz; etkilenecek sorguyu hataya çevirir. Yedekler için güvenlik ağı.
+- Benzersizlik ve yabancı anahtar kontrolleri RLS'i atlar: satır gizlenir, varlığı gizlenmez.
+- `TRUNCATE` ve `REFERENCES` RLS'e tabi değil. `DISABLE` politikaları silmez.
+</Ozet>
+
+<Mulakat>
+**"Çok kiracılı (multi-tenant) bir SaaS uygulamasında müşterilerin birbirinin verisini görmesini nasıl engellersin?"**
+
+"Uygulama katmanındaki WHERE tenant_id = ... koşuluna tek başına güvenmem; bir gün bir sorguda unutulur. Kiracı tablolarında RLS açarım ve tenant_id = current_setting('app.tenant_id')::int gibi bir politika yazarım. Uygulama her işlemin başında SET LOCAL ile bu değeri ayarlar. Uygulamanın bağlandığı rol tablonun sahibi olmamalı, yoksa politikalar uygulanmaz; gerekirse FORCE ROW LEVEL SECURITY eklerim. Bu desenin kullanıcının doğrudan veritabanına bağlanmadığı durumlar için olduğunu bilirim, çünkü ayarı herkes değiştirebilir. Yedek ve raporlama için BYPASSRLS'li ayrı bir rol kullanır, yedeği row_security = off ile alırım ki eksik yedek sessizce oluşmasın."
+</Mulakat>
+
+<Mulakat>
+**"Bir kullanıcı 'UPDATE çalışıyor ama hiçbir satır değişmiyor' diyor. Hata da yok. Neye bakarsın?"**
+
+"Önce WHERE koşulunun gerçekten satır bulup bulmadığına bakarım. Buluyorsa ve hata yoksa, en güçlü şüphelim RLS: pg_class.relrowsecurity ile tabloda RLS açık mı, pg_policies ile o role ve UPDATE komutuna uyan politika var mı kontrol ederim. USING'e uymayan satırlar UPDATE için yok sayılır ve PostgreSQL bunu hata olarak değil, 0 satır olarak bildirir. Aynı sorguyu tablonun sahibiyle ya da BYPASSRLS'li bir rolle çalıştırıp sonuç değişiyorsa sebep kesinleşir."
+</Mulakat>
+
+<Kaynak page="ddl-rowsecurity.html" label="5.10 Row Security Policies" />
+
+<Gezinti id="5.10" />

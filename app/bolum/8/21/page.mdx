@@ -1,0 +1,60 @@
+export const metadata = {
+  title: "8.21 Sözde Tipler",
+  description: "anyelement, anyarray, record, void, trigger: fonksiyonların ne aldığını ve ne döndürdüğünü anlatan tipler. Çok biçimli bir fonksiyon, tip uyuşmazlığı ve sözde tiplerin kolon tipi olamaması.",
+};
+
+<Baslik
+  id="8.21"
+  lead="Sözde tipler gerçek bir değer saklamaz; bir fonksiyonun ne aldığını ve ne döndürdüğünü anlatır. Kolon tipi olarak kullanılamazlar. Onlarla fonksiyon tanımlarında ve kataloglarda karşılaşırsın."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nda boş değerlere varsayılan koyan küçük bir yardımcı fonksiyon isteniyor: fiyat için de, kitap adı için de, tarih için de aynı fonksiyon çalışmalı. Her tip için ayrı bir fonksiyon yazmak yerine `anyelement` kullanılıyor.
+</Senaryo>
+
+<Sql id="8.21/cok-bicimli" title="Tek fonksiyon, üç tip" caption="anyelement, çağrıdaki gerçek tipe dönüştü: numeric, text, date." />
+
+İki `anyelement` parametresi **aynı tipte** olmalıdır. `0` bir integer olduğu için numeric ile eşleşmez:
+
+<Sql id="8.21/tip-uyusmazligi" title="numeric ve integer" caption="Çözüm, değerlerden birini açıkça çevirmek: 0::numeric ya da 0.00." />
+
+## Sık görülen sözde tipler
+
+| Tip | Anlamı |
+|---|---|
+| `anyelement`, `anyarray` | Herhangi bir tip ya da dizi |
+| `record` | Yapısı önceden belli olmayan satır |
+| `void` | Değer döndürmez |
+| `trigger` | Tetikleyici fonksiyonu |
+| `internal` | Yalnızca sunucunun içinde |
+
+Katalogda fonksiyonların imzalarında görünürler:
+
+<Sql id="8.21/katalog" title="Fonksiyon imzaları" caption="array_length her dizi tipini alır (anyarray); pg_sleep değer döndürmez (void)." />
+
+<Tuzak>
+**Sözde tipi kolon tipi olarak kullanmaya çalışmak.** "Her türlü değeri tutsun" diye bir kolona anyelement verilemez:
+
+<Sql id="8.21/kolon-hata" title="anyelement kolon" />
+
+Gerçekten değişken yapıda veri saklaman gerekiyorsa jsonb (8.14) kullan.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Sözde tipler değer saklamaz; fonksiyonların parametre ve dönüş tiplerini anlatır.
+- `anyelement` ve `anyarray` çok biçimli fonksiyonlar içindir; aynı çağrıdaki anyelement'ler aynı tipte olmalıdır.
+- `void` değer döndürmeyen, `trigger` tetikleyici, `record` yapısı belli olmayan satır demektir.
+- Kolon tipi olarak kullanılamazlar.
+</Ozet>
+
+<Mulakat>
+**"Bir fonksiyonun RETURNS trigger ya da RETURNS void yazması ne demek?"**
+
+"İkisi de sözde tip. RETURNS void, fonksiyonun bir değer döndürmediğini, yalnızca bir iş yaptığını söyler; pg_sleep böyledir. RETURNS trigger, fonksiyonun yalnızca bir tetikleyiciden çağrılabileceğini söyler; içinde NEW ve OLD satırlarına erişir, doğrudan SELECT ile çağrılamaz. anyelement ve anyarray gibi çok biçimli tipler de aynı fonksiyonun farklı tiplerle çalışmasını sağlar; PostgreSQL çağrı anında gerçek tipi belirler."
+</Mulakat>
+
+<Kaynak page="datatype-pseudo.html" label="8.21 Pseudo-Types" />
+
+<Gezinti id="8.21" />
