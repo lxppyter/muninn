@@ -94,7 +94,19 @@ Uygulamaların bağlantı ayarında `sslmode=verify-full` ve CA sertifikası olm
 - verify-full sertifikadaki adı kontrol eder: IP ile değil, sertifikadaki adla bağlan.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"sslmode=require ile sslmode=verify-full arasındaki fark nedir?"**
+
+"İkisi de bağlantıyı şifreler. require yalnızca şifreler; konuştuğu sunucunun kim olduğunu kontrol etmez, araya giren biri kendi sertifikasını sunarsa onunla da konuşur. verify-full ayrıca sunucu sertifikasının güvenilir bir CA tarafından imzalandığını ve sertifikadaki adın bağlanılan adla aynı olduğunu doğrular. Varsayılan prefer ise sunucu SSL sunmazsa sessizce şifresiz bağlanır. Üretimde verify-full ve doğru CA sertifikası kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Uygulama sslmode=verify-full'e geçince 'server certificate for "db.patili.test" does not match host name "10.0.0.5"' hatası almaya başladı. Neden, nasıl düzeltirsin?"**
+
+"Sertifika db.patili.test adına verilmiş, uygulama ise sunucuya IP adresiyle bağlanıyor. verify-full sertifikadaki adı bağlanılan adla karşılaştırır; IP adresi sertifikada olmadığı için doğrulama başarısız oluyor. Bu, verify-full'ün tam da yapması gereken şey. Çözüm uygulamanın bağlantı ayarında IP yerine sertifikadaki adı kullanmaktır; DNS bu adı sunucuya çözmelidir. Sertifikayı hangi adla verildiğini openssl x509 -noout -subject ile kontrol ederim. Sunucuya birden çok adla bağlanılıyorsa sertifikayı bu adların hepsini içerecek şekilde yeniden çıkartırım. Hatayı susturmak için require'a geri dönmem; o, kimlik doğrulamayı tamamen kapatır."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Güvenlik denetimi, veritabanı bağlantılarının şifreli olduğunun kanıtlanmasını istiyor. Ne yaparsın?"**
 
 "Önce mevcut durumu ölçerim: pg_stat_activity ile pg_stat_ssl'i birleştirip client_addr'ı dolu olan bağlantılardan hangilerinin ssl = f olduğunu ve hangi uygulamaya ait olduğunu listelerim. Sunucuda ssl'in açık, sertifikanın geçerli ve ssl_min_protocol_version'ın en az TLSv1.2 olduğunu kontrol ederim. Şifresiz bağlanan uygulamaları düzelttikten sonra pg_hba.conf'ta ağ kurallarını hostssl'e çevirir, şifresiz bağlantılar için hostnossl reject ekler ve reload yaparım; böylece şifre bir tercih değil zorunluluk olur. İstemci tarafında sslmode=require yeterli değildir, çünkü sunucunun kimliğini doğrulamaz; uygulamaların bağlantı ayarlarını verify-full ve kurumun CA sertifikasıyla güncelleriz ve sunucuya sertifikadaki adla bağlanırız. Kanıt olarak pg_hba_file_rules çıktısını ve pg_stat_ssl'de bütün ağ bağlantılarının ssl = t olduğunu gösteren sorguyu sunarım."

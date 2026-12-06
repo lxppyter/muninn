@@ -107,7 +107,19 @@ Kalan adımlar:
 - Hedef sürüm 18 ve sonrasıysa istatistikler taşınır; yine de pg_upgrade'in önerdiği `vacuumdb --missing-stats-only` adımını, eklenti güncellemelerini ve ayar dosyalarını atlama.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Minor ve major sürüm farkı nedir? 18.6'dan 18.7'ye ve 18'den 19'a nasıl geçilir?"**
+
+"18.7'de 18 major, 7 minor sürümdür; server_version_num bunu 180007 olarak verir. Minor sürümler yalnızca hata ve güvenlik düzeltmesi içerir ve veri dizininin biçimini değiştirmez: 18.6'dan 18.7'ye geçmek için yeni programları kurup sunucuyu yeniden başlatmak yeter, yine de sürüm notlarındaki ek adımları okurum. Major sürümde sistem kataloglarının biçimi değişir; eski veri dizini yeni programlarla doğrudan açılamaz. 18'den 19'a geçmek için pg_dumpall ile döküp geri yüklemek, pg_upgrade kullanmak ya da mantıksal replikasyonla taşımak gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_upgrade --check 'old cluster uses data checksums but the new one does not' hatası verdi. Ne anlama geliyor, ne yaparsın?"**
+
+"pg_upgrade, eski ve yeni kümenin initdb'de verilen bazı kararlarının aynı olmasını ister; checksum bunlardan biridir. Bu hata, eski kümede checksum açıkken yeni kümenin checksum'sız kurulduğunu söylüyor. Henüz hiçbir şey değişmedi; --check yalnızca kontrol eder. Yeni küme boş olduğu için onu silip eski kümenin ayarlarıyla yeniden initdb yaparım: checksum'ı, locale'i ve kodlamayı eski kümeden SHOW data_checksums ve pg_database ile okuyup aynısını veririm. Ters durumda, yani eski küme checksum'sızsa, yeni kümeyi --no-data-checksums ile kurarım ya da yükseltmeden önce eski kümede pg_checksums --enable çalıştırırım. Sonra --check'i yeniden çalıştırıp 'Clusters are compatible' görmeden yükseltmeye geçmem."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"2 TB'lık bir PostgreSQL 16 veritabanını 19'a yükselteceksin. Kesinti en fazla 30 dakika olabilir. Planın ne?"**
 
 "pg_upgrade'i --link moduyla kullanırım; dosyaları kopyalamadığı için süre veri boyutundan bağımsızdır ve 2 TB 30 dakikaya rahatça sığar. Kesinti istenen süreden çok daha kısa olmalıysa mantıksal replikasyonla yeni sürüme taşımayı düşünürüm. Hazırlıkta yeni sunucuya 16 ve 19'un programlarını kurar, yeni kümeyi eskisinin locale, kodlama ve checksum ayarlarıyla initdb ile oluştururum; 16'da checksum büyük ihtimalle kapalıdır, bu yüzden ya yeni kümede --no-data-checksums kullanırım ya da önceden checksum'ı açarım. Kullanılan eklentilerin 19 sürümlerini kurar, günler önce pg_upgrade --check çalıştırırım. Aynı işlemi yedekten açılmış bir kopyada baştan sona prova eder, süreyi ölçerim. Link modunda geri dönüş olmadığı için yükseltmeden hemen önce yedeğin ve WAL arşivinin sağlam olduğunu doğrularım. Yeni sunucu açılınca pg_upgrade'in önerdiği vacuumdb --missing-stats-only adımını çalıştırır, pg_stats'ın dolu olduğunu kontrol ederim. Sonra eklentileri günceller, ayar dosyalarını taşır, replikaları yeni sürümle yeniden kurarım."

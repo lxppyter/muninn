@@ -99,10 +99,22 @@ Varsayılan `localhost`: sunucu kurulduğu makinenin dışından gelen hiçbir b
 - `listen_addresses` varsayılanı `localhost`'tur; dışarıdan bağlantı için değiştirilir ve yeniden başlatma gerekir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"PostgreSQL'e 300 istemci bağlıysa sunucuda kaç süreç çalışır? Neden bağlantı sayısı önemlidir?"**
+
+"PostgreSQL her bağlantı için ayrı bir süreç açar; pg_stat_activity'de bunlar client backend olarak görünür. 300 bağlantı, 300 ayrı süreç demektir. Bunlara ek olarak postmaster'ın başlattığı yardımcı süreçler vardır: checkpointer, background writer, walwriter, autovacuum launcher ve io worker'lar. Her süreç bellek tüketir ve işletim sistemi bunlar arasında geçiş yapmak zorundadır. Bu yüzden bağlantı sayısı max_connections ile sınırlanır ve çok sayıda istemcisi olan uygulamalar arada bir bağlantı havuzu kullanır."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Uygulama ekibi 'Connection refused' hatası alıyor. Sen sunucuya bağlandığında her şey normal. Nasıl ilerlersin?"**
 
 "Önce hatanın tamamını isterim; psql ve sürücüler bağlanmaya çalıştıkları adresi ve portu yazar. Connection refused, o adres ve portta dinleyen bir süreç olmadığı anlamına gelir; istek PostgreSQL'e hiç ulaşmamıştır, bu yüzden pg_hba.conf'la ya da şifreyle ilgili değildir. Benim bağlanabilmem büyük ihtimalle sunucunun kendi makinesinden, localhost üzerinden bağlandığım içindir. Sunucunun log'undaki 'listening on' satırlarına ya da SHOW listen_addresses ve port'a bakarım; varsayılan localhost ise uygulama sunucusunun eriştiği adresi listen_addresses'a ekler ve sunucuyu yeniden başlatırım, çünkü bu ayar reload ile değişmez. Port farklıysa uygulamanın bağlantı ayarını düzeltiriz. Adres ve port doğruysa ama hata devam ediyorsa aradaki güvenlik duvarına bakarım. Bağlantı sunucuya ulaştıktan sonra yeni bir hata gelirse, örneğin no pg_hba.conf entry, o artık kimlik doğrulama adımıdır ve pg_hba.conf'u düzenlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir çökmeden sonra sunucu systemd ile yeniden başlatılıyor, ama yaklaşık 90 saniye sonra durduruluyor ve servis sürekli yeniden başlama döngüsüne giriyor. Ne oluyor, ne yaparsın?"**
+
+"Çökmeden sonraki açılışta sunucu son checkpoint'ten bu yana biriken WAL'ı uygulayarak kurtarma yapar ve bu süre boyunca hazır olduğunu bildirmez. systemd ise varsayılan olarak 90 saniye içinde hazır olmayan servisi başarısız sayıp öldürür. Kurtarma 90 saniyeden uzun sürüyorsa her denemede yarıda kesilir ve sunucu hiç açılamaz. Log'da 'automatic recovery in progress' satırını ve ardından 'ready to accept connections' gelmediğini görerek bunu doğrularım. Çözüm, dokümanın önerdiği gibi servis dosyasında TimeoutSec=infinity vermektir; kurtarmanın bitmesine izin veririm. Kalıcı olarak da kurtarma süresini sınırlamak için checkpoint aralığına ve max_wal_size'a bakarım, çünkü kurtarma süresi son checkpoint'ten bu yana biriken WAL miktarına bağlıdır."
 </Mulakat>
 
 <Kaynak page="server-start.html" label="18.3 Starting the Database Server" />

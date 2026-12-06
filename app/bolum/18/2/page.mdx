@@ -117,10 +117,22 @@ Ya da sunucuyu ilk kez başlatmadan önce pg_hba.conf'u düzelt (20. bölüm). D
 - Devraldığın her sunucuda `pg_hba_file_rules`'a bak; üretimde trust görmek alarm sebebidir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Yeni kurulmuş bir kümede hangi veritabanları vardır? template0 ile template1'in farkı nedir?"**
+
+"initdb üç veritabanı oluşturur: postgres, template1 ve template0. postgres, araçların ve kullanıcıların varsayılan olarak bağlandığı veritabanıdır. CREATE DATABASE varsayılan olarak template1'i kopyalar; template1'e bir tablo ya da eklenti eklersem sonradan oluşturulan her veritabanında olur. template0 ise el değmemiş yedektir: datallowconn false olduğu için kimse bağlanıp değiştiremez. Farklı bir kodlama ya da locale ile veritabanı oluşturmak gerektiğinde template0 kullanılır. İki şablonda da gerçek iş yapılmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Başka bir ekipten bir PostgreSQL sunucusu devraldın. İlk gün neleri kontrol edersin?"**
 
 "Önce sürümü ve kümenin kurulumda nasıl yapılandırıldığını okurum. `SHOW data_directory` ile verinin nerede olduğunu, `pg_control_init()` ve `SHOW data_checksums` ile checksum'ın açık olup olmadığını görürüm; kapalıysa bunu risk olarak not eder, açmak sunucu kapalıyken pg_checksums gerektirdiği için bir bakım penceresi planlarım. pg_stat_database'de checksum_failures'a bakarım. pg_database'den her veritabanının kodlamasını ve locale'ini kontrol ederim; libc locale'i kullanılıyorsa işletim sistemi yükseltmelerinde indeks bozulması riskini ekiple konuşurum. Sonra güvenliğe geçerim: pg_hba_file_rules'da trust kuralı, özellikle tüm adreslere açık bir trust varsa hemen scram-sha-256'ya çeviririm ve süper kullanıcının şifresiz bağlanamadığını doğrularım. Son olarak template1'de beklenmedik nesneler var mı bakarım, çünkü yeni veritabanlarına kopyalanırlar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yeni bir üretim sunucusu kuracaksın ve initdb'yi sen çalıştıracaksın. Hangi kararları verirsin, neden?"**
+
+"initdb'de verilen bazı kararlar sonradan ya hiç değiştirilemez ya da kesinti ister, bu yüzden onları baştan bilerek veririm. Veri dizinini ayrı diskin bağlama noktasına değil, içindeki postgres kullanıcısına ait bir alt dizine koyarım. Data checksums açık kalır; 18'den beri varsayılan, sonradan açmak sunucu kapalıyken pg_checksums ister. Kodlama UTF8 olur. Locale'i bilinçli seçerim: libc locale'leri işletim sistemi kütüphanesine bağlıdır ve kütüphane sürümü değişince metin indeksleri bozulabilir; Türkçe sıralama gerekiyorsa ICU kullanır, gerekmiyorsa C.UTF-8 seçerim. Kimlik doğrulamayı trust bırakmam: yerelde peer, ağda scram-sha-256 verir, initdb'nin trust uyarısının çıkmadığını kontrol ederim. WAL segment boyutunu çok yoğun yazma beklemiyorsam varsayılan 16 MB bırakırım; o da yalnızca initdb'de değişir. Sonra bütün bu kararları kurulum belgesine yazarım, çünkü bir sonraki major yükseltmede yeni kümeyi aynı ayarlarla kurmak gerekecek."
 </Mulakat>
 
 <Kaynak page="creating-cluster.html" label="18.2 Creating a Database Cluster" />

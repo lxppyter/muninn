@@ -63,8 +63,11 @@ export const Ozet = ({ children }: { children: ReactNode }) => (
 );
 
 /** A sentence you can say in an interview. */
-export const Mulakat = ({ children }: { children: ReactNode }) => (
-  <Box label="Mülakatta" icon="🎤" tone="pale">
+// Interview questions come in three levels: junior (concepts), mid
+// (troubleshooting) and senior (design and trade-offs).
+const SEVIYE = { junior: "Junior", mid: "Mid", senior: "Senior" } as const;
+export const Mulakat = ({ seviye, children }: { seviye?: keyof typeof SEVIYE; children: ReactNode }) => (
+  <Box label={seviye ? `Mülakatta · ${SEVIYE[seviye]}` : "Mülakatta"} icon="🎤" tone="pale">
     {children}
   </Box>
 );

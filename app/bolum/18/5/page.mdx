@@ -92,10 +92,22 @@ Docker ve Kubernetes bir kabı durdururken önce bir sinyal gönderir, belli bir
 - Kaplarda durdurma süresini checkpoint'in sığacağı kadar uzun tut; yoksa her durdurma bir çökme gibi biter.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"PostgreSQL'i kapatmanın üç modu nedir? pg_ctl stop'un varsayılanı hangisidir?"**
+
+"smart, fast ve immediate. smart yeni bağlantıları reddeder ve açık oturumların kendiliğinden bitmesini bekler. fast açık işlemleri geri alır, oturumları kapatır, checkpoint yapar ve temiz kapanır; pg_ctl stop'un varsayılanı budur. immediate süreçleri hemen durdurur, checkpoint yapmaz; sonraki açılışta WAL'dan kurtarma yapılır. Üçünde de COMMIT edilmiş veri kaybolmaz; farkları açık oturumlara ne olduğu ve sonraki açılışın ne kadar süreceğidir. Ana sürece hiçbir zaman kill -9 gönderilmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bakım için sunucuyu yeniden başlatman gerekiyor. Uygulamanın bağlantı havuzu bağlı ve birkaç uzun rapor sorgusu çalışıyor. Adım adım ne yaparsın?"**
 
 "Önce pg_stat_activity'de neyin çalıştığına bakarım: uzun sorgular kimin, ne zamandır çalışıyor, açık işlem var mı. Rapor sahiplerine haber veririm; mümkünse uzun sorguların bitmesini beklerim ya da pg_cancel_backend ile iptal ederim. Kapanışı kısaltmak için önce elle CHECKPOINT çalıştırırım; böylece kapanıştaki checkpoint'in yazacağı veri azalır. Sonra pg_ctl stop -m fast ile kapatırım, paketli kurulumda servis yöneticisinin restart komutuyla. Smart kullanmam: havuz bağlantıları kendiliğinden kapanmaz ve sunucu yeni bağlantıları reddederek beklemede kalır. Fast da takılırsa son çare immediate'tir; sonraki açılışın kurtarmayla başlayacağını bilerek. Açılıştan sonra log'da 'ready to accept connections' satırını ve uygulamanın yeniden bağlandığını doğrularım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kubernetes'te çalışan PostgreSQL pod'u her yeniden başlatmadan sonra dakikalarca kurtarma yapıyor. Neden olabilir, nasıl düzeltirsin?"**
+
+"Log'da açılışta 'not properly shut down; automatic recovery in progress' görüyorsam sunucu temiz kapanmıyor demektir. Kubernetes pod'u durdururken önce sinyal gönderir, terminationGracePeriodSeconds kadar (varsayılan 30 saniye) bekler, sonra SIGKILL ile öldürür. Gönderilen sinyal fast kapatma olsa bile kapanıştaki checkpoint büyük bir shared_buffers ile 30 saniyeye sığmazsa süreç öldürülür ve her açılış çökme sonrası gibi kurtarmayla başlar. Gönderilen sinyal SIGTERM ise durum daha kötüdür: o smart kapatmadır ve bağlı bir bağlantı havuzu varken hiç bitmez. Bu yüzden önce log'daki 'received … shutdown request' satırına bakıp sunucunun hangi kapatma isteğini aldığını kontrol ederim. Önce bekleme süresini checkpoint'in rahatça sığacağı kadar artırırım. Durdurmadan önce elle CHECKPOINT çalıştıran bir adım eklerim; böylece kapanıştaki checkpoint'in yazacağı veri azalır. Sonra log'da kapanışın 'database system is shut down' ile bittiğini ve açılışta kurtarma yapılmadığını doğrularım."
 </Mulakat>
 
 <Kaynak page="server-shutdown.html" label="18.5 Shutting Down the Server" />
