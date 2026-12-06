@@ -1,0 +1,83 @@
+export const metadata = {
+  title: "12.9 Metin Arama için İndeks Tipleri",
+  description: "Tam metin arama için GIN ve GiST: BUFFERS ile okunan sayfa sayısını karşılaştırmak, GiST'in kayıplı imzaları, iki indeks birlikteyken planlayıcının yanlış seçimi, boyutlar ve GIN'in bekleyen listesi (fastupdate) ile VACUUM.",
+};
+
+<Baslik
+  id="12.9"
+  lead="tsvector kolonuna iki tip indeks kurulabilir: GIN ve GiST. İkisi de aynı sorguları hızlandırır, ama çalışma biçimleri farklıdır. GIN her kelime için satır listesi tutar; GiST her belgeyi kısa bir imzaya sıkıştırır. Kısa cevap: metin arama için GIN kullan. Bu bölüm nedenini sayılarla gösteriyor."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının ikinci el sitesinde 50.000 kitap ilanı var. Her ilanın 40 kelimelik bir açıklaması var; 50 ilanda hem "imzalı" hem "nadir" geçiyor. Hangi indeks?
+</Senaryo>
+
+<Sql id="12.9/kurulum" title="50.000 ilan, her biri yaklaşık 40 kelime" />
+
+## Okunan sayfayı saymak: BUFFERS
+
+İki indeks de bu sorguyu milisaniyeler içinde cevaplar; aradaki farkı süreyle değil, **okunan sayfa sayısıyla** görmek daha doğrudur. `EXPLAIN (ANALYZE, BUFFERS)` her düğümün kaç sayfaya dokunduğunu yazar: `shared hit` bellekten okunan sayfalardır.
+
+<Sql id="12.9/gin" title="GIN" caption="İndeksten 11 sayfa okundu. 50 ilan bulundu." />
+
+GIN iki kelimenin satır listelerini okudu ve kesişimlerini aldı: 11 sayfa.
+
+<Sql id="12.9/gist" title="GiST" caption="Aynı 50 ilan, ama indeksten 850'den fazla sayfa okundu." />
+
+GiST her belgeyi sabit uzunlukta bir **imzaya** (bit dizisi) sıkıştırır. Ağacın üst düğümlerindeki imzalar alttaki birçok belgenin birleşimidir; 40 kelimelik belgelerle bu imzaların çoğu bitleri dolar ve "burada olabilir" der. GiST bu yüzden ağacın büyük kısmını gezmek zorunda kaldı. İmzalar kayıplıdır: GiST "kesin var" diyemez, "olabilir" der, son kontrol tabloda yapılır.
+
+<Tuzak>
+**İki indeksi birlikte tutup planlayıcının doğru olanı seçeceğine güvenmek.** "Ne olur ne olmaz" diye GIN indeksini geri ekledik; GiST de duruyor:
+
+<Sql id="12.9/ikisi" title="İkisi birlikteyken" caption="Planlayıcı GiST'i seçti: yine 850'den fazla sayfa. 11 sayfada bitecek iş." />
+
+Planlayıcı GiST'in imzalarının ne kadar dolu olduğunu bilmez; tahmini maliyeti gerçeğinden düşük çıkar. Sonuç: daha kötü indeks seçilir, daha iyisi diskte boşuna yer kaplar ve her yazmada güncellenir. Aynı kolona iki tip indeks kurma; birini seç. Kararı EXPLAIN (ANALYZE, BUFFERS) ile gerçek sorgularında doğrula.
+</Tuzak>
+
+## Boyut
+
+<Sql id="12.9/boyut" title="İki indeksin boyutu" caption="Bu veride GIN daha küçük: 9280 kB, GiST 12 MB." />
+
+Dokümanda GIN'in genelde daha büyük olduğu yazar; sonuç verinin yapısına bağlıdır. Kelime çeşidi az ve tekrarı çok olan veride GIN'in listeleri iyi sıkışır. Tahmin etme, ölç.
+
+## GIN'in yazma bedeli: bekleyen liste
+
+Bir satır eklendiğinde GIN, satırdaki her kelimenin listesini güncellemelidir; 40 kelimelik bir satır 40 ayrı güncelleme demektir. Bunu hızlandırmak için GIN yeni satırları önce bir **bekleyen listeye** (pending list) yazar ve sonra toplu olarak asıl yapıya taşır. Bu davranışın adı `fastupdate`'tir ve varsayılan olarak açıktır:
+
+<Sql id="12.9/bekleyen" title="1000 yeni ilan" caption="1000 satır bekleyen listede, 8 sayfa." />
+
+Bekleyen liste VACUUM (ya da autovacuum) ile, ya da `gin_pending_list_limit` (varsayılan 4 MB) dolunca boşaltılır:
+
+<Sql id="12.9/vacuum" title="VACUUM" />
+
+<Sql id="12.9/bekleyen-sonra" title="VACUUM'dan sonra" caption="Liste boşaldı." />
+
+Bekleyen liste dizinli değildir: her arama bu listeyi baştan sona okur. Sürekli yazılan bir tabloda liste büyürse aramalar yavaşlar; liste dolduğunda o anda INSERT yapan oturum listeyi boşaltmak zorunda kalır ve o tek INSERT beklenmedik biçimde uzun sürer. Belirli sorgu süresi önemliyse autovacuum'un o tablo için sık çalışmasını sağla ya da indeksi `WITH (fastupdate = off)` ile kur.
+
+## Hangisi?
+
+| | GIN | GiST |
+|---|---|---|
+| Arama | hızlı, kesin | yavaş, kayıplı |
+| Yazma | daha pahalı | daha ucuz |
+| Seçim | neredeyse her zaman | çok sık yazılan, az aranan tablo |
+
+## Akılda kalsın
+
+<Ozet>
+- Tam metin arama için varsayılan seçim GIN'dir: kelime başına satır listesi, kesin ve hızlı.
+- GiST belgeleri kayıplı imzalara sıkıştırır; uzun belgelerde imzalar dolar ve indeksin büyük kısmı gezilir.
+- İndeksleri süreyle değil `EXPLAIN (ANALYZE, BUFFERS)` ile, okunan sayfa sayısıyla karşılaştır.
+- Aynı kolona iki tip indeks kurma; planlayıcı kötü olanı seçebilir.
+- GIN'in bekleyen listesi yazmayı hızlandırır ama aramayı yavaşlatır; autovacuum'un o tabloda yetiştiğinden emin ol, gerekirse `fastupdate = off`.
+</Ozet>
+
+<Mulakat>
+**"Tam metin aramalı bir tabloya saniyede yüzlerce satır ekleniyor. Bazı INSERT'ler arada bir saniyelerce sürüyor, aramalar da gün içinde yavaşlıyor. Ne olabilir?"**
+
+"İlk şüphem GIN indeksinin bekleyen listesi. fastupdate açıkken yeni satırlar önce bekleyen listeye yazılır; liste gin_pending_list_limit'e ulaştığında, o anda INSERT yapan oturum listeyi asıl indekse taşımak zorunda kalır. Arada bir uzayan INSERT'ler budur. Liste büyüdükçe her arama da listeyi baştan sona okumak zorunda olduğu için aramalar yavaşlar. pgstattuple eklentisindeki pgstatginindex ile bekleyen sayfa ve satır sayısına bakarım. Çözüm olarak o tablo için autovacuum'u daha sık çalışacak şekilde ayarlarım, böylece liste arka planda boşaltılır. INSERT sürelerinin tutarlı olması kritikse indeksi fastupdate = off ile kurarım: her INSERT biraz yavaşlar ama ani uzamalar olmaz. Gerekirse gin_pending_list_limit'i yalnızca bu indeks için düşürürüm. Toplu yüklemelerde ise indeksi yüklemeden sonra kurmayı düşünürüm."
+</Mulakat>
+
+<Kaynak page="textsearch-indexes.html" label="12.9 Preferred Index Types for Text Search" />
+
+<Gezinti id="12.9" />

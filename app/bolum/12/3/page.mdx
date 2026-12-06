@@ -1,0 +1,100 @@
+export const metadata = {
+  title: "12.3 Aramayı Kontrol Etmek",
+  description: "plainto_tsquery, phraseto_tsquery ve websearch_to_tsquery farkı, ts_rank ile sonuçları sıralamak, ağırlıksız sıralamanın tuzağı, setweight ile başlığa öncelik vermek, ts_rank_cd ile yakınlık, ts_headline ile vurgulu özet ve onu yalnızca ilk sonuçlar için hesaplamak.",
+};
+
+<Baslik
+  id="12.3"
+  lead="Arama yalnızca eşleşen satırları bulmakla bitmez. Kullanıcı en alakalı sonucu en üstte görmek ve her sonucun altında aradığı kelimenin geçtiği kısa bir parça okumak ister. PostgreSQL bunun için iki araç verir: sıralama için ts_rank, vurgulu özet için ts_headline."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının sitesinde müşteriler kitap adı ve açıklamasında arama yapıyor. "deniz" yazan müşteri, adı "Deniz Feneri" olan kitabı en üstte görmeyi bekliyor; her sonucun altında da açıklamadan aranan kelimeyi gösteren kısa bir parça olmalı.
+</Senaryo>
+
+<Sql id="12.3/kurulum" title="Altı kitap" />
+
+## Kullanıcının yazdığını sorguya çevirmek
+
+12.1'de to_tsquery ve websearch_to_tsquery'yi gördük. İki yardımcı daha var. Üçünü "deniz feneri" ile karşılaştıralım:
+
+<Sql id="12.3/sorgular" title="Aynı metin, üç fonksiyon" />
+
+- **plainto_tsquery:** kelimeleri `&` ile bağlar. "İki kelime de geçsin, sıraları önemsiz."
+- **phraseto_tsquery:** kelimeleri `<->` ile bağlar. "Yan yana ve bu sırada geçsin."
+- **websearch_to_tsquery:** tırnak içini kalıp ifade, `-` işaretini NOT, `or`'u OR sayar. Arama kutusu için en uygunu budur.
+
+Üçü de kullanıcının yazdığı hiçbir metinde hata vermez. to_tsquery ise `&` gibi işaretleri bekler; kullanıcı girişini doğrudan ona verme.
+
+## Sonuçları sıralamak: ts_rank
+
+`ts_rank(belge, sorgu)` bir puan döndürür: aranan kelimeler belgede ne kadar sık geçiyorsa puan o kadar yüksektir. Puanı ORDER BY'da kullanırız.
+
+<Tuzak>
+**Ağırlık vermeden sıralamak.** Kitap adını ve açıklamasını birleştirip "deniz" arayalım:
+
+<Sql id="12.3/agirliksiz" title="ts_rank, ağırlıksız" caption="En üstte Kıyı Kasabası çıktı; adı 'Deniz' olan kitap ikinci." />
+
+Kıyı Kasabası'nın açıklamasında "deniz" üç kez geçiyor; Deniz Feneri'nde kelime yalnızca adda bir kez var. Ağırlıksız ts_rank için bütün kelimeler eşittir: adda geçen bir kelime ile açıklamanın ortasında geçen bir kelime aynı değerdedir. Bu yüzden kelimeyi en çok tekrarlayan metin kazanır. Kullanıcı ise adı aradığı kelime olan kitabı en üstte bekler.
+</Tuzak>
+
+## setweight: kelimelere önem derecesi
+
+Her sözcüğe dört ağırlıktan biri verilebilir: **A** (en önemli), B, C, **D** (en az önemli, varsayılan). `setweight` bir tsvector'deki bütün sözcüklere ağırlık koyar; iki tsvector `||` ile birleştirilir:
+
+<Sql id="12.3/setweight" title="Ad A, açıklama D" caption="'deniz':1A — 1. kelime, ağırlığı A. D varsayılan olduğu için yazılmıyor." />
+
+ts_rank varsayılan olarak bu ağırlıkları şöyle değerlendirir: A = 1.0, B = 0.4, C = 0.2, D = 0.1. Yani adda geçen bir kelime, açıklamada geçen bir kelimeden 10 kat değerlidir.
+
+Ağırlıklı tsvector'ü 12.2'deki gibi üretilen bir kolonda saklayalım:
+
+<Sql id="12.3/agirlikli" title="Ağırlıklı arama kolonu" caption="Deniz Feneri artık açık farkla en üstte: 0,6079. Diğerleri değişmedi." />
+
+Bu tasarım neredeyse her uygulamada aynıdır: **başlık A, özet ya da etiketler B, gövde metni D**.
+
+## Yakınlık: ts_rank_cd
+
+"deniz feneri" diye arayan biri iki kelimenin **yan yana** geçtiği kitabı arar. ts_rank kelimelerin ne kadar sık geçtiğine bakar; `ts_rank_cd` ise aynı zamanda birbirlerine **ne kadar yakın** geçtiklerine:
+
+<Sql id="12.3/rank-cd" title="'deniz & feneri'" caption="Liman Günlüğü'nde iki kelime de var ama aralarında birçok kelime var: ts_rank_cd onun puanını 0,0974'ten 0,0333'e düşürdü." />
+
+Birden fazla kelimeyle yapılan aramalarda ts_rank_cd çoğu zaman kullanıcının beklediği sırayı verir. ts_rank_cd kelime konumlarına ihtiyaç duyar; konumları silinmiş bir tsvector'de (12.4'teki strip) puan 0 olur.
+
+## Vurgulu özet: ts_headline
+
+`ts_headline(yapılandırma, metin, sorgu, seçenekler)`, metnin aranan kelimeleri içeren kısa bir parçasını işaretleyerek döndürür. Arama sonuç sayfalarında başlığın altında gördüğün kısa satır budur.
+
+<Sql id="12.3/headline" title="En iyi 3 sonuç için özet" caption="Bulunan kelime « » arasında. Deniz Feneri'nin açıklamasında kelime geçmediği için açıklamanın başı gösterildi." />
+
+Bu sorgunun yapısı önemli:
+
+1. İç sorgu eşleşen satırları buluyor, puanlıyor ve **ilk 3'ü** alıyor (LIMIT).
+2. ts_headline yalnızca bu 3 satır için çalışıyor.
+
+ts_headline tsvector'ü değil, **metnin kendisini** baştan işler; bu yüzden pahalıdır ve indeks bunu hızlandıramaz. ts_headline'ı WHERE'e uyan bütün satırlar için yazarsan, sayfada 10 sonuç gösterecek olsan bile binlerce metin işlenir. Önce sırala ve sınırla, sonra özet çıkar.
+
+Seçeneklerde `StartSel` ve `StopSel` işaretleri belirler; varsayılan `<b>` ve `</b>`'dir. Sonucu bir web sayfasına HTML olarak basacaksan metnin kendisini de güvenli hâle getirmen (escape) gerekir: açıklamanın içinde HTML etiketi varsa ts_headline onu olduğu gibi bırakır.
+
+<Derin title="Sıralama indeksten gelmez">
+GIN indeksi yalnızca "bu kelime hangi satırlarda geçiyor" sorusunu cevaplar. Puan, eşleşen **her satır** için ayrıca hesaplanır; `ORDER BY ts_rank(...) LIMIT 10` yazmak, eşleşen bütün satırların puanlanmasını engellemez. "ve", "bir" gibi çok sık kelimeler yüz binlerce satırla eşleşirse, sıralama sorgunun en pahalı kısmı olur. Bu yüzden çok yaygın kelimeleri aramaya katma (durdurma kelimeleri, 12.6) ve tsvector'ü üretilen kolonda sakla ki puanlarken yeniden hesaplanmasın (12.2).
+</Derin>
+
+## Akılda kalsın
+
+<Ozet>
+- Kullanıcı girişini plainto_tsquery, phraseto_tsquery ya da (en iyisi) websearch_to_tsquery ile çevir; to_tsquery'ye ham giriş verme.
+- Ağırlıksız ts_rank'te kelimeyi çok tekrarlayan uzun metin kazanır. Başlığı `setweight(..., 'A')`, gövdeyi D yap.
+- Çok kelimeli aramada yakınlığı ödüllendirmek için `ts_rank_cd` kullan.
+- ts_headline pahalıdır: önce sırala ve LIMIT ile sınırla, sonra yalnızca o satırlar için özet çıkar.
+- İndeks satırları bulur, sıralamayı yapmaz: eşleşen her satır puanlanır. Çok yaygın kelimelerle arama pahalıdır.
+</Ozet>
+
+<Mulakat>
+**"Site içi aramada kullanıcılar 'aradığım ürün sonuçlarda var ama üçüncü sayfada' diye şikâyet ediyor. Nasıl iyileştirirsin?"**
+
+"Önce sıralamanın neye göre yapıldığına bakarım. Muhtemelen ürün adı ve açıklaması birleştirilip ağırlıksız ts_rank ile sıralanıyor; o zaman açıklamasında kelimeyi çok tekrarlayan ürünler, adı tam eşleşen ürünün önüne geçer. tsvector'ü setweight ile kurarım: ad A, kategori ve etiketler B, açıklama D. Bunu üretilen bir kolonda saklar ve GIN indeksi kurarım. Çok kelimeli aramalarda kelimelerin yakınlığını da hesaba katmak için ts_rank_cd'yi denerim. Uzun açıklamaların avantajını azaltmak için ts_rank'in normalizasyon parametresini (örneğin belge uzunluğuna bölme) değerlendiririm. Sonra gerçek arama kayıtlarından en sık 20 aramayı alıp eski ve yeni sıralamayı yan yana karşılaştırırım. Sonuç sayfasındaki özetleri de ts_headline ile yalnızca gösterilen 10 sonuç için üretirim."
+</Mulakat>
+
+<Kaynak page="textsearch-controls.html" label="12.3 Controlling Text Search" />
+
+<Gezinti id="12.3" />

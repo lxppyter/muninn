@@ -1,0 +1,105 @@
+export const metadata = {
+  title: "18.9 SSL ile Güvenli TCP/IP Bağlantıları",
+  description: "Sunucuda SSL'i açmak: sertifika ve anahtar dosyaları, pg_hba.conf'ta hostssl ve hostnossl ile şifresiz bağlantıyı reddetmek, pg_stat_ssl ile kimin şifreli bağlandığını görmek ve istemcideki sslmode değerleri: require ile verify-full arasındaki fark.",
+};
+
+<Baslik
+  id="18.9"
+  lead="Uygulama ile veritabanı arasındaki bağlantı şifrelenmezse sorgular, sonuçlar ve kişisel veriler ağda açık metin olarak taşınır. SSL (bugünkü adıyla TLS) bunu şifreler. Ama şifrelemek işin yarısıdır: istemcinin, konuştuğu sunucunun gerçekten kendi sunucusu olduğunu da doğrulaması gerekir. Bu bölüm ikisini de gerçek bir sunucuda gösteriyor."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in veritabanı ayrı bir sunucuya taşındı; muayene notları ve sahiplerin telefonları artık ağ üzerinden gidiyor. Bağlantının şifreli olması ve uygulamanın yalnızca gerçek sunucuya bağlanması gerekiyor. Sunucunun adı `db.patili.test`.
+</Senaryo>
+
+## Sunucuda SSL'i açmak
+
+Deneme kümesini kuralım (18.2) ve bir sertifika oluşturalım. Gerçek sunucularda sertifikayı bir sertifika otoritesi (CA) imzalar; denemede **kendinden imzalı** (self-signed) bir sertifika yeter:
+
+<Komut id="18.9/kur" title="Deneme kümesi" />
+
+<Komut id="18.9/sertifika" title="Kendinden imzalı sertifika" caption="Sertifika db.patili.test adına; kendi kendini imzalamış (issuer = subject)." />
+
+Sunucuya üç şey söylüyoruz: SSL açık, sertifika ve anahtar şu dosyalarda. pg_hba.conf'u da (20. bölüm) şöyle yazıyoruz:
+
+- **hostssl … trust:** şifreli TCP bağlantıları kabul.
+- **hostnossl … reject:** şifresiz TCP bağlantıları **reddet**.
+- **local … peer:** aynı makinedeki Unix soket bağlantıları.
+
+Şifre yerine `trust` kullandık ki örneklerde şifre görünmesin; gerçek sunucuda `hostssl … scram-sha-256` yazılır.
+
+<Komut id="18.9/ayar" title="SSL'i açıp sunucuyu başlatmak" />
+
+Anahtar dosyası yalnızca sahibinin okuyabileceği izinlerde olmalı (`chmod 600`); değilse sunucu SSL'i başlatmayı reddeder. `ssl` ve sertifika ayarları reload ile değiştirilebilir, yeniden başlatma gerekmez.
+
+## Bağlantı şifreli mi?
+
+TCP ile bağlanıp kendi bağlantımıza bakalım:
+
+<Komut id="18.9/baglan" title="pg_stat_ssl" caption="Şifreli: TLS 1.3." />
+
+psql'e SSL ile ilgili hiçbir şey söylemedik; yine de şifreli bağlandı. Şifresiz bağlanmaya zorlayalım:
+
+<Komut id="18.9/sifresiz" title="sslmode=disable" caption="no encryption: hostnossl kuralı reddetti." />
+
+Sunucu tarafında şifreyi zorunlu kılmanın yolu budur: `hostssl` kuralları ve şifresiz bağlantılar için `hostnossl … reject`. Bulut sağlayıcıların "SSL zorunlu" ayarı da aynı işi yapar.
+
+Sunucudaki bağlantıların hangisinin şifreli olduğunu görmek için pg_stat_ssl'i pg_stat_activity ile birleştir:
+
+<Komut id="18.9/kimler" title="Hangi oturum şifreli?" caption="Uygulama TCP ile şifreli; psql aynı makineden Unix soketiyle bağlı." />
+
+Unix soketi bağlantıları şifrelenmez; zaten ağa çıkmazlar. Denetlenmesi gereken, `client_addr`'ı dolu olan ve `ssl` değeri `f` olan satırlardır.
+
+## İstemci: sslmode
+
+Şifreleme istemci tarafında `sslmode` ile seçilir. Altı değer var; önemli olan ne kadarını kontrol ettikleri:
+
+| sslmode | Şifreli mi? | Sunucunun kimliği |
+|---|---|---|
+| disable | hayır | kontrol yok |
+| prefer (varsayılan) | sunucu destekliyorsa | kontrol yok |
+| require | evet | kontrol yok |
+| verify-ca | evet | CA imzası |
+| verify-full | evet | CA imzası + ad |
+
+**CA imzası:** sertifikayı güvendiğin bir sertifika otoritesi mi imzalamış. **Ad:** sertifikadaki ad, bağlandığın adla aynı mı. (`allow` da var: önce şifresiz dener; pratikte kullanılmaz.)
+
+Varsayılan **prefer** ilk örnekte işimize yaradı. Ama sunucu SSL sunmuyorsa prefer sessizce şifresiz bağlanır ve sen bunu fark etmezsin.
+
+<Tuzak>
+**"require = güvenli" sanmak.** `sslmode=require` bağlantıyı şifreler, ama **kiminle** konuştuğunu kontrol etmez. Araya giren biri (örneğin ele geçirilmiş bir ağ cihazı) kendi sertifikasını sunarsa istemci onunla da şifreli konuşur; şifre ve veri ona gider. Şifreleme, karşı tarafın kim olduğunu doğrulamadıkça yalnızca yarım korumadır.
+
+Kimliği doğrulayan mod **verify-full**'dür. Deneyelim:
+
+<Komut id="18.9/kok-yok" title="verify-full, kök sertifika yok" />
+
+İstemcinin, sunucu sertifikasını kimin imzaladığını bilmesi gerekir. Kendinden imzalı sertifikada bu sertifikanın kendisidir; `sslrootcert` ile verelim:
+
+<Komut id="18.9/ad-uyusmuyor" title="verify-full, adres ile bağlanmak" caption="Sertifika db.patili.test adına; biz 127.0.0.1'e bağlandık." />
+
+verify-full sertifikadaki adı, bağlandığın adla karşılaştırır. IP adresiyle bağlanınca ad tutmaz. Sunucunun adıyla bağlanalım (`hostaddr` yalnızca bu denemede ad çözümlemesinin yerine geçiyor; gerçekte DNS bu adı sunucuya çözer):
+
+<Komut id="18.9/dogrulandi" title="verify-full, doğru adla" caption="Şifreli ve sunucunun kimliği doğrulandı." />
+
+Uygulamaların bağlantı ayarında `sslmode=verify-full` ve CA sertifikası olmalı. Bulut sağlayıcılar CA sertifikalarını yayımlar; genel bir CA kullanılıyorsa `sslrootcert=system` işletim sisteminin güvendiği kök sertifikaları kullanır (hata mesajı da bunu öneriyor).
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Sunucuda `ssl = on`, sertifika ve anahtar (izinleri 600). Şifreyi zorunlu kılmak için pg_hba.conf'ta `hostssl` ve şifresiz bağlantılar için `hostnossl … reject`.
+- Kimin şifreli bağlandığını `pg_stat_ssl` ile `pg_stat_activity`'yi birleştirerek gör; `client_addr` dolu ve `ssl = f` olan satırlar şifresiz ağ bağlantılarıdır.
+- Varsayılan `sslmode=prefer`, sunucu SSL sunmazsa sessizce şifresiz bağlanır.
+- `require` şifreler ama sunucunun kimliğini doğrulamaz; araya girene karşı korumaz. Üretimde `verify-full` ve doğru CA sertifikası kullan.
+- verify-full sertifikadaki adı kontrol eder: IP ile değil, sertifikadaki adla bağlan.
+</Ozet>
+
+<Mulakat>
+**"Güvenlik denetimi, veritabanı bağlantılarının şifreli olduğunun kanıtlanmasını istiyor. Ne yaparsın?"**
+
+"Önce mevcut durumu ölçerim: pg_stat_activity ile pg_stat_ssl'i birleştirip client_addr'ı dolu olan bağlantılardan hangilerinin ssl = f olduğunu ve hangi uygulamaya ait olduğunu listelerim. Sunucuda ssl'in açık, sertifikanın geçerli ve ssl_min_protocol_version'ın en az TLSv1.2 olduğunu kontrol ederim. Şifresiz bağlanan uygulamaları düzelttikten sonra pg_hba.conf'ta ağ kurallarını hostssl'e çevirir, şifresiz bağlantılar için hostnossl reject ekler ve reload yaparım; böylece şifre bir tercih değil zorunluluk olur. İstemci tarafında sslmode=require yeterli değildir, çünkü sunucunun kimliğini doğrulamaz; uygulamaların bağlantı ayarlarını verify-full ve kurumun CA sertifikasıyla güncelleriz ve sunucuya sertifikadaki adla bağlanırız. Kanıt olarak pg_hba_file_rules çıktısını ve pg_stat_ssl'de bütün ağ bağlantılarının ssl = t olduğunu gösteren sorguyu sunarım."
+</Mulakat>
+
+<Kaynak page="ssl-tcp.html" label="18.9 Secure TCP/IP Connections with SSL" />
+
+<Gezinti id="18.9" />

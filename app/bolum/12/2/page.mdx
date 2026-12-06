@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "12.2 Tablolar ve İndeksler",
+  description: "Bir tablonun metin kolonunda tam metin arama: indekssiz arama, to_tsvector ifadesi üzerinde GIN indeksi, yapılandırmanın açıkça yazılması zorunluluğu, sorgunun indeksle aynı ifadeyi kullanması, NULL birleştirme tuzağı ve coalesce, üretilen tsvector kolonu ve boyut karşılaştırması.",
+};
+
+<Baslik
+  id="12.2"
+  lead="12.1'de tek tek metinlerde arama yaptık. Gerçek bir tabloda ise her aramada her satırın metnini kelimelere ayırmak çok pahalıdır. Çözüm, metnin tsvector hâlini bir GIN indeksine koymaktır. Bunun iki yolu var: ifade üzerine indeks ya da tsvector'ü ayrı bir kolonda saklamak."
+/>
+
+<Senaryo>
+**Martı Otel**'in sitesinde 100.000 misafir yorumu var. Yönetim, spa merkezinin kapalı olmasından şikâyet eden yorumları bulmak istiyor. Yorumların bazılarında başlık var, bazılarında yok.
+</Senaryo>
+
+<Sql id="12.2/kurulum" title="100.000 yorum" caption="2000 numaralı yorum spa'dan şikâyet ediyor. Yorumların yedide birinin başlığı yok (NULL)." />
+
+## İndeks olmadan
+
+<Sql id="12.2/indekssiz" title="'spa & kapalı:*'" caption="50 yorum bulundu; ama 100.000 yorumun her biri kelimelere ayrıldı ve 99.950'si elendi." />
+
+Plandaki Filter satırına bak: `to_tsvector('simple', metin)` **her satır için** yeniden hesaplandı. Kelimelere ayırmak ucuz bir işlem değildir; tablo büyüdükçe arama doğru orantılı yavaşlar.
+
+## İfade üzerine GIN indeksi
+
+11.7'deki ifade indeksi gibi, `to_tsvector(...)` ifadesinin kendisine indeks kurulur. Tam metin arama için indeks tipi **GIN**'dir (11.2): her kelime için o kelimenin geçtiği satırların listesini tutar, kitabın sonundaki dizin gibi.
+
+<Sql id="12.2/ifade-indeksi" title="USING gin (to_tsvector('simple', metin))" caption="Index Cond: arama indeksten yapıldı. Tablodan yalnızca 50 sayfa okundu." />
+
+GIN indeksi 'spa' kelimesinin geçtiği satırların listesini ve 'kapalı' ile başlayan kelimelerin listesini aldı, ikisinin ortağını buldu. Hiçbir metin yeniden ayrıştırılmadı.
+
+<Tuzak>
+**İndekste ya da sorguda yapılandırmayı yazmamak veya farklı yazmak.** Yapılandırma parametresi olmadan indeks kurulamaz:
+
+<Sql id="12.2/tek-parametre" title="to_tsvector(metin), yapılandırmasız" />
+
+Tek parametreli to_tsvector, `default_text_search_config` ayarını kullanır. Bu ayar oturumdan oturuma değişebilir; aynı metin bugün 'simple', yarın 'english' ile ayrıştırılabilir. İndeks bir kez hesaplanıp saklandığı için sonucu ayara bağlı olan bir ifadeye izin verilmez (11.7'deki IMMUTABLE kuralı).
+
+İndeks doğru kurulsa bile, sorgu **aynı ifadeyi** yazmazsa indeks kullanılmaz. İndeks 'simple' ile kuruldu, sorgu 'turkish' ile yazıldı:
+
+<Sql id="12.2/farkli-yapilandirma" title="to_tsvector('turkish', metin)" caption="Seq Scan: indeks 'simple' için, bu ifade için değil." />
+
+Kural: yapılandırmayı **her yerde** açıkça ve aynı yaz.
+</Tuzak>
+
+## Başlığı ve metni birlikte aramak: NULL tuzağı
+
+Arama başlıkta da yapılsın diye iki kolonu birleştirelim. 14000 numaralı yorumun başlığı yok:
+
+<Sql id="12.2/null-birlesim" title="baslik || ' ' || metin" caption="Başlık NULL olduğu için birleşik metin de, tsvector de NULL oldu. 14.285 yorum hiçbir aramada bulunamaz." />
+
+`||` ile birleştirmede parçalardan biri NULL ise sonuç da NULL olur (9.4). Bu yorumların metninde 'spa' geçse bile bulunamazlar ve hiçbir hata görmezsin; sonuç sessizce eksik gelir. Birleştirilen her kolonu `coalesce(kolon, '')` ile sar.
+
+## Üretilen tsvector kolonu
+
+İfade indeksinin bir zayıf yanı var: her sorgu uzun ifadeyi (birleştirme, coalesce, yapılandırma) **harfi harfine** tekrar yazmak zorunda. İkinci yol, tsvector'ü tabloda bir **üretilen kolon** (5.4) olarak saklamaktır. PostgreSQL değeri her INSERT ve UPDATE'te kendisi hesaplar:
+
+<Sql id="12.2/uretilen-kolon" title="arama tsvector GENERATED … STORED" caption="Başlığı NULL olan 14000 numaralı yorumun da artık bir tsvector'ü var; coalesce boş başlığı boş metne çevirdi." />
+
+`STORED` yazmak şarttır: PG18'den beri üretilen kolonlar varsayılan olarak sanaldır (VIRTUAL), yani saklanmaz, ve sanal kolon üzerine indeks kurulamaz.
+
+Sorgu artık kısa ve hatasız yazılır:
+
+<Sql id="12.2/uretilen-sorgu" title="arama @@ websearch_to_tsquery(…)" caption="Yine indeksten 50 satır." />
+
+## Hangisi?
+
+<Sql id="12.2/boyut" title="Tablo ve iki indeks" caption="Tablo 28 MB; tsvector kolonu da tabloda saklanıyor. İndeksler 1,2 ve 1,6 MB." />
+
+| | İfade indeksi | Üretilen kolon |
+|---|---|---|
+| Disk | yalnızca indeks | indeks + tablodaki kolon |
+| Sorgu | ifade aynen yazılır | `arama @@ …` |
+| Sıralama (12.3) | yeniden hesaplanır | kolondan okunur |
+
+Pratikte çoğu uygulama **üretilen kolonu** seçer: sorgular kısa ve hatasız olur, sonuçları alaka düzeyine göre sıralarken tsvector'ü yeniden hesaplamak gerekmez. Disk önemliyse ve sorgu tek bir yerde yazılıyorsa ifade indeksi de yeterlidir.
+
+Eski uygulamalarda tsvector kolonunu güncel tutmak için **tetikleyici** (trigger) kullanılırdı. Üretilen kolon aynı işi daha basit yapar; yeni bir tasarımda tetikleyiciye gerek yok.
+
+## Akılda kalsın
+
+<Ozet>
+- İndekssiz tam metin aramada her satır her aramada yeniden ayrıştırılır; tablo büyüdükçe arama çöker.
+- Tam metin aramanın indeksi GIN'dir: kelime başına satır listesi.
+- İndekste ve sorguda yapılandırmayı açıkça ve **aynı** yaz; tek parametreli to_tsvector indekslenemez, farklı yapılandırma indeksi devre dışı bırakır.
+- Birden fazla kolonu birleştirirken her birini `coalesce(kolon, '')` ile sar; tek bir NULL bütün belgeyi NULL yapar ve satır sessizce kaybolur.
+- Tercih: `tsvector GENERATED ALWAYS AS (…) STORED` kolon + GIN indeksi. STORED'u unutma; sanal kolona indeks kurulamaz.
+</Ozet>
+
+<Mulakat>
+**"Tam metin aramayı kurdun, GIN indeksi var, ama EXPLAIN Seq Scan gösteriyor. Nelere bakarsın?"**
+
+"Önce sorgudaki ifadenin indeksin ifadesiyle birebir aynı olup olmadığına bakarım; \d tablo ile indeks tanımını görürüm. En sık sebep yapılandırmadır: indeks to_tsvector('simple', …) ile kurulmuş, sorgu to_tsvector('english', …) ya da tek parametreli to_tsvector(…) kullanıyor. İkinci sebep, sorgunun birleştirmeyi ya da coalesce'i indeksten farklı yazması. Bu tür sorunları kökten çözmek için tsvector'ü üretilen bir kolonda saklar, indeksi o kolona kurar ve sorguların yalnızca o kolonu kullanmasını sağlarım. İfade doğruysa sorgunun çok yaygın bir kelime arayıp aramadığına bakarım: tablonun yarısında geçen bir kelime için planlayıcı haklı olarak tabloyu taramayı seçer (11.12). Son olarak tablonun ANALYZE edildiğinden emin olurum."
+</Mulakat>
+
+<Kaynak page="textsearch-tables.html" label="12.2 Tables and Indexes" />
+
+<Gezinti id="12.2" />

@@ -1,0 +1,94 @@
+export const metadata = {
+  title: "11.9 Yalnızca İndeks Taraması ve Kapsayan İndeksler",
+  description: "Index Only Scan: tabloya hiç gitmeden cevap vermek, görünürlük haritası ve VACUUM'un rolü, Heap Fetches satırı, INCLUDE ile kapsayan indeks, güncellemelerin etkisi ve kapsayan indeksin bedeli.",
+};
+
+<Baslik
+  id="11.9"
+  lead="Normal bir indeks taraması iki yere bakar: önce indekse, sonra bulduğu her satır için tabloya. Sorgunun istediği bütün kolonlar indeksin içindeyse ikinci adım gereksizdir. PostgreSQL buna yalnızca indeks taraması (Index Only Scan) der. Ama bunun bir şartı var ve bu şart VACUUM'a bağlı."
+/>
+
+<Senaryo>
+**Martı Otel**'in misafir sayfası, bir misafirin geçmiş konaklamalarını tarih ve tutarla listeliyor. Tabloda 300.000 rezervasyon var ve her satırda uzun bir not alanı da duruyor; tablo 69 MB. Sayfa saniyede yüzlerce kez açılıyor.
+</Senaryo>
+
+<Sql id="11.9/kurulum" title="300.000 rezervasyon" caption="Tablonun otomatik VACUUM'u kapatıldı: VACUUM'dan önceki ve sonraki durumu karşılaştırabilmek için. Üretimde böyle bir şey yapılmaz." />
+
+<Sql id="11.9/tablo-boyut" title="Tablonun boyutu" caption="69 MB, 8824 sayfa." />
+
+## Normal tarama: indeks, sonra tablo
+
+misafir_id üzerinde bir indeks var. Bir misafirin konaklamalarının tarihini ve tutarını istiyoruz:
+
+<Sql id="11.9/index-scan" title="giris ve toplam" caption="İndeks 10 satırın yerini buldu; sonra tablodan 10 ayrı sayfa okundu (Heap Blocks: exact=10)." />
+
+İndekste yalnızca misafir_id ve satırın yeri var. giris ve toplam tabloda durduğu için PostgreSQL her satırın sayfasına gitmek zorunda kaldı. 10 satır için 10 sayfa: satırlar tabloya dağılmış.
+
+## Tabloya gitmeden cevap vermek mümkün mü?
+
+Bu misafirin **kaç** konaklaması olduğunu sorarsak, misafir_id dışında hiçbir kolon gerekmez; cevap indekste var. O hâlde PostgreSQL'in tabloya hiç gitmemesi gerekir. Ama planda yine tablo okunuyor:
+
+<Sql id="11.9/yalniz-indeks" title="count(*), VACUUM'dan önce" caption="İstenen her şey indekste, ama plan yine tabloya gitti." />
+
+Sebep **görünürlük**. PostgreSQL bir satırın birden fazla sürümünü tutar (13. bölüm): güncellenen ya da silinen bir satırın eski sürümü bir süre tabloda kalır, çünkü o anda çalışan başka bir işlem onu hâlâ görüyor olabilir. Bir satırın **bu sorgu için** var olup olmadığı bilgisi yalnızca tabloda yazar; indeks bunu bilmez. Bu yüzden indeks "misafir 4242'nin 10 satırı burada" dese bile, PostgreSQL normalde her birinin gerçekten görünür olduğunu tabloda kontrol eder.
+
+## Görünürlük haritası ve VACUUM
+
+PostgreSQL her tablo için küçük bir **görünürlük haritası** (visibility map) tutar. Haritada her tablo sayfası için tek bir işaret vardır: "bu sayfadaki bütün satırlar herkese görünür". Bir sayfa böyle işaretliyse, o sayfadaki satırlar için tabloya bakmaya gerek yoktur.
+
+Bu işaretleri **VACUUM** koyar. Tablo yeni doldurulduğu için henüz hiçbir sayfa işaretli değildi; planlayıcı da bunu bildiği için yalnızca indeks taramasını seçmedi. VACUUM çalıştıralım:
+
+<Sql id="11.9/vacuum" title="VACUUM" />
+
+<Sql id="11.9/vacuum-sonra" title="count(*), VACUUM'dan sonra" caption="Index Only Scan. Heap Fetches: 0, yani tabloya hiç gidilmedi." />
+
+**Heap Fetches** satırı, yalnızca indeks taramasının yine de kaç kez tabloya gitmek zorunda kaldığını gösterir. 0 ise tablo hiç okunmamıştır. Normalde otomatik VACUUM (autovacuum) bu işaretleri kendisi günceller.
+
+## Kapsayan indeks: INCLUDE
+
+Asıl sorgumuz tarihi ve tutarı istiyor; bunlar indekste yok. `INCLUDE` ile bu kolonları indeksin içine **yük olarak** eklemek mümkün:
+
+<Sql id="11.9/include" title="(misafir_id) INCLUDE (giris, toplam)" caption="Index Only Scan, Heap Fetches: 0. Misafir sayfası artık tabloya hiç dokunmuyor." />
+
+Bir sorgunun ihtiyaç duyduğu bütün kolonları içeren indekse **kapsayan indeks** (covering index) denir. INCLUDE kolonları ile anahtar kolonlar arasındaki fark:
+
+- **Anahtar kolonlar** (parantez içindekiler) indeksin sırasını belirler; aramada ve sıralamada kullanılır.
+- **INCLUDE kolonları** yalnızca indeks girdisine eklenir; sırayı etkilemez, `WHERE` aramasında indeksi daraltmak ya da ORDER BY için kullanılamaz.
+
+Aynı işi `(misafir_id, giris, toplam)` gibi üç anahtar kolonlu bir indeks de görür. INCLUDE'un üstünlüğü benzersiz indekslerde ortaya çıkar: `CREATE UNIQUE INDEX … (rezervasyon_kodu) INCLUDE (misafir_id)` benzersizliği yalnızca rezervasyon kodunda arar; misafir_id kurala karışmaz ama indeksten okunabilir.
+
+<Tuzak>
+**Sık güncellenen tabloda yalnızca indeks taramasına güvenmek.** Misafirin iki rezervasyonunun tutarı güncellendi. Aynı sorgu hâlâ Index Only Scan, ama artık tabloya gidiyor:
+
+<Sql id="11.9/guncelleme" title="İki satır güncellendikten sonra" caption="Heap Fetches: 4. Güncellenen satırların eski ve yeni sürümlerinin bulunduğu sayfaların işareti kalktı; o girdiler için tabloya gidildi." />
+
+Bir sayfada tek bir satır bile değişirse, o sayfanın "hepsi görünür" işareti kalkar ve bir sonraki VACUUM'a kadar öyle kalır. Sürekli güncellenen bir tabloda Heap Fetches büyür ve yalnızca indeks taraması normal indeks taramasından farksızlaşır. Planda **Index Only Scan** görmek yetmez; **Heap Fetches** sayısına bak. Yüksekse çözüm indeks değil, autovacuum'un o tablo için daha sık çalışmasını sağlamaktır (24. bölüm).
+</Tuzak>
+
+## Kapsayan indeksin bedeli
+
+<Sql id="11.9/boyut" title="İndeks boyutları" caption="Yalnızca misafir_id: 2792 kB. Aynı indeks giris ve toplam ile: 9264 kB, üç kattan fazla." />
+
+- **Boyut:** Her INCLUDE kolonu her indeks girdisine eklenir. Uzun metin kolonlarını INCLUDE'a koymak indeksi tablo kadar büyütebilir.
+- **Yazmalar:** INCLUDE'daki bir kolon değiştiğinde indeks de güncellenir. Eskiden yalnızca tabloyu değiştiren bir UPDATE, artık indeksi de değiştirir.
+- **Yalnızca sık ve kritik sorgular için:** Kapsayan indeks, saniyede yüzlerce kez çalışan, az sayıda kolon isteyen sorgular için değerlidir. Her sorgu için kapsayan indeks kurmak, aynı tablonun birkaç kopyasını tutmak gibidir.
+
+## Akılda kalsın
+
+<Ozet>
+- Index Only Scan: sorgunun istediği bütün kolonlar indeksteyse tabloya gidilmez.
+- Satırın görünür olup olmadığı yalnızca tabloda yazar; görünürlük haritası "bu sayfanın hepsi görünür" der ve bu işareti VACUUM koyar.
+- Planda **Heap Fetches**'a bak: 0 ise tablo hiç okunmadı; büyükse VACUUM geride kalmış demektir.
+- `INCLUDE (kolonlar)`: aramaya katılmayan ama indeksten okunabilen kolonlar. Kapsayan indeks kurmak için.
+- Kapsayan indeks büyüktür ve yazmaları pahalılaştırır; yalnızca sık ve kritik sorgular için kur.
+</Ozet>
+
+<Mulakat>
+**"EXPLAIN'de Index Only Scan görüyorsun ama sorgu beklediğin kadar hızlı değil. Neye bakarsın?"**
+
+"EXPLAIN ANALYZE çıktısındaki Heap Fetches satırına bakarım. Index Only Scan, ancak tablo sayfaları görünürlük haritasında 'hepsi görünür' olarak işaretliyse tabloya gitmeden çalışır. Heap Fetches döndürülen satır sayısına yakınsa, tarama pratikte normal bir indeks taraması gibi çalışıyor demektir. Sebep genelde VACUUM'un geride kalmasıdır: tablo sık güncelleniyor ya da yeni yüklenmiş. pg_stat_user_tables'tan last_autovacuum ve n_dead_tup değerlerine bakarım. Gerekirse o tablo için autovacuum_vacuum_scale_factor'ı düşürüp autovacuum'un daha sık çalışmasını sağlarım; büyük bir yüklemeden sonra elle VACUUM (ANALYZE) çalıştırırım. Ayrıca sorgunun gerçekten yalnızca indeksteki kolonları istediğinden emin olurum; SELECT * yazan bir sorgu hiçbir zaman yalnızca indeksten cevaplanamaz."
+</Mulakat>
+
+<Kaynak page="indexes-index-only-scans.html" label="11.9 Index-Only Scans and Covering Indexes" />
+
+<Gezinti id="11.9" />

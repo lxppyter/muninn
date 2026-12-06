@@ -1,0 +1,105 @@
+export const metadata = {
+  title: "14.2 Planlayıcının Kullandığı İstatistikler",
+  description: "Planlayıcının tahminlerini dayandırdığı bilgiler: pg_class'taki sayfa ve satır sayısı, pg_stats'taki NULL oranı, farklı değer sayısı, en sık değerler, histogram ve korelasyon; birbirine bağlı kolonlarda yanlış tahmin, CREATE STATISTICS ile genişletilmiş istatistikler ve ANALYZE gerekliliği.",
+};
+
+<Baslik
+  id="14.2"
+  lead="Planlayıcı bir sorgunun kaç satır döndüreceğini tahmin etmek için tablonun kendisini okumaz; ANALYZE'ın topladığı özet bilgilere bakar. 11.12 ve 14.1'de gördük: tahmin yanlışsa plan da yanlış olur. Bu bölüm, o özet bilgilerin neler olduğunu ve en sık rastlanan tahmin hatalarından birini, birbirine bağlı kolonları gösteriyor."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun 100.000 gönderisinin il ve ilçesi var. Her ilçe yalnızca bir ile aittir: Karşıyaka her zaman İzmir'dedir. Bunu biz biliyoruz; planlayıcı bilmiyor.
+</Senaryo>
+
+<Sql id="14.2/kurulum" title="100.000 gönderi" caption="5 il, her ilde 4 ilçe; her ilçede 5.000 gönderi." />
+
+## Tablo düzeyi: pg_class
+
+<Sql id="14.2/pg-class" title="Sayfa ve satır sayısı" />
+
+`relpages` ve `reltuples`, tablonun kaç sayfa ve kaç satır olduğunun tahminidir. VACUUM ve ANALYZE bunları günceller. 14.1'deki maliyet hesabının "sayfa sayısı" buradan gelir.
+
+## Kolon düzeyi: pg_stats
+
+Her kolon için ANALYZE şunları toplar:
+
+<Sql id="14.2/pg-stats" title="il ve notu" />
+
+- **null_frac:** NULL olan satırların oranı. notu kolonunun %75'i boş.
+- **n_distinct:** kaç farklı değer var. il için 5.
+- **most_common_vals / most_common_freqs:** en sık değerler ve oranları (MCV listesi). Her il satırların %20'sinde. `il = 'İzmir'` sorgusunun tahmini doğrudan buradan okunur: 100.000 × 0,2 = 20.000.
+
+Çok farklı değeri olan kolonlarda bütün değerler listelenemez. Onlar için **histogram** tutulur:
+
+<Sql id="14.2/histogram" title="agirlik ve id" />
+
+- **histogram_bounds:** değerleri eşit sayıda satır içeren kutulara bölen sınırlar. `agirlik BETWEEN 1 AND 2` gibi aralık sorgularının tahmini, aralığın kaç kutuya düştüğüne bakılarak yapılır.
+- **n_distinct = -1:** negatif değer bir **oran** demektir: -1, "her satır farklı" (id gibi). Tablo büyüdükçe farklı değer sayısı da büyüyecekse PostgreSQL oranı saklar.
+- **correlation:** kolonun değerlerinin tablodaki fiziksel sırayla ne kadar uyumlu olduğu. id için 1: satırlar id sırasıyla duruyor. agirlik için 0: dağınık. Korelasyon yüksekse indeksle bir aralığı okumak tabloda az sayfaya dokunur ve planlayıcı indeksi daha kolay seçer.
+
+İstatistiğin ne kadar ayrıntılı olacağını `default_statistics_target` (varsayılan 100) belirler: MCV listesinin ve histogramın en fazla kaç öğe tutacağı, ANALYZE'ın kaç satır örnekleyeceği (300 × hedef). Tek bir kolon için `ALTER TABLE … ALTER COLUMN … SET STATISTICS 1000` ile artırılabilir. Bu sayfadaki örneklerde, sayılar her çalıştırmada aynı çıksın diye 1000 kullandık.
+
+## Tek koşulda tahmin doğru
+
+<Sql id="14.2/tek-kosul" title="ilce = 'Karşıyaka'" caption="Tahmin 5.000, gerçek 5.000." />
+
+<Tuzak>
+**Birbirine bağlı kolonlar.** Aynı soruyu ili de yazarak soralım. Cevap değişmez, çünkü Karşıyaka zaten İzmir'de:
+
+<Sql id="14.2/iki-kosul" title="il = 'İzmir' AND ilce = 'Karşıyaka'" caption="Tahmin 1.000, gerçek 5.000: beş kat az." />
+
+Planlayıcı, aksi söylenmedikçe kolonların **birbirinden bağımsız** olduğunu varsayar ve oranları çarpar: İzmir %20, Karşıyaka %5; ikisi birden %20 × %5 = %1, yani 1.000 satır. Oysa Karşıyaka'daki her gönderi zaten İzmir'de; doğru oran %5.
+
+Aynı hata gruplamada da olur:
+
+<Sql id="14.2/gruplama" title="GROUP BY il, ilce" caption="Tahmin 100 grup (5 il × 20 ilçe), gerçek 20." />
+
+Burada sorgu basit olduğu için yanlış tahmin zarar vermedi. Ama bu sonuç bir birleştirmenin dış tarafı olsaydı, planlayıcı "az satır" diye Nested Loop seçebilir ya da gruplamaya yetecek belleği yanlış hesaplayabilirdi (14.1). Bu tür bağlı kolonlar gerçek verilerde her yerdedir: il ve ilçe, ülke ve şehir, marka ve model, posta kodu ve şehir.
+</Tuzak>
+
+## Genişletilmiş istatistikler: CREATE STATISTICS
+
+PostgreSQL'e iki kolonun ilişkisini öğretmek için **genişletilmiş istatistik** (extended statistics) oluşturulur. Üç türü var:
+
+- **dependencies:** bir kolonun diğerini ne ölçüde belirlediği (ilçe → il).
+- **ndistinct:** kolonların birlikte kaç farklı değer kombinasyonu olduğu (GROUP BY tahmini için).
+- **mcv:** kolonların birlikte en sık değer kombinasyonları.
+
+<Sql id="14.2/istatistik-olustur" title="CREATE STATISTICS … ON il, ilce" caption="Tahmin hâlâ 1.000." />
+
+Hiçbir şey değişmedi, çünkü CREATE STATISTICS yalnızca **tanımı** oluşturur; istatistiğin kendisini ANALYZE toplar:
+
+<Sql id="14.2/istatistik-analyze" title="ANALYZE'dan sonra" caption="Tahmin 5.000, gerçek 5.000." />
+
+<Sql id="14.2/gruplama-sonra" title="GROUP BY il, ilce, yeniden" caption="Tahmin 20 grup, gerçek 20." />
+
+mcv istatistiği, gerçekte hiç birlikte görünmeyen değerleri de bilir:
+
+<Sql id="14.2/imkansiz" title="il = 'Ankara' AND ilce = 'Karşıyaka'" caption="Tahmin 1, gerçek 0. İstatistik olmadan planlayıcı burada da 1.000 tahmin ederdi." />
+
+Toplanan değerler `pg_stats_ext` görünümünde:
+
+<Sql id="14.2/pg-stats-ext" title="pg_stats_ext" caption="dependencies: 3. kolon (ilce) 2. kolonu (il) %100 belirliyor. ndistinct: iki kolon birlikte 20 farklı değer." />
+
+Genişletilmiş istatistiği her kolon çifti için kurma; ANALYZE'ı yavaşlatır. EXPLAIN ANALYZE'da birden çok koşullu bir filtrede tahmin ile gerçek arasında büyük fark gördüğünde ve kolonların ilişkili olduğunu bildiğinde kur.
+
+## Akılda kalsın
+
+<Ozet>
+- Planlayıcının tahminleri pg_class (sayfa, satır) ve pg_stats (null_frac, n_distinct, MCV, histogram, correlation) üzerinedir; bunları ANALYZE toplar.
+- Planlayıcı kolonları bağımsız sayar ve oranları çarpar. İl–ilçe gibi bağlı kolonlarda tahmin katlarca hatalı çıkar.
+- Bağlı kolonlar için `CREATE STATISTICS … (dependencies, ndistinct, mcv) ON a, b` kur.
+- CREATE STATISTICS tek başına hiçbir şey değiştirmez; ardından mutlaka `ANALYZE` çalıştır.
+- Tahmin hatası gördüğünde önce ANALYZE, sonra ilgili kolonun `SET STATISTICS` hedefini artırmak, sonra genişletilmiş istatistik.
+</Ozet>
+
+<Mulakat>
+**"Bir sorguda WHERE country = 'TR' AND city = 'Istanbul' koşulu var. EXPLAIN ANALYZE'da planlayıcı 50 satır tahmin ediyor, gerçekte 40.000 satır geliyor ve planda bir Nested Loop var. Ne yaparsın?"**
+
+"Tahmin hatası iki koşulun bir arada olmasından kaynaklanıyor: planlayıcı ülke ve şehri bağımsız sayıp oranlarını çarpıyor, oysa İstanbul zaten Türkiye'de. Önce tabloyu ANALYZE edip pg_stats'ta iki kolonun tek tek doğru tahmin edildiğini doğrularım. Sonra CREATE STATISTICS ile bu iki kolon için dependencies ve mcv türünde genişletilmiş istatistik oluşturur ve tekrar ANALYZE çalıştırırım. Tahmin 40.000'e yaklaşınca planlayıcı büyük ihtimalle Nested Loop yerine Hash Join seçer. Kolonlardan birinde çok sayıda farklı değer varsa ve MCV listesi yetersiz kalıyorsa o kolonun istatistik hedefini ALTER COLUMN SET STATISTICS ile artırırım. Son olarak aynı kolon çiftini kullanan GROUP BY sorgularını da kontrol ederim; ndistinct istatistiği onların bellek ve plan tahminlerini de düzeltir."
+</Mulakat>
+
+<Kaynak page="planner-stats.html" label="14.2 Statistics Used by the Planner" />
+
+<Gezinti id="14.2" />

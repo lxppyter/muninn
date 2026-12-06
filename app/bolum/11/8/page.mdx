@@ -1,0 +1,93 @@
+export const metadata = {
+  title: "11.8 Kısmi İndeksler",
+  description: "WHERE koşullu indeks: yalnızca bekleyen işleri indekslemek, tam indeksle boyut karşılaştırması, sorgunun koşulu indeksin koşulunu kapsamalı, durum <> ile eşleşmeme, parametreli sorgu ve genel plan.",
+};
+
+<Baslik
+  id="11.8"
+  lead="Kısmi indeks, tablonun yalnızca bir WHERE koşuluna uyan satırlarını içerir. Sorgular hep aynı küçük satır grubuyla ilgileniyorsa, örneğin yalnızca bekleyen işlerle, bütün tabloyu indekslemek gereksizdir. Kısmi indeks çok daha küçüktür, önbellekte kolay kalır ve yalnızca ilgili satırlar değiştiğinde güncellenir."
+/>
+
+<Senaryo>
+Bu bölüm için yeni bir senaryo: bir **bildirim servisi**. Uygulamanın gönderdiği SMS ve e-postalar önce bir kuyruk tablosuna yazılır; arka planda çalışan işçiler (worker) en eski bekleyen bildirimleri alıp gönderir. Tabloda yarım milyon bildirim var, ama neredeyse hepsi çoktan gönderilmiş. İşçilerin her saniye sorduğu tek soru: "Sıradaki 10 bekleyen bildirim hangisi?"
+</Senaryo>
+
+<Sql id="11.8/kurulum" title="500.000 bildirim" caption="Yalnızca 2.500'ü bekliyor; yani satırların yüzde 0,5'i. Geri kalanı gönderilmiş ya da hatalı." />
+
+## Önce tam indeksle
+
+İşçinin sorgusu: durumu 'bekliyor' olanları en eskiden başlayarak sırala, ilk 10'u al. 11.3 ve 11.4'teki kurala göre (durum, olusturma) indeksi bu sorguya uyar: önce durum eşitliği, sonra sıralama kolonu:
+
+<Sql id="11.8/tam-indeks" title="(durum, olusturma) indeksiyle" caption="Hızlı: indeksten tam 10 satır okundu." />
+
+Sorgu hızlı, ama indeks yarım milyon satırın hepsini içeriyor. Bunların 496.500'ü gönderilmiş bildirimler ve işçi onlara hiç bakmıyor.
+
+## Kısmi indeks
+
+`CREATE INDEX … WHERE koşul` ile yalnızca koşula uyan satırlar indekslenir. Bekleyen bildirimleri gönderilme sırasıyla tutan bir indeks:
+
+<Sql id="11.8/kismi-indeks" title="(olusturma) WHERE durum = 'bekliyor'" caption="Planda Index Cond yok: indeksin içinde zaten yalnızca bekleyenler var. İndeks olusturma sırasıyla okundu ve 10 satırda durdu." />
+
+Sonuç aynı hızda. Fark boyutta:
+
+<Sql id="11.8/boyut" title="İki indeks" caption="Tam indeks 19 MB, kısmi indeks 72 kB: yaklaşık 270 kat küçük. kosul kolonu kısmi indeksin WHERE koşulunu gösteriyor." />
+
+Küçük indeksin üç faydası var:
+
+- **Bellekte kalır.** 72 kB'lık indeks önbellekten hiç çıkmaz; her saniye çalışan sorgu diske inmez.
+- **Yazmalar ucuzlar.** Yeni bir bildirim 'gonderildi' olarak eklenirse bu indekse hiç dokunulmaz. İndeks yalnızca koşula uyan satırlarda güncellenir.
+- **Bakım kolaylaşır.** Küçük indeksi yeniden oluşturmak (REINDEX) saniyeler sürer.
+
+## Sorgunun koşulu indeksin koşulunu kapsamalı
+
+Planlayıcı kısmi indeksi ancak sorgunun WHERE koşulundan, indeksin koşulunun **kesinlikle doğru** olduğunu çıkarabildiğinde kullanır. Yani sorgunun istediği bütün satırlar indeksin içinde olmalı.
+
+Sorgu indeksten **daha dar** bir şey istiyorsa sorun yok. "Bekleyen SMS'ler" bekleyenlerin bir alt kümesi; indeks kullanılır, kanal koşulu indeksten gelen satırlarda filtrelenir:
+
+<Sql id="11.8/kosul-dar" title="durum = 'bekliyor' AND kanal = 'sms'" caption="Index Scan, ardından Filter: kanal." />
+
+<Tuzak>
+**Aynı anlama geldiğini düşündüğün ama farklı yazılmış koşul.** Bir geliştirici sorguyu "gönderilmemiş olanlar" diye yazdı: `durum <> 'gonderildi'`. Bu koşula 'hata' durumundaki bildirimler de uyar, ama onlar indekste yok. Planlayıcı indeksin bütün sonucu veremeyeceğini bildiği için onu kullanmaz:
+
+<Sql id="11.8/kosul-uyusmaz" title="durum <> 'gonderildi'" caption="Yarım milyon satır okundu ve sıralandı." />
+
+Planlayıcı koşulları basit mantıkla karşılaştırır: `durum = 'bekliyor'` ile `durum <> 'gonderildi'` arasındaki ilişkiyi, tabloda hangi durumların bulunduğunu bilmeden çıkaramaz. Kısmi indeksin koşulunu sorguda **aynen** tekrarla.
+
+Aynı sebeple parametreli sorgular da dikkat ister. Bir sorgu `durum = $1` ile hazırlanırsa (PREPARE ya da birçok ORM ve sürücünün yaptığı gibi), PostgreSQL bazen değeri bilmeden, her değer için geçerli olacak **genel** (generic) bir plan kurar. O planda $1'in 'bekliyor' olacağı bilinmediği için kısmi indeks kullanılamaz:
+
+<Sql id="11.8/parametre" title="Genel plan" caption="Genel plan zorlandı: kısmi indeks seçilemedi." />
+
+Değer bilinerek yapılan **özel** (custom) planda ise indeks kullanılır:
+
+<Sql id="11.8/parametre-ozel" title="Özel plan" />
+
+PostgreSQL ilk birkaç çalıştırmada özel plan yapar; genel plana ancak onun daha pahalı olmayacağını tahmin ederse geçer. Yine de kısmi indekse dayanan sorgularda koşul değerini parametre yerine sorgunun içine sabit olarak yazmak (`WHERE durum = 'bekliyor'`) en güvenli yoldur.
+</Tuzak>
+
+## Ne zaman kısmi indeks?
+
+- **Sorgular hep küçük bir alt kümeyle ilgileniyorsa:** bekleyen işler, aktif kullanıcılar, ödenmemiş faturalar, silinmemiş kayıtlar (`WHERE deleted_at IS NULL`).
+- **Bir kolonda çok sık bir değer varsa** ve o değer hiç aranmıyorsa: o değeri indeksin dışında bırak.
+- **"Yalnızca bazı satırlar arasında benzersiz"** kuralları için (11.6): hesap başına tek aktif kart.
+
+Kısmi indeksi her değer için ayrı ayrı kurmak ise yanlış kullanımdır: `WHERE durum = 'a'`, `WHERE durum = 'b'`, … gibi bir indeks ailesi yerine tek bir (durum, …) indeksi kur. Kısmi indeks, normal indeksin yerine değil, **küçük ve sıcak** bir satır grubu için kullanılır.
+
+## Akılda kalsın
+
+<Ozet>
+- `CREATE INDEX … WHERE koşul`: yalnızca koşula uyan satırlar indekslenir.
+- Sorgular hep küçük bir alt kümeye bakıyorsa indeks yüzlerce kat küçülür, bellekte kalır, yazmaları ucuzlatır.
+- Planlayıcı indeksi ancak sorgunun koşulu indeksin koşulunu kesin olarak kapsıyorsa kullanır. Koşulu sorguda aynen tekrarla.
+- `<>` gibi "aynı anlama gelen" farklı yazımlar ve parametreli genel planlar indeksi devre dışı bırakabilir.
+- Her değer için ayrı kısmi indeks kurma; kısmi indeks küçük ve sık sorulan bir grup içindir.
+</Ozet>
+
+<Mulakat>
+**"Bir iş kuyruğu tablosu var; işçiler sürekli SELECT … WHERE status = 'pending' ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED çalıştırıyor. Tablo büyüdükçe veritabanı yavaşlıyor. Ne yaparsın?"**
+
+"Önce bu sorgunun planına bakarım. Uygun indeks kısmi bir indeks: CREATE INDEX ON jobs (created_at) WHERE status = 'pending'. Bekleyen işler tablonun küçük bir kısmı olduğu için indeks çok küçük kalır, bellekten çıkmaz ve sorgu sıralı indeksten 10 satır alıp durur. Sorgudaki koşulu indeksin koşuluyla birebir aynı yazarım; ORM parametre kullanıyorsa 'pending' değerini sabit olarak sorguya gömerim. FOR UPDATE SKIP LOCKED ile işçiler birbirinin kilitlediği satırları atlar, sıraya girmez (13. bölüm). Bir de tablonun kendisini düşünürüm: tamamlanan işler sonsuza kadar bu tabloda kalmamalı; onları düzenli olarak bir arşiv tablosuna taşır ya da tabloyu tarihe göre bölümleyip eski bölümleri silerim. Sık güncellenen bir tablo olduğu için autovacuum ayarlarına da bakarım."
+</Mulakat>
+
+<Kaynak page="indexes-partial.html" label="11.8 Partial Indexes" />
+
+<Gezinti id="11.8" />

@@ -1,0 +1,71 @@
+export const metadata = {
+  title: "11.3 Çok Kolonlu İndeksler",
+  description: "(otel_id, giris) gibi birden çok kolonlu B-tree indeks, kolon sırasının önemi, yalnızca ilk kolonla arama, ilk kolon olmadan arama ve atlayarak tarama (skip scan), ilk kolonu çok farklı değerli indeksin işe yaramaması.",
+};
+
+<Baslik
+  id="11.3"
+  lead="Bir indeks birden fazla kolonu birlikte içerebilir: (otel_id, giris). Bu, telefon rehberine benzer: önce soyada, aynı soyadındakiler kendi içinde ada göre sıralıdır. Soyadıyla arama çok kolaydır, yalnızca adla arama zordur. Kolonların sırası bu yüzden önemlidir."
+/>
+
+<Senaryo>
+**Martı Otel** zincirinin 20 oteli ve 200.000 rezervasyonu var. Resepsiyonun en sık sorusu: "Bu otele bu hafta kimler geliyor?" Yani hem otel hem tarih koşulu var.
+</Senaryo>
+
+<Sql id="11.3/kurulum" title="20 otel, 200.000 rezervasyon" />
+
+## İki kolonla arama
+
+İndeks önce otel_id'ye, aynı oteldekiler kendi içinde giris tarihine göre sıralı. "5 numaralı otel, 2–8 Mart" sorusu indekste **tek bir bitişik aralıktır**: 5'in bölümüne git, o bölümde 2 Mart'tan 8 Mart'a kadar oku:
+
+<Sql id="11.3/iki-kolon" title="otel_id = 5 ve bir hafta" caption="İki koşul da Index Cond'da; indekste tek arama (Index Searches: 1) yapıldı ve tam 70 satır bulundu." />
+
+## Yalnızca ilk kolonla
+
+Rehberde yalnızca soyadıyla aramak gibi: (otel_id, giris) indeksi yalnızca otel_id ile de kullanılır. Bu yüzden ayrıca `(otel_id)` indeksi kurmaya gerek yoktur:
+
+<Sql id="11.3/ilk-kolon" title="otel_id = 5" />
+
+## İlk kolon olmadan
+
+Yalnızca tarihle aramak, rehberde yalnızca adla aramaya benzer: aynı ad her soyadının altında ayrı bir yerde durur. PostgreSQL 18'den beri B-tree buna **atlayarak tarama** (skip scan) ile cevap verebilir: ilk kolonun her değeri için indekse ayrı ayrı girip o değerin altındaki tarihe bakar:
+
+<Sql id="11.3/ikinci-kolon" title="Yalnızca giris = 2 Mart" caption="Index Searches: 22. 20 otelin her biri için indekse ayrı bir arama yapıldı (ve birkaç ek arama)." />
+
+Bu, ilk kolonda **az sayıda farklı değer** olduğu için işe yaradı: 20 otel, 20 kısa arama.
+
+<Tuzak>
+**İlk kolonu atlayan sorgu için indekse güvenmek.** İlk kolonda çok sayıda farklı değer varsa atlayarak tarama işe yaramaz: (misafir_id, giris) indeksinde 50.000 farklı misafir var; tarihe bakmak için 50.000 ayrı arama gerekir. Planlayıcı indeksi bırakır ve tabloyu tarar:
+
+<Sql id="11.3/cok-degerli" title="(misafir_id, giris) indeksiyle giris = 2 Mart" caption="İndeks var ama kullanılmadı." />
+
+Bir indeksin bir sorguya yarayıp yaramayacağını düşünürken şunu sor: sorgu indeksin **ilk kolonu** için bir koşul içeriyor mu? İçermiyorsa ancak ilk kolonun az sayıda farklı değeri varsa yardımcı olur. Sık çalışan sorgu ilk kolonu kullanmıyorsa, ya kolon sırasını değiştir ya da o sorgu için ayrı bir indeks kur.
+</Tuzak>
+
+## Kolon sırası nasıl seçilir?
+
+- **Eşitlikle aranan kolonlar önce, aralıkla aranan kolon sonra.** `otel_id = 5 AND giris BETWEEN …` için (otel_id, giris). Böylece aranan satırlar indekste tek bir bitişik aralıkta durur.
+- **En sık kullanılan kolon önce.** (otel_id, giris) hem "otel ve tarih" hem "yalnızca otel" sorgularına yarar.
+- **Gereksiz kolon ekleme.** Her kolon indeksi büyütür. Üç-dört kolondan uzun indeksler nadiren gerekir.
+- **Sıralama da sırayı kullanır.** `WHERE otel_id = 5 ORDER BY giris` sonucu indeksten sıralı alır (11.4).
+
+Çok kolonlu indeksi yalnızca B-tree, GiST, GIN ve BRIN destekler; en fazla 32 kolon olabilir.
+
+## Akılda kalsın
+
+<Ozet>
+- (a, b) indeksi önce a'ya, sonra a'nın içinde b'ye göre sıralıdır.
+- `a = … AND b …` ve yalnızca `a = …` sorgularına yarar; ayrıca (a) indeksine gerek yoktur.
+- Yalnızca b ile arama: a'nın az farklı değeri varsa atlayarak tarama (PG 18+), çoksa indeks kullanılmaz.
+- Sıra: eşitlik kolonları önce, aralık kolonu sonra; en sık kullanılan önce.
+</Ozet>
+
+<Mulakat>
+**"Siparişler tablosunda en sık sorgu: WHERE musteri_id = $1 AND durum = 'bekliyor' ORDER BY olusturma DESC LIMIT 20. Hangi indeksi kurarsın?"**
+
+"(musteri_id, durum, olusturma) kurarım. İlk iki kolon eşitlikle arandığı için önde; olusturma sona geliyor, çünkü hem aralık hem sıralama kolonu. Bu sırayla müşteri ve durum için indeksteki bölüm bulunur, o bölüm zaten olusturma'ya göre sıralı olduğu için sondan geriye 20 satır okunup durulur; ayrı bir sıralama adımı olmaz. (olusturma, musteri_id, durum) sırası kötü olurdu: ilk kolon sorguda aralık bile değil, bütün indeks taranırdı. durum'un yalnızca birkaç değeri varsa ve sorgu hep 'bekliyor' için çalışıyorsa, (musteri_id, olusturma) WHERE durum = 'bekliyor' gibi kısmi bir indeks (11.8) daha küçük ve aynı derecede hızlı olur."
+</Mulakat>
+
+<Kaynak page="indexes-multicolumn.html" label="11.3 Multicolumn Indexes" />
+
+<Gezinti id="11.3" />

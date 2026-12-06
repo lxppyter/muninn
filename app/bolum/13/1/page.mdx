@@ -1,0 +1,104 @@
+export const metadata = {
+  title: "13.1 Eşzamanlılık Kontrolüne Giriş",
+  description: "MVCC: okuyan yazanı, yazan okuyanı beklemez. Açık bir işlemin değişikliğini başka oturumların görmemesi, aynı satırı değiştirmek isteyen ikinci yazanın beklemesi ve lock_timeout, farklı satırların birbirini beklememesi, idle in transaction tuzağı, satırın eski ve yeni sürümlerini sayfanın içinde görmek.",
+};
+
+<Baslik
+  id="13.1"
+  lead="Bir veritabanına aynı anda yüzlerce oturum bağlanır: biri okurken diğeri aynı satırı değiştirir. PostgreSQL bunu MVCC (Multi-Version Concurrency Control, çok sürümlü eşzamanlılık kontrolü) ile çözer: bir satır değiştirildiğinde eskisinin üzerine yazılmaz, yeni bir sürümü oluşturulur. Her oturum, işlemi için geçerli olan sürümü görür. Sonuç: okuyanlar ve yazanlar birbirini beklemez."
+/>
+
+<Senaryo>
+**Martı Otel**'in gelir müdürü yaz sezonu için oda fiyatlarını güncelliyor. Değişikliği bir işlem (transaction) içinde yaptı ama henüz COMMIT etmedi; bir şeyleri kontrol ediyor. Bu sırada resepsiyon fiyatları okumaya, başka bir çalışan da fiyat değiştirmeye devam ediyor. İkinci oturumu (gelir müdürü) dblink ile açıyoruz.
+</Senaryo>
+
+<Sql id="13.1/kurulum" title="İki oda" />
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 13. bölümündeki yedi alt bölümün beşi burada: giriş, izolasyon seviyeleri, açık kilitleme, uygulama düzeyinde tutarlılık ve serileştirme hatalarını ele almak. Bunlar hem günlük DBA işinin hem mülakatların en çok sorulan konularıdır. Menüde olmayanlar: 13.6 Uyarılar (en önemli uyarı, TRUNCATE ve bazı ALTER TABLE komutlarının MVCC kurallarına uymaması, 13.3'te kilitlerle birlikte anlatılıyor) ve 13.7 Kilitleme ve İndeksler (indeks tiplerinin iç kilitleme ayrıntısı; uygulama tasarımını etkilemez).
+</Derin>
+
+## Değişiklik COMMIT'e kadar görünmez
+
+Gelir müdürü 101 numaralı odanın fiyatını 4800'e çıkardı. Kendi oturumunda yeni fiyatı görüyor:
+
+<Sql id="13.1/mudur" title="Gelir müdürünün oturumu" caption="BEGIN, UPDATE; COMMIT yok. Kendi oturumunda 101: 4800." />
+
+Aynı anda resepsiyon fiyatlara bakıyor:
+
+<Sql id="13.1/resepsiyon" title="Resepsiyon" caption="101: 4000. Resepsiyon eski fiyatı gördü ve hiç beklemedi." />
+
+İki şey oldu:
+
+- Resepsiyon **COMMIT edilmemiş** değişikliği görmedi. Müdür işlemi geri alırsa (ROLLBACK) 4800 hiç var olmamış olacak; resepsiyonun onu görmesi yanlış olurdu.
+- Resepsiyon **beklemedi**. Satır o anda değiştiriliyor olsa da okuma, satırın son onaylanmış sürümünü hemen aldı.
+
+Bu, MVCC'nin temel sözüdür: **okuyan yazanı beklemez, yazan okuyanı beklemez.** Kilitle çalışan eski veritabanlarında resepsiyon, müdür işini bitirene kadar beklerdi.
+
+## Yazan yazanı bekler
+
+Başka bir çalışan aynı odanın fiyatını 4100 yapmak istiyor. İki yazan **aynı satırı** değiştirmek istediğinde biri beklemek zorundadır; yoksa birinin değişikliği kaybolur. Sonsuza kadar beklememek için `lock_timeout` koyduk:
+
+<Sql id="13.1/ayni-satir" title="Aynı satırı değiştirmek" />
+
+UPDATE, müdürün işlemi bitene kadar bekledi; 500 ms sonra vazgeçti. lock_timeout olmasaydı, müdür COMMIT ya da ROLLBACK yapana kadar, yani belki saatlerce bekleyecekti.
+
+**Farklı bir satır** ise beklemez:
+
+<Sql id="13.1/baska-satir" title="Başka bir satır: 102" caption="Hemen güncellendi. Kilit tabloyu değil, yalnızca değiştirilen satırı tutuyor." />
+
+PostgreSQL satır düzeyinde kilitler. Müdürün işlemi yalnızca 101'i kilitledi; tablonun geri kalanı herkese açık.
+
+<Tuzak>
+**Açık bırakılan işlem.** Müdürün oturumu şu anda ne yapıyor?
+
+<Sql id="13.1/kim-bekliyor" title="pg_stat_activity" caption="idle in transaction: işlem açık, oturum hiçbir şey yapmıyor." />
+
+**idle in transaction**, bir işlemin BEGIN ile açıldığı, ama ne COMMIT ne ROLLBACK yapıldığı ve oturumun boşta beklediği durumdur. Üretimde en sık görülen sebepler: uygulamanın hata durumunda işlemi kapatmayı unutması, bir işlemin ortasında kullanıcıdan cevap beklenmesi, bir geliştiricinin psql'de BEGIN yazıp kahve almaya gitmesi.
+
+Bu oturum iki zarar verir:
+
+- **Kilit tutar.** 101'i değiştirmek isteyen herkes bekler. Bekleyenlerin arkasında başka bekleyenler birikir.
+- **Temizliği engeller.** Aşağıda göreceğimiz eski sürümler, onları görebilecek açık bir işlem varken VACUUM tarafından silinemez. Saatlerce açık kalan bir işlem bütün veritabanında tabloların şişmesine yol açar (24. bölüm).
+
+Korunma: `idle_in_transaction_session_timeout` ayarı, belirtilen süreden uzun boşta bekleyen işlemli oturumları kapatır. pg_stat_activity'de `state = 'idle in transaction'` ve `xact_start` eski olan oturumları düzenli izle.
+</Tuzak>
+
+Müdür kararını verip COMMIT etti:
+
+<Sql id="13.1/commit" title="COMMIT" caption="Artık herkes 4800'ü görüyor." />
+
+## Sürümler sayfanın içinde
+
+UPDATE eski satırın üzerine yazmadı demiştik. Tablonun ilk sayfasının içine `pageinspect` eklentisiyle bakalım:
+
+<Sql id="13.1/surumler" title="Sayfadaki satır sürümleri" caption="Tabloda 2 oda var, ama sayfada 4 satır sürümü var." />
+
+- 1 ve 2: odaların **ilk** sürümleri. UPDATE onları "eski" olarak işaretledi ve yeni sürümün yerini gösterdi: 1 → (0,3), 2 → (0,4).
+- 3 ve 4: **yeni** sürümler, güncel olanlar.
+
+Her satırın görünen bir yeri vardır: `ctid`, yani (sayfa, sayfadaki sıra):
+
+<Sql id="13.1/ctid" title="Odaların şu anki yeri" caption="101 artık (0,3)'te, 102 (0,4)'te." />
+
+Eski sürümler, onları görebilecek bir işlem kalmadığında **VACUUM** tarafından temizlenir ve yerleri yeniden kullanılır. Bu yüzden PostgreSQL'de VACUUM bir seçenek değil, MVCC'nin ayrılmaz parçasıdır. Her UPDATE aslında "eskiyi işaretle, yenisini ekle" demektir; sık güncellenen tablolar VACUUM olmadan büyür.
+
+## Akılda kalsın
+
+<Ozet>
+- MVCC: okuyan yazanı, yazan okuyanı beklemez. Okuma, satırın son onaylanmış sürümünü alır.
+- COMMIT edilmemiş değişikliği başka hiçbir oturum görmez.
+- Aynı satırı değiştiren iki yazandan biri bekler; farklı satırlar birbirini beklemez. Bekleme sınırı için `lock_timeout` kullan.
+- `idle in transaction` oturumları hem kilit tutar hem VACUUM'u engeller; `idle_in_transaction_session_timeout` koy ve izle.
+- UPDATE satırın üzerine yazmaz, yeni sürüm ekler; eski sürümleri VACUUM temizler. MVCC'nin bedeli VACUUM'dur.
+</Ozet>
+
+<Mulakat>
+**"PostgreSQL'de bir rapor sorgusu saatlerce çalışırken diğer kullanıcıların güncellemeleri neden engellenmiyor? Bunun bir bedeli var mı?"**
+
+"PostgreSQL MVCC kullanır: güncelleme satırın üzerine yazmaz, yeni bir sürüm oluşturur. Rapor sorgusu başladığı andaki anlık görüntüyü (snapshot) okur; yazanlar yeni sürümler üretmeye devam eder. Okuma kilidi olmadığı için ne rapor güncellemeleri bekler ne güncellemeler raporu. Bedeli şu: rapor çalıştığı sürece, onun görebileceği eski sürümler VACUUM tarafından silinemez. Saatlerce süren bir işlem, sık güncellenen tablolarda ölü satırların birikmesine, tabloların ve indekslerin şişmesine yol açar. Bu yüzden uzun raporları mümkünse bir okuma replikasında çalıştırırım, pg_stat_activity'de xact_start'ı eski olan oturumları izlerim ve idle_in_transaction_session_timeout gibi zaman aşımları koyarım."
+</Mulakat>
+
+<Kaynak page="mvcc-intro.html" label="13.1 Introduction" />
+
+<Gezinti id="13.1" />

@@ -1,0 +1,131 @@
+export const metadata = {
+  title: "12.1 Tam Metin Aramaya Giriş",
+  description: "LIKE ile kelime aramanın sorunları, metni kelimelere ayıran tsvector, aranan kelimeleri tutan tsquery, @@ ile eşleşme, önek araması, AND/OR/NOT ve kelime sırası operatörleri, websearch_to_tsquery, metin arama yapılandırmaları ve Türkçe kök bulmanın tuzağı.",
+};
+
+<Baslik
+  id="12.1"
+  lead="Tam metin arama, bir metnin içinde harf dizisi değil kelime arar. PostgreSQL metni önce kelimelere ayırır ve her kelimeyi sade bir biçime çevirir (küçük harf, gerekirse kök). Arama da aynı biçime çevrilir ve ikisi karşılaştırılır. Bu bölüm, temel parçaları tek tek tanıtıyor: belge, sorgu, eşleşme ve yapılandırma."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in hekimleri muayene notlarını serbest metin olarak yazıyor. Resepsiyon notlarda kelimeyle arama yapmak istiyor: "aşı", "kusma", "tüy dökülmesi".
+</Senaryo>
+
+<Sql id="12.1/kurulum" title="Yedi muayene notu" />
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 12. bölümündeki on bir alt bölümün yedisi burada: giriş, tablo ve indeksler, sıralama ve vurgulama, ek özellikler, sözlükler, hata ayıklama ve indeks tipleri. Gerçek uygulamaların neredeyse tamamı bunlarla kurulur. Menüde olmayanlar: 12.5 Ayrıştırıcılar (varsayılan ayrıştırıcı değiştirilmez, kendi ayrıştırıcını C ile yazman gerekir), 12.7 Yapılandırma Örneği (12.6'daki sözlüklerle birlikte anlatılıyor), 12.10 psql Desteği (`\dF` gibi komutlar 12.8'de geçiyor) ve 12.11 Sınırlar (kelime uzunluğu gibi sınırlara günlük işte takılmazsın).
+</Derin>
+
+## LIKE neden yetmez?
+
+"aşı" geçen notları ILIKE ile arayalım:
+
+<Sql id="12.1/like" title="ILIKE '%aşı%'" caption="Duman'ın notu da geldi: 'Kaşıntı' kelimesinin içinde 'aşı' harfleri var." />
+
+LIKE kelimeyi değil **harf dizisini** arar. Bu yüzden:
+
+- "k**aşı**ntı" gibi alakasız kelimeler de gelir.
+- "kusma" diye arayan "kusuyor" yazılmış notu bulamaz.
+- `'%…%'` ile başlayan arama normal bir B-tree indeksini kullanamaz (11.10); her aramada bütün tablo okunur.
+- Sonuçları "en alakalıdan en az alakalıya" sıralamanın bir yolu yoktur.
+
+## Belge: tsvector
+
+`to_tsvector` bir metni **sözcüklere** (lexeme) ayırır:
+
+<Sql id="12.1/tsvector" title="to_tsvector('simple', …)" />
+
+Sonuçta ne oldu:
+
+- Noktalama atıldı, kelimeler küçük harfe çevrildi ('Aşılar' → 'aşılar').
+- Kelimeler alfabetik sırayla ve **bir kez** saklandı.
+- Her kelimenin yanındaki sayı, metindeki **yeri**: 'tüy' 1. kelime, 'dökülmesi' 2. Bu konumlar kelime sırası aramasında kullanılır (aşağıda).
+
+Bu sade biçime **tsvector** denir. Arama artık metnin kendisinde değil, bu listede yapılır.
+
+## Sorgu: tsquery ve @@
+
+Aranan kelimeler de aynı şekilde sade biçime çevrilir. Bunun tipi **tsquery**'dir:
+
+<Sql id="12.1/tsquery" title="to_tsquery('simple', 'Aşı & Kaşıntı')" caption="Kelimeler küçük harfe çevrildi; & 've' anlamına gelir." />
+
+Belge ile sorgu `@@` operatörüyle karşılaştırılır. "aşı" kelimesi geçen notlar:
+
+<Sql id="12.1/eslesme" title="tsvector @@ tsquery" caption="Kaşıntı artık gelmedi. Ama 'aşısı' ve 'Aşılar' da gelmedi: aranan sözcük tam olarak 'aşı'." />
+
+Kaşıntı sorunu çözüldü, çünkü 'kaşıntı' ayrı bir kelime. Ama yeni bir sorun var: 'aşısı' ve 'aşılar' da 'aşı' değil, başka sözcükler. Türkçe gibi eklerle çekimlenen dillerde bu büyük bir sorundur.
+
+## Önek araması: :*
+
+`:*` "bu harflerle **başlayan** kelimeler" demektir:
+
+<Sql id="12.1/onek" title="to_tsquery('simple', 'aşı:*')" caption="aşısı, Aşılar ve aşı geldi; kaşıntı gelmedi, çünkü o kelime 'aşı' ile başlamıyor." />
+
+LIKE'tan farkı: önek **kelimenin başında** aranır, metnin ortasında değil.
+
+## AND, OR, NOT ve kelime sırası
+
+tsquery'de dört operatör var:
+
+| Operatör | Anlamı |
+|---|---|
+| `&` | ikisi de geçsin |
+| `\|` | herhangi biri geçsin |
+| `!` | geçmesin |
+| `<->` | hemen ardından gelsin |
+
+<Sql id="12.1/operatorler" title="Beş sorgu, hangi notları buldu?" caption="'tüy & dökülmesi' 4 ve 6'yı buldu; 'tüy <-> dökülmesi' yalnızca 4'ü. Tarçın'ın notunda iki kelime de var ama yan yana ve bu sırada değil." />
+
+`<->`, kelimelerin tsvector'deki konumlarına bakar: 'tüy' 1. yerdeyse 'dökülmesi' 2. yerde olmalı. "Tüy dökülmesi" gibi kalıp ifadeleri aramak için kullanılır.
+
+## Kullanıcının yazdığı arama: websearch_to_tsquery
+
+to_tsquery, `&`, `|` gibi işaretleri doğru yazmanı bekler; kullanıcının arama kutusuna yazdığını doğrudan ona vermek hata verir. Kullanıcı girişi için `websearch_to_tsquery` kullanılır. Arama motorlarındaki alışık olunan yazımı anlar:
+
+<Sql id="12.1/websearch" title="Arama kutusundan gelen metin" caption="-tüy → !'tüy'; tırnak içi → <->; or → |." />
+
+Hiçbir girişte hata vermez; anlamadığı işaretleri yok sayar. Uygulamada arama kutusu için bunu kullan.
+
+## Yapılandırma: hangi dil?
+
+to_tsvector ve to_tsquery'nin ilk parametresi bir **metin arama yapılandırmasıdır**. Yapılandırma, kelimelerin nasıl sadeleştirileceğini belirler: hangi kelimeler atılır ('ve', 'bir' gibi **durdurma kelimeleri**), kelimeler köke indirilir mi. Parametre verilmezse `default_text_search_config` ayarı kullanılır:
+
+<Sql id="12.1/yapilandirma" title="Aynı cümle, üç yapılandırma" caption="Varsayılan english. turkish kelimeleri köke indirmeye çalıştı: 'yapıldı' → 'yapıl'. simple yalnızca küçük harfe çevirdi." />
+
+- **simple:** yalnızca küçük harfe çevirir. Kök bulmaz, kelime atmaz.
+- **turkish, english, …:** dile özgü kurallarla kelimeyi köke indirir (stemming) ve durdurma kelimelerini atar.
+
+<Tuzak>
+**Türkçe yapılandırmanın doğru çalıştığını varsaymak.** "turkish yapılandırması kök buluyorsa 'aşı' araması 'Aşılar'ı da bulur" diye düşündük:
+
+<Sql id="12.1/turkce" title="turkish ile 'aşı' araması" caption="Eşleşme yok. Belgede 'Aşılar' → 'aşı' oldu, ama sorgudaki 'aşı' → 'aş' oldu." />
+
+PostgreSQL'in Türkçe kök bulucusu kelimeleri kurallarla keser ve Türkçenin ekleri için sık sık yanlış keser: 'aşı' kelimesinin sonundaki 'ı'yı ek sandı. Aynı kelime belgede ve sorguda farklı köklere indi ve eşleşme kaçtı.
+
+Ders: bir yapılandırmayı seçmeden önce **kendi verinin gerçek kelimeleriyle** dene. Türkçe metinlerde `simple` ile önek araması (`aşı:*`) çoğu zaman daha öngörülebilir sonuç verir. Kelimelerin nasıl işlendiğini 12.8'de ts_debug ile adım adım göreceğiz; sözlükler 12.6'da.
+
+İkinci kural: belge ve sorgu **aynı yapılandırmayla** üretilmeli. Birini 'simple', diğerini varsayılan ('english') ile üretirsen sözcükler farklı biçimde olur ve eşleşmeler kaybolur. Yapılandırmayı her zaman açıkça yaz; varsayılana güvenme.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Kelime aramak için LIKE kullanma: harf dizisi arar, alakasız kelimeleri getirir, ortadan aramada indeks kullanamaz.
+- Tam metin arama = belge (`tsvector`) @@ sorgu (`tsquery`). İkisi de aynı yapılandırmayla üretilmeli.
+- to_tsvector ve to_tsquery'ye yapılandırmayı her zaman açıkça ver; varsayılan english'tir.
+- Türkçe kök bulucuya körü körüne güvenme; kendi kelimelerinle dene. `simple` + `kelime:*` öngörülebilir bir başlangıçtır.
+- Kullanıcının arama kutusundan geleni `websearch_to_tsquery` ile çevir; to_tsquery yanlış yazımda hata verir.
+- `<->` kelime sırası arar; kalıp ifadeler ("tüy dökülmesi") için kullan.
+</Ozet>
+
+<Mulakat>
+**"Bir ürün açıklamaları tablosunda WHERE description ILIKE '%kelime%' ile arama yapılıyor ve tablo büyüdükçe yavaşlıyor. Ne önerirsin?"**
+
+"İki sorun var: hız ve doğruluk. ILIKE '%…%' normal B-tree indeksini kullanamaz, her aramada bütün tablo okunur; ayrıca harf dizisi aradığı için başka kelimelerin içindeki eşleşmeleri de getirir. Kullanıcı gerçekten kelime arıyorsa tam metin aramaya geçerim: açıklamadan bir tsvector üretip üzerine GIN indeksi kurarım (12.2) ve arama kutusundan gelen metni websearch_to_tsquery ile çeviririm. Böylece sonuçları alaka düzeyine göre de sıralayabilirim (12.3). Yapılandırmayı verinin diline göre seçer, gerçek kelimelerle test ederim; Türkçe içerik için simple ile önek araması çoğu zaman daha öngörülebilir. Kullanıcı kelime değil bir kelimenin parçasını ya da yazım hatalı hâlini arıyorsa, örneğin ürün kodları, tam metin arama yerine pg_trgm eklentisiyle trigram GIN indeksi daha uygundur."
+</Mulakat>
+
+<Kaynak page="textsearch-intro.html" label="12.1 Introduction" />
+
+<Gezinti id="12.1" />

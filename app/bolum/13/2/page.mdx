@@ -1,0 +1,129 @@
+export const metadata = {
+  title: "13.2 İşlem İzolasyonu",
+  description: "Read Committed, Repeatable Read ve Serializable: aynı işlem içinde değişen okuma, anlık görüntü, kayıp güncelleme (lost update) ve çözümleri, 'could not serialize access' hatası, iki işlemin birlikte kuralı delmesi (write skew) ve Serializable'ın bunu yakalaması.",
+};
+
+<Baslik
+  id="13.2"
+  lead="İzolasyon seviyesi, bir işlemin aynı anda çalışan diğer işlemlerin değişikliklerinden ne kadar etkileneceğini belirler. PostgreSQL'de üç seviye vardır: Read Committed (varsayılan), Repeatable Read ve Serializable. Seviye yükseldikçe işlem dünyayı daha tutarlı görür, ama bazı durumlarda hata alır ve yeniden denenmesi gerekir. Bu bölüm her seviyeyi iki oturumla, ne olduğunu adım adım göstererek anlatıyor."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında aynı hesaplar üzerinde aynı anda üç şey çalışıyor: hesap özeti raporu, mobil uygulama ve web uygulaması. Bunları dblink ile açılan ayrı oturumlar olarak kuruyoruz. Ana oturum ise "aynı anda işlem yapan diğer kullanıcı" rolünde.
+</Senaryo>
+
+<Sql id="13.2/kurulum" title="Hesaplar ve üç oturum" caption="Varsayılan izolasyon seviyesi read committed." />
+
+İzolasyon seviyesi işlemin başında seçilir: `BEGIN ISOLATION LEVEL REPEATABLE READ` ya da BEGIN'den hemen sonra `SET TRANSACTION ISOLATION LEVEL …`. Bütün oturumların varsayılanını `default_transaction_isolation` ayarı belirler.
+
+## Read Committed: her sorgu en son hâli görür
+
+Rapor bir işlem açıp Ayla'nın bakiyesini okudu:
+
+<Sql id="13.2/rc-1" title="Rapor: ilk okuma" caption="1000." />
+
+Bu sırada Ayla 300 TL harcadı (ana oturum, COMMIT edildi):
+
+<Sql id="13.2/rc-2" title="Diğer kullanıcı: harcama" />
+
+Rapor, **aynı işlemin içinde** bakiyeyi tekrar okudu:
+
+<Sql id="13.2/rc-3" title="Rapor: ikinci okuma" caption="700. Aynı işlem, aynı sorgu, farklı sonuç." />
+
+Read Committed'da **her sorgu**, başladığı andaki onaylanmış veriyi görür. İki sorgu arasında başka bir işlem COMMIT ederse, ikinci sorgu yeni değeri görür. Raporun üst kısmında 1000, alt kısmında 700 yazabilir. Çoğu uygulama için bu sorun değildir; ama bir raporun bütün sayılarının birbiriyle tutarlı olması gerekiyorsa yetmez.
+
+## Repeatable Read: işlem boyunca aynı fotoğraf
+
+Aynı deneyi Repeatable Read ile yapalım:
+
+<Sql id="13.2/rr-1" title="Rapor: Repeatable Read, ilk okuma" caption="700." />
+
+<Sql id="13.2/rr-2" title="Diğer kullanıcı: 200 TL harcama" />
+
+<Sql id="13.2/rr-3" title="Rapor: ikinci okuma" caption="Rapor yine 700 gördü. İşlem bitince gerçek bakiye: 500." />
+
+Repeatable Read'de işlem, **ilk sorgusunun başladığı andaki** veritabanının fotoğrafını (anlık görüntü, snapshot) çeker ve işlem boyunca hep onu görür. Başka işlemlerin sonradan yaptığı değişiklikler görünmez. Tutarlı raporlar, yedek alma (pg_dump bunu kullanır) ve birden çok sorgudan oluşan analizler için doğru seviyedir.
+
+<Tuzak>
+**Kayıp güncelleme (lost update).** Mobil uygulama "50 TL harca" işlemini şöyle yapıyor: bakiyeyi oku, uygulamada 50 çıkar, sonucu yaz.
+
+<Sql id="13.2/kayip-1" title="Mobil: bakiyeyi okudu" caption="500." />
+
+Tam o sırada Ayla'ya 100 TL geldi:
+
+<Sql id="13.2/kayip-2" title="Diğer kullanıcı: 100 TL yatırdı" caption="Bakiye 600." />
+
+Mobil uygulama hesapladığı değeri yazdı: 500 - 50 = 450.
+
+<Sql id="13.2/kayip-3" title="Mobil: 450 yazdı" caption="Son bakiye 450. Olması gereken 550: yatırılan 100 TL kayboldu." />
+
+Hata yok, uyarı yok; para kayboldu. Read Committed bunu engellemez, çünkü mobil uygulamanın UPDATE'i yalnızca "bu satıra 450 yaz" dedi ve PostgreSQL bunu yaptı.
+
+Üç çözüm var:
+
+1. **Hesabı veritabanına yaptır:** `UPDATE hesaplar SET bakiye = bakiye - 50`. Read Committed'da bu UPDATE, satır başka bir işlem tarafından değiştirilmişse onun bitmesini bekler ve **güncel değerin üzerine** işlem yapar. En basit ve en iyi çözüm.
+2. **Okurken kilitle:** `SELECT … FOR UPDATE` (13.3). Diğer yazanlar, bu işlem bitene kadar bekler.
+3. **Repeatable Read kullan:** PostgreSQL çakışmayı yakalar:
+
+<Sql id="13.2/rr-kayip-1" title="Mobil: Repeatable Read ile okudu" caption="450." />
+
+<Sql id="13.2/rr-kayip-2" title="Diğer kullanıcı: 100 TL yatırdı" caption="550." />
+
+<Sql id="13.2/rr-kayip-3" title="Mobil: 400 yazmaya çalıştı" />
+
+<Sql id="13.2/rr-kayip-4" title="Mobil: ROLLBACK" caption="Bakiye doğru: 550." />
+
+Repeatable Read'de bir işlem, kendi fotoğrafı çekildikten sonra başka bir işlemin değiştirdiği satırı değiştirmeye çalışırsa **could not serialize access** hatası alır. Para kaybolmadı; ama uygulamanın bu hatayı yakalayıp işlemi **baştan** tekrar denemesi gerekir (13.5).
+</Tuzak>
+
+## Serializable: kuralı birlikte delen işlemler
+
+Ayla ile Mert'in ortak bir hesap kuralı var: **iki hesabın toplamı eksiye düşemez**. Uygulama her harcamadan önce toplamı kontrol ediyor. İkisi de aynı anda 150 TL harcamak istiyor; toplam 200, kontrol ikisinde de geçiyor:
+
+<Sql id="13.2/skew-rr" title="Repeatable Read ile iki harcama" caption="İkisi de toplamı 200 gördü, ikisi de kendi hesabından 150 çekti, ikisi de COMMIT etti. Toplam: -100." />
+
+Kural delindi ve hiçbir hata alınmadı. Bu anomalinin adı **write skew**: iki işlem aynı veriyi okuyup **farklı** satırları değiştirdi. Aynı satıra yazmadıkları için Repeatable Read bir çakışma görmedi. Ama birlikte, tek başlarına asla yapamayacakları bir sonuç ürettiler.
+
+Serializable, işlemlerin sonucunun onları **sırayla tek tek** çalıştırmışız gibi olmasını garanti eder. Sırayla çalışsalardı ikinci işlem toplamı 50 görür ve harcamayı reddederdi. Aynı deney:
+
+<Sql id="13.2/skew-sifirla" title="Bakiyeler sıfırlandı" />
+
+<Sql id="13.2/skew-ser-1" title="Serializable ile iki harcama" caption="Mobil COMMIT etti." />
+
+<Sql id="13.2/skew-ser-2" title="Web: COMMIT" />
+
+<Sql id="13.2/skew-ser-3" title="Sonuç" caption="Yalnızca Ayla'nın harcaması geçti. Toplam 50; kural korundu." />
+
+PostgreSQL, iki işlemin birbirinin okuduğu veriyi değiştirdiğini takip etti ve ikincisinin COMMIT'ini reddetti. Web uygulaması işlemi baştan tekrar denediğinde toplamı 50 görecek ve harcamayı kendisi reddedecek.
+
+Serializable'ın bedeli: PostgreSQL okumaları da takip eder (biraz ek yük) ve gerçek bir çakışma olmasa bile bazen işlemleri reddedebilir. Bu yüzden Serializable kullanan uygulama **her işlemi yeniden denemeye hazır olmalıdır**.
+
+## Özet tablo
+
+| Seviye | Ne görür | Ne zaman hata verir |
+|---|---|---|
+| Read Committed | her sorgu en son onaylanmış hâli | hiç |
+| Repeatable Read | işlem boyunca tek fotoğraf | aynı satırı başkası değiştirdiyse |
+| Serializable | tek fotoğraf, sıralı sonuç | sırayla çalışmak mümkün değilse |
+
+Standarttaki dördüncü seviye Read Uncommitted, PostgreSQL'de Read Committed gibi davranır: PostgreSQL hiçbir seviyede COMMIT edilmemiş veriyi göstermez.
+
+## Akılda kalsın
+
+<Ozet>
+- Varsayılan Read Committed'da aynı işlemdeki iki sorgu farklı sonuç görebilir. Tutarlı bir rapor için Repeatable Read kullan.
+- "Oku, uygulamada hesapla, yaz" kalıbı Read Committed'da güncellemeleri sessizce kaybeder. Hesabı `SET bakiye = bakiye - 50` ile veritabanına yaptır ya da FOR UPDATE ile kilitle.
+- Repeatable Read, aynı satıra çakışan yazmayı `could not serialize access` hatasıyla durdurur.
+- Farklı satırlara yazıp birlikte bir kuralı delen işlemleri (write skew) yalnızca Serializable yakalar.
+- Repeatable Read ve Serializable kullanan uygulama, serileştirme hatasında işlemi baştan yeniden denemek zorundadır.
+</Ozet>
+
+<Mulakat>
+**"Bir e-ticaret sitesinde son kalan ürünü iki müşteri aynı anda satın alabiliyor ve stok eksiye düşüyor. Kod önce stoğu kontrol ediyor, sonra düşürüyor. Neden oluyor, nasıl çözersin?"**
+
+"Klasik bir kontrol-sonra-yaz yarışı. Read Committed'da iki işlem aynı anda stoğu 1 olarak okur, ikisi de kontrolü geçer ve ikisi de düşürür. En basit çözüm kontrolü ve yazmayı tek bir atomik ifadeye birleştirmek: UPDATE urunler SET stok = stok - 1 WHERE id = $1 AND stok > 0. Etkilenen satır sayısı 0 ise ürün tükenmiştir. İkinci işlem ilkinin bitmesini bekler, güncel stoğu görür ve koşul tutmadığı için hiçbir satırı değiştirmez. Ek güvence olarak tabloya CHECK (stok >= 0) kısıtı koyarım; uygulama hatası olsa bile veritabanı eksi stoğa izin vermez. Kural birden fazla satıra yayılıyorsa, örneğin sepetin toplam limiti gibi, SELECT … FOR UPDATE ile ilgili satırları kilitlerim ya da işlemi Serializable seviyesinde çalıştırıp serileştirme hatasında yeniden denerim."
+</Mulakat>
+
+<Kaynak page="transaction-iso.html" label="13.2 Transaction Isolation" />
+
+<Gezinti id="13.2" />

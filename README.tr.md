@@ -19,10 +19,10 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 ## Neler var?
 
 - **Önce senaryo.** Her bölüm gerçek bir durumla açılır: bir hata, bir soru, bir iş isteği. Örnekleri beş sabit senaryo taşır: Sayfa kitapçısı, Cüzdan, Patili Veteriner, Martı Otel ve Hızlı Kargo.
-- **Yalnızca gerçek çıktı.** Hiçbir sonuç elle yazılmaz. Sitedeki her sorgu PostgreSQL 19'da çalıştırılır; çıktısı, hata mesajları dahil, olduğu gibi kaydedilip gösterilir.
+- **Yalnızca gerçek çıktı.** Hiçbir sonuç elle yazılmaz. Sitedeki her sorgu PostgreSQL 19'da çalıştırılır; çıktısı, hata mesajları dahil, olduğu gibi kaydedilip gösterilir. Komut satırı araçları (initdb, pg_ctl, psql) da aynı şekilde çalıştırılır.
 - **Etkileşimli görseller.** 30'dan fazla görsel (birleştirmeler, küme işlemleri, özyineleme, saat dilimleri, satır güvenliği, bölüm budama…) girdiyi değiştirip PostgreSQL'in ne yaptığını görmeni sağlar.
 - **Tuzaklar ve mülakat soruları.** Her bölüm sık yapılan bir hata, kısa bir özet ve örnek cevaplı bir mülakat sorusuyla biter.
-- **Doküman çok genişse seçerek.** 9. bölümden itibaren başlıklar, günlük işte kullanılan ve mülakatlarda sorulanlara göre seçilir; menü dokümanın numaralarını korur.
+- **Doküman çok genişse seçerek.** 9. bölümden itibaren başlıklar, günlük işte kullanılan ve mülakatlarda sorulanlara göre seçilir; menü dokümanın numaralarını korur. Kurulum (16–17. bölümler) ve Regresyon Testleri (31) yer almıyor.
 
 ![Ana sayfadaki bölümler](docs/screenshots/ana-sayfa-bolumler.png)
 
@@ -38,8 +38,14 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 | | 7 Sorgular | 8 / 8 |
 | | 8 Veri Tipleri | 22 / 22 |
 | | 9 Fonksiyonlar ve Operatörler | 18 / 18 (seçilmiş) |
-| | 10–15 | planlandı |
-| III. Sunucu Yönetimi | 16–31 | planlandı |
+| | 10 Tip Dönüşümü | 4 / 4 (seçilmiş) |
+| | 11 İndeksler | 11 / 11 (seçilmiş) |
+| | 12 Tam Metin Arama | 7 / 7 (seçilmiş) |
+| | 13 Eşzamanlılık Kontrolü | 5 / 5 (seçilmiş) |
+| | 14 Performans İpuçları | 4 / 4 (seçilmiş) |
+| | 15 Paralel Sorgu | 4 / 4 (seçilmiş) |
+| III. Sunucu Yönetimi | 18 Sunucu Kurulumu ve İşletimi | 5 / 5 (seçilmiş) |
+| | 19–30 | planlandı |
 
 ## Teknolojiler
 
@@ -52,6 +58,7 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 ```text
 app/bolum/<bölüm>/<başlık>/page.mdx   ders sayfaları
 examples/<başlık>.sql                 sitede gösterilen bütün sorgular
+examples/<başlık>.sh                  bütün komut satırı örnekleri (initdb, pg_ctl, psql)
 generated/                            PostgreSQL 19'dan kaydedilen çıktılar
 components/                           sayfa blokları ve etkileşimli görseller
 scripts/                              örnekleri çalıştırma, görsel verisini üretme ve kontrol
@@ -76,7 +83,7 @@ npm run examples -- 8.5   # tek bir başlığın örneklerini çalıştır
 npm run data              # bütün örnekleri çalıştır, görsel verisini üret ve kontrol et
 ```
 
-`npm run data`, çalışmıyorsa `127.0.0.1:55419` adresine bağlı bir `postgres:19` konteyneri başlatır, her örneği temiz bir veritabanında çalıştırır ve bir sorgu sayfanın beklediğinden farklı davranırsa hata verir.
+`npm run data`, çalışmıyorsa `127.0.0.1:55419` adresine bağlı bir `postgres:19` konteyneri başlatır, her örneği temiz bir veritabanında çalıştırır ve bir sorgu sayfanın beklediğinden farklı davranırsa hata verir. Komut satırı örnekleri aynı imajdan ikinci bir konteynerde (`pg19-guide-shell`) çalışır; başlatıp durdurdukları sunucular ilkine hiç dokunmaz.
 
 ### Derlemek
 

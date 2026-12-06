@@ -1,0 +1,73 @@
+export const metadata = {
+  title: "10.4 Değer Saklama",
+  description: "INSERT ve UPDATE'te değerin kolon tipine çevrilmesi: numeric ve integer'da sessiz yuvarlama, sayının metin kolonuna yazılması, '390,00' hatası, varchar(n) sınırı ve ::varchar(n) ile sessiz kırpma, numeric taşması.",
+};
+
+<Baslik
+  id="10.4"
+  lead="Bir tabloya değer yazarken (INSERT ya da UPDATE) değer kolonun tipine çevrilir. 10.1'deki kurallardan biraz daha esnektir: sorgularda kendiliğinden yapılmayan bazı dönüşümler, kolona yazarken yapılır. Bu esneklik bazen sessizce veri değiştirir."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı** tedarikçinin gönderdiği dosyadan kitap ekliyor. Dosyada fiyatlar üç basamaklı küsuratla, stoklar ondalıklı, bazı kodlar sayı olarak, bazıları da tablodaki sınırdan uzun yazılmış.
+</Senaryo>
+
+## Yuvarlanarak saklanan sayılar
+
+Fiyat kolonu `numeric(7,2)`, stok kolonu `integer`. Tedarikçi fiyatı 279.999, stoku 12.6 göndermiş:
+
+<Sql id="10.4/kurulum" title="Nutuk eklendi" caption="Fiyat 280.00, stok 13 olarak saklandı. Hata ya da uyarı yok." />
+
+Sorgularda numeric'ten integer'a kendiliğinden geçilmez (10.1). Ama bir kolona **yazarken** bu dönüşüme izin verilir ve değer yuvarlanır. `char(4)` kolonuna yazılan 'A1' de sağdan boşlukla 4 karaktere tamamlandı; length bu boşlukları saymaz, octet_length sayar.
+
+<Tuzak>
+**Yuvarlamayı fark etmemek.** 279.999 ile 280.00 arasındaki fark tek bir kitapta küçük ama binlerce satırda ve toplamlarda büyür; stokta ise 12.6 adet diye bir şey yoktur ve dosya hatalıdır. PostgreSQL ikisini de hata saymaz. Dışarıdan gelen veriyi önce metin kolonlu bir ara tabloya yükle, sonra `WHERE fiyat::numeric <> round(fiyat::numeric, 2)` gibi kontrollerle uymayan satırları bul ve ancak ondan sonra asıl tabloya aktar.
+</Tuzak>
+
+## Sayıyı metin kolonuna yazmak
+
+Kod kolonu `varchar(8)`; tedarikçi bir kitabın kodunu tırnaksız 12345 olarak göndermiş. Sorgularda sayı metne kendiliğinden çevrilmez (10.3), ama kolona yazarken çevrilir:
+
+<Sql id="10.4/sayi-metne" title="Kod olarak 12345" />
+
+Tersi her zaman çalışmaz. Metin, sayı kolonuna yalnızca sayı olarak okunabiliyorsa yazılır. Türkiye'deki gibi virgüllü yazılmış bir fiyat okunamaz:
+
+<Sql id="10.4/metin-sayiya" title="Fiyat '390,00'" caption="numeric ondalık ayracı olarak yalnızca noktayı kabul eder. Önce replace ile virgülü noktaya çevirmek gerekir." />
+
+## Uzunluk sınırı
+
+`varchar(8)` 8 karakterden uzun bir değeri kabul etmez:
+
+<Sql id="10.4/uzun" title="11 karakterlik kod" />
+
+Ama aynı değeri açıkça `::varchar(8)`'e çevirirsen hata vermez, **sessizce keser**:
+
+<Sql id="10.4/kirpma" title="::varchar(8)" caption="Kodun son üç karakteri kayboldu. SQL standardı açık dönüşümde böyle ister." />
+
+Bir yükleme betiğinde "hata vermesin" diye eklenen `::varchar(n)`, kodları kırpıp farklı kitapları aynı koda düşürebilir.
+
+## Sığmayan sayı
+
+`numeric(7,2)` toplam 7 basamak, bunun 2'si virgülden sonra demektir; en büyük değer 99999.99. Daha büyük bir değer kırpılmaz, hata verir:
+
+<Sql id="10.4/tasma" title="125.000 TL'lik set" />
+
+## Akılda kalsın
+
+<Ozet>
+- Kolona yazarken değer kolonun tipine çevrilir; sorgulardakinden daha fazla dönüşüme izin verilir.
+- numeric(p,s) ve integer kolonlar fazla küsuratı **sessizce yuvarlar**.
+- Sayı metin kolonuna yazılabilir; metin sayı kolonuna yalnızca sayı olarak okunabiliyorsa.
+- `varchar(n)` uzun değeri reddeder; `::varchar(n)` ise sessizce keser.
+- numeric(p,s) sığmayan sayıda hata verir.
+</Ozet>
+
+<Mulakat>
+**"Yeni bir tablo tasarlıyorsun. İsim kolonu için varchar(255) mi, text mi?"**
+
+"PostgreSQL'de text ile varchar(n) aynı şekilde saklanır ve aynı hızdadır; varchar(255) başka veritabanlarından kalma bir alışkanlık, PostgreSQL'de 255'in özel bir anlamı yok. Bu yüzden genelde text kullanırım. Gerçek bir iş kuralı varsa (ülke kodu tam 2 karakter, ürün kodu en fazla 8) bunu `CHECK (char_length(kod) <= 8)` gibi bir kısıtla yazarım: kısıtı değiştirmek, kolon tipini değiştirmekten daha kolaydır ve hata mesajı kuralı açıkça gösterir. Sınırı büyütmek ileride gerekirse varchar(n)'i genişletmek de tabloyu yeniden yazmaz, ama küçültmek yazar. Bir de şuna dikkat ederim: yükleme betiklerinde ::varchar(n) kullanılmasın, çünkü uzun değerleri hata vermeden keser."
+</Mulakat>
+
+<Kaynak page="typeconv-query.html" label="10.4 Value Storage" />
+
+<Gezinti id="10.4" />

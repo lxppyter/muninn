@@ -1,0 +1,102 @@
+export const metadata = {
+  title: "11.2 İndeks Tipleri",
+  description: "B-tree, Hash, GiST, SP-GiST, GIN ve BRIN: her biri hangi soruya cevap verir, hangi operatörleri destekler, ne kadar yer kaplar. BRIN'in sıralı veride küçük ve hızlı, karışık veride işe yaramaz olması.",
+};
+
+<Baslik
+  id="11.2"
+  lead="PostgreSQL'de altı indeks tipi var ve her biri farklı bir soruya göre tasarlanmış. B-tree neredeyse her işi görür ve varsayılandır; ötekiler belirli veri türleri ve operatörler içindir. Doğru tipi seçmek, sorunun hangi operatörle sorulduğuna bakmakla başlar."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun 300.000 gönderisi var. Operasyon ekibinin dört farklı sorusu var: bir saat aralığındaki gönderiler, bir takip numarası, "kırılacak" ya da "sigortalı" etiketliler ve teslim penceresi belirli bir zamanla çakışanlar. Her soru farklı bir indeks tipine uyuyor.
+</Senaryo>
+
+<Sql id="11.2/kurulum" title="300.000 gönderi" caption="Gönderiler dakikada bir, zaman sırasıyla eklendi. desi değerleri ise satırlara karışık dağıldı." />
+
+Tip, `CREATE INDEX … USING tip (kolon)` ile seçilir; yazılmazsa B-tree kurulur.
+
+## B-tree: eşitlik, aralık, sıralama
+
+B-tree değerleri sıralı tutar. Bu yüzden `=`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IN`, `IS NULL` ve sabit önekli `LIKE 'abc%'` (9.7) için kullanılabilir; ayrıca sonucu sıralı verebildiği için ORDER BY'a da yardım eder (11.4):
+
+<Sql id="11.2/btree" title="Yarım saatlik aralık, sıralı" caption="30 gönderi doğrudan indeksten, zaten sıralı geldi; ayrı bir sıralama adımı yok." />
+
+Primary key ve UNIQUE kısıtları da arka planda B-tree kurar. Emin değilsen B-tree seç.
+
+## Hash: yalnızca eşitlik
+
+Hash indeksi değerin bir özetini (hash) saklar. Yalnızca `=` için çalışır:
+
+<Sql id="11.2/hash" title="takip = 'HK-123456'" />
+
+Sıra bilgisi olmadığı için aralık sorgusunda kullanılamaz:
+
+<Sql id="11.2/hash-aralik" title="takip > 'HK-299990'" caption="Hash indeksi var ama aralık için işe yaramaz; tablo tarandı." />
+
+Hash, çok uzun değerlerde (uzun URL'ler gibi) B-tree'den küçük olabilir. Ama B-tree eşitliği de aynı hızda karşıladığı ve daha çok iş gördüğü için hash pek tercih edilmez.
+
+## GIN: bir değerin içindekiler
+
+GIN (Generalized Inverted Index), bir değerin **içindeki parçaları** indeksler: dizinin elemanları, jsonb'nin anahtarları, metnin kelimeleri. "Etiketlerinde 'sigortali' olanlar" gibi içerme soruları için kullanılır (`@>`, `?`, `@@`):
+
+<Sql id="11.2/gin" title="etiketler @> '{sigortali}'" caption="6.000 gönderi doğrudan indeksten bulundu." />
+
+jsonb (8.14), diziler (9.27) ve tam metin arama (12. bölüm) GIN'in en sık kullanıldığı yerlerdir. GIN okumada hızlıdır ama güncellemesi pahalıdır.
+
+## GiST: geometri ve aralıklar
+
+GiST (Generalized Search Tree), "çakışıyor mu", "içinde mi", "en yakın hangisi" gibi soruları cevaplar: noktalar ve alanlar (8.8), aralık tipleri (8.17), tam metin. Teslim pencereleri belirli bir 10 dakikayla çakışan gönderiler:
+
+<Sql id="11.2/gist" title="pencere && aralık" caption="Index Only Scan: sonuç tabloya hiç gidilmeden indeksten sayıldı (11.9)." />
+
+8.17'deki "aynı odaya çakışan rezervasyon olmasın" kısıtı (EXCLUDE) da GiST indeksiyle çalışır. **SP-GiST** benzer işler için, dengesiz bölünen verilerde (telefon önekleri, IP adresleri, dörtlü ağaçla bölünen noktalar) kullanılan bir türüdür.
+
+## BRIN: çok büyük, sıralı tablolar
+
+BRIN (Block Range Index) her satırı değil, ardışık sayfa gruplarının (varsayılan 128 sayfa) yalnızca **en küçük ve en büyük** değerini saklar. Veri diske kolonla aynı sırada yazılmışsa, yani zaman damgası gibi hep artan bir kolonsa, aralık sorgusunda hangi sayfa gruplarına bakılacağını söyler:
+
+<Sql id="11.2/brin" title="Aynı yarım saat, BRIN ile" caption="İndeks 128 sayfalık tek bir grubu gösterdi. O gruptaki bütün satırlar okundu ve 10.256'sı elendi; 30'u kaldı." />
+
+B-tree'den biraz daha fazla satır okur ama boyut farkı çok büyüktür:
+
+<Sql id="11.2/boyutlar" title="Bütün indeksler" caption="Aynı kolonda B-tree 6600 kB, BRIN 24 kB. GIN küçük çünkü gönderilerin çoğunun etiketi yok." />
+
+Log, ölçüm ve olay tabloları gibi yalnızca sona eklenen, milyarlarca satırlık tablolarda BRIN tercih edilir.
+
+<Tuzak>
+**BRIN'i karışık dağılmış bir kolona kurmak.** BRIN, sayfa grubundaki en küçük ve en büyük değere bakar. desi değerleri satırlara karışık dağıldığı için her sayfa grubunda hem küçük hem büyük değerler var; her grup "desi = 500 burada olabilir" der:
+
+<Sql id="11.2/brin-karisik" title="desi = 500, BRIN ile (sıralı tarama kapatıldı)" caption="3.724 sayfanın hepsi okundu ve 299.700 satır elendi: indeks hiçbir şeyi elemedi." />
+
+Planlayıcı bunu istatistiklerden bilir ve normalde bu indeksi kullanmaz; burada göstermek için sıralı taramayı kapattık. Yani indeks yalnızca yer kaplar ve yazmaları yavaşlatır. BRIN'i yalnızca değerleri disk sırasıyla birlikte artan (ya da azalan) kolonlara kur. Kolonun disk sırasıyla uyumu `pg_stats.correlation`'da görünür; 1'e ya da -1'e yakın olmalı.
+</Tuzak>
+
+## Hangisi ne zaman?
+
+| Soru | Tip |
+|---|---|
+| Eşitlik, aralık, sıralama, önek | B-tree |
+| Dizi, jsonb, metin içinde arama | GIN |
+| Çakışma, içerme, en yakın | GiST / SP-GiST |
+| Çok büyük, sıralı eklenen tablo | BRIN |
+
+## Akılda kalsın
+
+<Ozet>
+- B-tree varsayılandır: `=`, aralık, ORDER BY ve `LIKE 'önek%'`.
+- Hash yalnızca `=`; çoğu durumda B-tree daha kullanışlı.
+- GIN bir değerin içindekileri indeksler: diziler, jsonb, tam metin.
+- GiST ve SP-GiST: geometri, aralık tipleri, çakışma ve en yakın komşu.
+- BRIN sayfa gruplarının en küçük ve en büyük değerini tutar; yalnızca disk sırasıyla artan kolonlarda işe yarar ama çok küçüktür.
+</Ozet>
+
+<Mulakat>
+**"Şu dört ihtiyaç için hangi indeks tipini seçersin: kullanıcıyı e-postayla bulmak, ürünlerin jsonb özelliklerinde arama, 5 milyar satırlık bir olay log tablosunda tarih aralığı, toplantı odası rezervasyonlarının çakışmaması?"**
+
+"E-posta için B-tree, büyük-küçük harf farkı önemsizse lower(email) üzerine ifade indeksi (11.7); bir de UNIQUE yaparım. jsonb için GIN; yalnızca @> ile arıyorsam jsonb_path_ops operatör sınıfı daha küçük ve hızlı bir indeks verir (11.10). Log tablosu için BRIN: olaylar zaman sırasıyla eklendiği için tarih kolonu disk sırasıyla uyumlu, B-tree'nin binde biri kadar yer tutar ve aralık sorgularını yeterince hızlı karşılar; ayrıca tabloyu tarihe göre bölümlerim (5.13). Rezervasyonlar için tstzrange kolonu ve btree_gist eklentisiyle EXCLUDE USING gist (oda WITH =, zaman WITH &&) kısıtı kurarım; kuralı uygulama değil veritabanı garanti eder."
+</Mulakat>
+
+<Kaynak page="indexes-types.html" label="11.2 Index Types" />
+
+<Gezinti id="11.2" />

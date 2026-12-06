@@ -19,13 +19,30 @@
 //
 // Each file gets its own fresh database; its examples run in order, so a
 // later example can use a table an earlier one created.
+//
+// Command-line examples live in examples/<section>.sh with the same markers,
+// written as shell comments:
+//   # @example <id>          (add "error" when the command should exit non-zero)
+//   initdb -D /srv/sayfa/data
+// They run in a second container (pg19-guide-shell) made from the same image
+// plus the PostgreSQL 18 binaries (scripts/shell-container.Dockerfile), so servers started, stopped or crashed there never touch the server the SQL
+// examples use. (In the main container the server is process 1, and it treats
+// any other server process ending there as a crash of its own.)
+// Each example runs with bash as the postgres user, and its combined stdout
+// and stderr is saved exactly, with one exception: the dots pg_ctl prints
+// while it waits ("waiting for server to start.... done") depend on timing, so
+// a run of dots there is saved as "....". Before and after each .sh file,
+// every server started from /srv is killed and /srv is emptied, so put data
+// directories under /srv. Pages show them with <Komut id="...">.
 
-import { execSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import pg from "pg";
 
 const CONTAINER = "pg19-guide-examples";
+const SHELL_CONTAINER = "pg19-guide-shell";
+const SHELL_IMAGE = "muninn-shell:19";
 const PORT = 55419;
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 
@@ -41,6 +58,23 @@ function ensureContainer() {
     `docker run -d --name ${CONTAINER} -e POSTGRES_HOST_AUTH_METHOD=trust ` +
       `-e LANG=C.UTF-8 -p 127.0.0.1:${PORT}:5432 postgres:19`,
   );
+}
+
+// The shell container only runs commands: tini as process 1 reaps whatever
+// the examples start, and nothing else runs until an example starts it.
+function ensureShellContainer() {
+  try {
+    sh(`docker image inspect ${SHELL_IMAGE}`);
+  } catch {
+    console.log(`Building ${SHELL_IMAGE} (once; downloads the PostgreSQL 18 packages)...`);
+    execSync(`docker build -q -t ${SHELL_IMAGE} -f scripts/shell-container.Dockerfile scripts`, { cwd: ROOT, stdio: "inherit" });
+  }
+  const running = sh(`docker ps --filter name=^${SHELL_CONTAINER}$ --format "{{.Image}}"`);
+  if (running === SHELL_IMAGE) return;
+  try {
+    sh(`docker rm -f ${SHELL_CONTAINER}`);
+  } catch {}
+  sh(`docker run -d --init --name ${SHELL_CONTAINER} -e LANG=C.UTF-8 --entrypoint sleep ${SHELL_IMAGE} infinity`);
 }
 
 async function connect(database) {
@@ -59,8 +93,38 @@ async function connect(database) {
 function listSqlFiles(dir) {
   return readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
-    return statSync(p).isDirectory() ? listSqlFiles(p) : p.endsWith(".sql") ? [p] : [];
+    return statSync(p).isDirectory() ? listSqlFiles(p) : /\.(sql|sh)$/.test(p) ? [p] : [];
   });
+}
+
+// Runs a bash script in the shell container; returns combined output and exit code.
+function runInContainer(script, user = "postgres") {
+  const r = spawnSync("docker", ["exec", "-i", "-u", user, SHELL_CONTAINER, "bash", "-s"], {
+    input: "exec 2>&1\n" + script + "\n",
+    encoding: "utf8",
+  });
+  if (r.error) throw r.error;
+  return { output: (r.stdout ?? "").replace(/\s+$/, ""), exitCode: r.status };
+}
+
+const RESET_SRV = `pkill -9 -f '^/usr/lib/postgresql/[0-9]+/bin/postgres -D /srv/'
+sleep 1
+rm -rf /srv/* && chown postgres:postgres /srv`;
+
+function parseShell(text) {
+  const examples = [];
+  let cur = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^#\s*@example\s+(\S+)(\s+error)?/.exec(line);
+    if (m) {
+      cur = { id: m[1], expectError: !!m[2], lines: [] };
+      examples.push(cur);
+    } else if (cur) cur.lines.push(line);
+  }
+  for (const e of examples) {
+    while (e.lines.length && /^\s*(#.*)?$/.test(e.lines[e.lines.length - 1])) e.lines.pop();
+  }
+  return examples.map((e) => ({ id: e.id, expectError: e.expectError, command: e.lines.join("\n").trim() }));
 }
 
 function parseFile(text) {
@@ -107,7 +171,7 @@ async function main() {
   // and keeps every other file's saved results from generated/examples.json.
   // Meant for quick runs while writing a section; the full run is the check.
   const only = process.argv.slice(2);
-  const nameOf = (file) => relative(join(ROOT, "examples"), file).replace(/\\/g, "/").replace(/\.sql$/, "");
+  const nameOf = (file) => relative(join(ROOT, "examples"), file).replace(/\\/g, "/").replace(/\.(sql|sh)$/, "");
   let files = listSqlFiles(join(ROOT, "examples"));
   if (only.length) {
     const missing = only.filter((o) => !files.some((f) => nameOf(f) === o));
@@ -121,6 +185,26 @@ async function main() {
 
   for (const file of files) {
     const name = nameOf(file);
+    if (file.endsWith(".sh")) {
+      ensureShellContainer();
+      runInContainer(RESET_SRV, "root");
+      for (const ex of parseShell(readFileSync(file, "utf8"))) {
+        const key = `${name}/${ex.id}`;
+        if (out.examples[key]) problems.push(`${key}: defined in both .sql and .sh`);
+        const { output, exitCode } = runInContainer(ex.command);
+        out.examples[key] = {
+          kind: "shell",
+          command: ex.command,
+          output: output.replace(/(waiting for server to [a-z ]+?)\.+/g, "$1...."),
+          exitCode,
+        };
+        const ok = (exitCode !== 0) === ex.expectError;
+        if (!ok) problems.push(`${key}: ${ex.expectError ? "expected a non-zero exit, got 0" : `unexpected exit ${exitCode}\n${output}`}`);
+        console.log(`${ok ? "ok  " : "FAIL"} ${key}: exit ${exitCode}`);
+      }
+      runInContainer(RESET_SRV, "root");
+      continue;
+    }
     const db = "ex_" + name.replace(/[^a-z0-9]/gi, "_").toLowerCase();
     await admin.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
     await admin.query(`CREATE DATABASE ${db} TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C.UTF-8'`);
@@ -181,7 +265,7 @@ async function main() {
   // Every <Sql id="..."> on a page must point to a real example.
   const used = new Set();
   for (const page of listFiles(join(ROOT, "app"), ".mdx")) {
-    for (const m of readFileSync(page, "utf8").matchAll(/<Sql\s+id="([^"]+)"/g)) {
+    for (const m of readFileSync(page, "utf8").matchAll(/<(?:Sql|Komut)\s+id="([^"]+)"/g)) {
       used.add(m[1]);
       if (!out.examples[m[1]]) problems.push(`${relative(ROOT, page)}: no example "${m[1]}"`);
     }

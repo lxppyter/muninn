@@ -1,0 +1,103 @@
+export const metadata = {
+  title: "13.5 Serileştirme Hatalarını Ele Almak",
+  description: "Repeatable Read ve Serializable'da işlemlerin hata alması normaldir: 40001 ve 40P01 hata kodları, işlemi baştan yeniden denemek, yeniden denemede verinin tekrar okunması, aynı işlemin içinde tekrar denemenin işe yaramaması (25P02) ve yeniden deneme döngüsü.",
+};
+
+<Baslik
+  id="13.5"
+  lead="Repeatable Read ve Serializable seviyeleri tutarlılığı, bazı işlemleri iptal ederek sağlar. Bu hatalar bir arıza değil, bu seviyelerin çalışma biçimidir. Uygulamanın tek bir görevi vardır: hatayı tanımak ve işlemi baştan, verileri yeniden okuyarak tekrar denemek."
+/>
+
+<Senaryo>
+**Martı Otel**'in 15 Temmuz "erken rezervasyon" kampanyasında en fazla **2** yer var; biri dolu. Mobil uygulama ve web sitesi Serializable işlemlerle çalışıyor. Hata kodlarını okuyabilmek için küçük bir yardımcı fonksiyon yazdık: `dene()` bir komutu çalıştırır, hata olursa hatayı fırlatmak yerine kodunu ve mesajını döndürür.
+</Senaryo>
+
+<Sql id="13.5/kurulum" title="Kampanya, oda ve dene() fonksiyonu" caption="Kampanyada 1 rezervasyon var." />
+
+## Hata kodu: 40001
+
+İki kanal aynı anda son yeri satmaya çalışıyor. İkisi de 1 rezervasyon görüyor, ikisi de ekliyor; mobil önce COMMIT ediyor:
+
+<Sql id="13.5/ser-1" title="İki kanal, aynı son yer" caption="Mobil başarılı." />
+
+<Sql id="13.5/ser-2" title="Web: COMMIT" caption="40001 hatası: serileştirme hatası." />
+
+Hata mesajı değişebilir ve dile göre çevrilebilir; uygulama hatayı mesajdan değil **SQLSTATE kodundan** tanımalıdır. Yeniden denenmesi gereken kodlar:
+
+| Kod | Adı | Ne zaman |
+|---|---|---|
+| 40001 | serialization_failure | Repeatable Read ve Serializable çakışmaları |
+| 40P01 | deadlock_detected | deadlock'ta kurban seçilen işlem (13.3) |
+
+Serializable kullanılıyorsa, eşzamanlı eklemelerden doğan 23505 (benzersizlik ihlali) ve 23P01 (dışlama ihlali) hataları da aslında bir serileştirme sorunu olabilir; doküman bu durumlarda da yeniden denemeyi önerir.
+
+## Yeniden denemek: baştan ve yeniden okuyarak
+
+Web kanalı işlemi **baştan** başlattı. Kontrolü yeniden yaptı:
+
+<Sql id="13.5/tekrar" title="Web: yeniden deneme" caption="Bu sefer 2 rezervasyon gördü: kampanya dolu. Ekleme yapmadı. Sonuç doğru: Ayla ve Mert." />
+
+Yeniden denemenin anlamı budur: işlemi aynı **verilerle** değil, aynı **mantıkla** tekrar çalıştırmak. Kod, ilk denemede okuduğu değerleri saklayıp yeniden kullanmamalı; her şeyi yeni işlemin içinde yeniden okumalı. İkinci denemede kural farklı bir karar verebilir ve vermelidir de.
+
+<Tuzak>
+**Hatayı aynı işlemin içinde tekrar denemek.** Mobil uygulama Repeatable Read ile oda fiyatını okudu; bu sırada fiyat başka bir oturumda değişti:
+
+<Sql id="13.5/iptal-1" title="Mobil: fiyatı okudu" caption="4000." />
+
+<Sql id="13.5/iptal-2" title="Başka bir oturum fiyatı 4500 yaptı" />
+
+Mobil indirim uygulamaya çalıştı, hata aldı ve aynı komutu hemen tekrar denedi:
+
+<Sql id="13.5/iptal-3" title="Aynı işlemde iki deneme" caption="İlki 40001. İkincisi 25P02: işlem iptal edilmiş, komutlar yok sayılıyor. Yalnızca ROLLBACK işe yaradı." />
+
+Bir işlemde hata oluştuğunda o işlem **bozulmuştur**: COMMIT edilemez, içinde başka komut çalıştırılamaz. Tek yol ROLLBACK ve yeni bir işlem. Hatayı yalnızca hatalı komutu tekrar çalıştırarak "düzeltmeye" çalışan kod 25P02 alır. Daha kötüsü, bazı uygulama katmanları hatayı yutup işlemi yarım bırakır.
+
+Aynı sebeple yeniden deneme mantığı bir **PL/pgSQL fonksiyonunun içinde** yazılamaz: fonksiyon çağıranın işleminin içinde çalışır ve o işlemin fotoğrafından kurtulamaz. Yeniden deneme her zaman işlemi başlatan yerde, yani uygulamada yapılır.
+</Tuzak>
+
+## Yeniden deneme döngüsü
+
+Uygulamada kalıp her dilde aynıdır:
+
+```text
+deneme = 1
+döngü:
+    BEGIN ISOLATION LEVEL SERIALIZABLE
+    bütün okumalar, kontroller ve yazmalar
+    COMMIT
+    başarılıysa: çık
+hata olursa:
+    ROLLBACK
+    kod 40001 ya da 40P01 değilse: hatayı yukarı fırlat
+    deneme 5'e ulaştıysa: hatayı yukarı fırlat
+    kısa ve rastgele bir süre bekle (her denemede artan)
+    deneme = deneme + 1
+    döngünün başına dön
+```
+
+Önemli ayrıntılar:
+
+- **Bütün işlem döngünün içinde olmalı**, yalnızca hatalı komut değil.
+- **Deneme sayısını sınırla.** Sürekli çakışan bir iş sonsuza kadar dönmemeli.
+- **Rastgele bekle.** Çakışan iki işlem aynı anda yeniden denerse yine çakışır; küçük rastgele bekleme onları ayırır.
+- **Dış dünyaya yapılan işleri işlemin dışında tut.** İşlemin içinde e-posta gönderen ya da ödeme alan bir kod, her yeniden denemede bunu tekrar yapar. Önce işlemi başarıyla bitir, sonra dış işi yap.
+
+## Akılda kalsın
+
+<Ozet>
+- Repeatable Read ve Serializable'da işlem hataları normaldir; uygulama bunları yeniden denemeye hazır olmalıdır.
+- Hatayı mesajdan değil SQLSTATE'ten tanı: 40001 (serileştirme) ve 40P01 (deadlock) yeniden denenir.
+- Yeniden deneme = ROLLBACK + işlemin tamamını baştan çalıştırmak, bütün verileri yeniden okuyarak. Aynı işlemin içinde tekrar deneme 25P02 ile biter.
+- Yeniden deneme veritabanı fonksiyonunda değil, işlemi başlatan uygulamada yazılır.
+- Deneme sayısını sınırla, denemeler arasında rastgele bekle, e-posta ve ödeme gibi dış işleri işlemin dışında yap.
+</Ozet>
+
+<Mulakat>
+**"Ekip, tutarlılık sorunlarını çözmek için bütün uygulamayı Serializable seviyesine geçirmek istiyor. Neye dikkat edersin?"**
+
+"Serializable doğru bir seçim olabilir, ama uygulamanın her işlemi yeniden denemeye hazır olmalı; aksi hâlde kullanıcılar daha önce görmedikleri hatalar alır. Önce bütün veritabanı işlemlerinin tek bir ortak yerden, yeniden deneme döngüsüyle çalıştırıldığından emin olurum: SQLSTATE 40001 ve 40P01'de ROLLBACK, kısa rastgele bekleme, sınırlı sayıda yeniden deneme. İşlemlerin içinde e-posta, ödeme veya başka bir servise çağrı yapılmadığını kontrol ederim; bunlar her denemede tekrarlanır. İşlemleri kısa tutarım: uzun işlemler daha çok çakışır ve daha çok iptal edilir. Salt okunur işlemleri READ ONLY olarak işaretlerim; Serializable'da bu, gereksiz iptalleri azaltır. Geçişten sonra serileştirme hatalarının sıklığını izlerim; pg_stat_database'deki xact_rollback ve uygulama kayıtlarındaki 40001 sayısı ani bir artış gösterirse, en çok çakışan işlemleri bulup tasarımlarını gözden geçiririm."
+</Mulakat>
+
+<Kaynak page="mvcc-serialization-failure-handling.html" label="13.5 Serialization Failure Handling" />
+
+<Gezinti id="13.5" />

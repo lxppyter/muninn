@@ -1,0 +1,103 @@
+export const metadata = {
+  title: "18.5 Sunucuyu Kapatmak",
+  description: "Üç kapatma modu gerçek bir sunucuda: smart açık oturumları bekler ve yeni bağlantıları reddeder, fast işlemleri geri alıp temiz kapanır, immediate kurtarma gerektirir. pg_ctl stop -m, sinyaller, SIGKILL yasağı, Docker ve Kubernetes'te kapanma süresi.",
+};
+
+<Baslik
+  id="18.5"
+  lead="Sunucuyu kapatmanın üç yolu var ve aralarındaki fark, açık oturumlara ne olduğu ve bir sonraki açılışın ne kadar süreceğidir. Yanlış mod seçmek ya bitmeyen bir bekleyişe ya da gereksiz bir kurtarmaya yol açar. Bu bölümde üçünü de, kendi kendine bitmeyen bir oturum açıkken gerçek bir sunucuda deniyoruz."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun sunucusuna gece bakım yapılacak. Uygulamanın bağlantı havuzu sunucuya sürekli bağlı ve bir rapor sorgusu uzun süredir çalışıyor. Sunucuyu nasıl kapatacağız?
+</Senaryo>
+
+Deneme sunucusunu kurup başlatalım (18.3) ve uzun süren bir sorgu açalım. Sorgu 10 dakika uyuyor; arka planda çalışıyor ve çıktısını bir dosyaya yazıyor:
+
+<Komut id="18.5/kur" title="Deneme sunucusu" caption="Çıktı yok: kurulum ve başlatma çıktılarını /dev/null'a gönderdik." />
+
+<Komut id="18.5/oturum" title="Kendi kendine bitmeyecek bir oturum" caption="Sunucuda 1 oturum pg_sleep çalıştırıyor." />
+
+## Üç mod
+
+| Mod | Açık oturumlar | Sonraki açılış |
+|---|---|---|
+| smart | bitmelerini bekler | normal |
+| fast | işlemleri geri alınır, kapatılır | normal |
+| immediate | anında kesilir | kurtarma (WAL) |
+
+Hepsi aynı işi yapar: sunucunun ana sürecine (postmaster) bir sinyal gönderir. `pg_ctl stop -m <mod>` bu sinyali senin yerine gönderir; `-m` verilmezse mod **fast**'tır.
+
+## smart: herkesin çıkmasını bekler
+
+<Komut id="18.5/smart" title="pg_ctl stop -m smart" caption="-t 5: en fazla 5 saniye bekle." />
+
+Sunucu açık oturumun kendi isteğiyle çıkmasını bekledi; oturum çıkmadığı için pg_ctl 5 saniye sonra vazgeçti. pg_ctl'nin kendisi de ipucu veriyor: fast mod oturumları beklemeden keser.
+
+<Tuzak>
+**pg_ctl vazgeçti, sunucu vazgeçmedi.** pg_ctl "failed" dedi, ama kapatma isteği sunucuya ulaştı ve geri alınmadı. Sunucu hâlâ kapanma modunda. Uygulamadan yeni bir bağlantı:
+
+<Komut id="18.5/smart-yeni" title="Yeni bağlantı" caption="the database system is shutting down" />
+
+Sunucu çalışıyor, eski oturumlar çalışmaya devam ediyor, ama **yeni hiçbir bağlantı kabul edilmiyor**. Bağlantı havuzları ve uzun açık kalan oturumlar varken smart kapatma hiç bitmeyebilir; bu sürede uygulama yeni bağlantı açamaz ve sistem fiilen durmuştur. Üstelik bu durumdan geri dönmenin yolu yoktur: sunucu, oturumlar bitince kapanacaktır. Ya oturumların bitmesini beklersin ya da kapatmayı fast ile tamamlarsın.
+
+Bu yüzden smart'ı yalnızca bağlı oturumların kısa sürede kendiliğinden çıkacağını bildiğinde kullan. Günlük iş için doğru mod fast'tır.
+</Tuzak>
+
+## fast: işlemleri geri al, temiz kapan
+
+Kapatmayı fast ile tamamlayalım:
+
+<Komut id="18.5/fast" title="pg_ctl stop -m fast" />
+
+Uzun süren sorguyu çalıştıran oturum şunu gördü:
+
+<Komut id="18.5/fast-oturum" title="Kesilen oturumun çıktısı" />
+
+Sunucunun log'unda bütün hikâye:
+
+<Komut id="18.5/fast-log" title="Sunucunun log'u" caption="Önce smart istek, reddedilen yeni bağlantı; sonra fast istek, işlemlerin geri alınması ve kapanış." />
+
+Fast modda sunucu açık işlemleri geri alır (**aborting any active transactions**), oturumları kapatır, veriyi diske yazar (checkpoint) ve temiz kapanır. COMMIT edilmemiş iş kaybolur, ama bu bir veri kaybı değildir; o işlemler zaten hiç tamamlanmamıştı. Uygulama "terminating connection due to administrator command" hatasını alır ve yeniden bağlanması gerekir. Bakım ve yeniden başlatmalar için normal yol budur.
+
+## immediate: acil durum
+
+Sunucuyu yeniden başlatıp bir tablo oluşturalım ve hemen immediate ile kapatalım:
+
+<Komut id="18.5/immediate" title="pg_ctl stop -m immediate" />
+
+Immediate modda sunucu süreçlerine "hemen dur" der; checkpoint yapmaz, veriyi diske toplamaz. Elektriğin kesilmesine benzer. Sonraki açılış:
+
+<Komut id="18.5/kurtarma" title="Sonraki açılış" caption="Kurtarma yapıldı; COMMIT edilmiş 100.000 satırın hepsi yerinde." />
+
+**not properly shut down; automatic recovery in progress:** sunucu son checkpoint'ten sonraki WAL kayıtlarını baştan uyguladı (**redo**). COMMIT edilmiş hiçbir şey kaybolmadı; WAL bunun için vardır (28. bölüm). Bedeli açılış süresidir: son checkpoint'ten bu yana çok WAL birikmişse kurtarma dakikalar sürebilir ve o süre boyunca sunucu bağlantı kabul etmez. Immediate'i yalnızca fast işe yaramadığında, acil durumlarda kullan.
+
+## Asla: kill -9
+
+pg_ctl yerine `kill` ile sinyal de gönderebilirsin: smart için SIGTERM, fast için SIGINT, immediate için SIGQUIT. Ama **SIGKILL** (`kill -9`) ana süreç için asla kullanılmaz. Doküman açıkça uyarır: SIGKILL ana sürecin paylaşılan belleği bırakmasına ve sinyali alt süreçlere iletmesine izin vermez; alt süreçleri tek tek elle öldürmen gerekebilir.
+
+Tek bir oturumu kapatmak için sunucuyu kapatmana gerek yok: `pg_terminate_backend(pid)` yalnızca o oturumu sonlandırır (9. bölüm).
+
+## Kaplarda ve Kubernetes'te
+
+Docker ve Kubernetes bir kabı durdururken önce bir sinyal gönderir, belli bir süre bekler, sonra SIGKILL ile her şeyi öldürür. Resmi PostgreSQL imajı durdurma sinyali olarak **SIGINT**'i, yani fast modu seçer. Ama bekleme süresi varsayılan olarak kısadır: `docker stop` için 10 saniye, Kubernetes'te 30 saniye. Büyük bir veritabanında kapanıştaki checkpoint bundan uzun sürerse kap öldürülür ve sonraki açılış, immediate'teki gibi kurtarmayla başlar. Veri kaybolmaz, ama açılış uzar. Veritabanı kaplarında bu süreyi büyüt: `docker stop -t 120`, Kubernetes'te `terminationGracePeriodSeconds`.
+
+## Akılda kalsın
+
+<Ozet>
+- Varsayılan ve günlük kullanım için doğru mod **fast**'tır: işlemleri geri alır, checkpoint yapar, temiz kapanır.
+- **smart** açık oturumların kendiliğinden bitmesini bekler ve bu sırada yeni bağlantıları reddeder. pg_ctl vazgeçse bile sunucu kapanma modunda kalır; bağlantı havuzu olan sistemlerde bu bir kesintidir.
+- **immediate** checkpoint yapmaz; sonraki açılışta WAL'dan kurtarma yapılır. COMMIT edilmiş veri kaybolmaz, ama açılış uzar. Yalnızca acil durumda.
+- Ana sürece asla `kill -9` gönderme. Tek oturum için `pg_terminate_backend`.
+- Kaplarda durdurma süresini checkpoint'in sığacağı kadar uzun tut; yoksa her durdurma bir çökme gibi biter.
+</Ozet>
+
+<Mulakat>
+**"Bakım için sunucuyu yeniden başlatman gerekiyor. Uygulamanın bağlantı havuzu bağlı ve birkaç uzun rapor sorgusu çalışıyor. Adım adım ne yaparsın?"**
+
+"Önce pg_stat_activity'de neyin çalıştığına bakarım: uzun sorgular kimin, ne zamandır çalışıyor, açık işlem var mı. Rapor sahiplerine haber veririm; mümkünse uzun sorguların bitmesini beklerim ya da pg_cancel_backend ile iptal ederim. Kapanışı kısaltmak için önce elle CHECKPOINT çalıştırırım; böylece kapanıştaki checkpoint'in yazacağı veri azalır. Sonra pg_ctl stop -m fast ile kapatırım, paketli kurulumda servis yöneticisinin restart komutuyla. Smart kullanmam: havuz bağlantıları kendiliğinden kapanmaz ve sunucu yeni bağlantıları reddederek beklemede kalır. Fast da takılırsa son çare immediate'tir; sonraki açılışın kurtarmayla başlayacağını bilerek. Açılıştan sonra log'da 'ready to accept connections' satırını ve uygulamanın yeniden bağlandığını doğrularım."
+</Mulakat>
+
+<Kaynak page="server-shutdown.html" label="18.5 Shutting Down the Server" />
+
+<Gezinti id="18.5" />

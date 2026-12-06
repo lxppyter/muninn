@@ -1,0 +1,123 @@
+export const metadata = {
+  title: "13.3 Açık Kilitleme",
+  description: "Tablo kilitleri ve modları, pg_locks ve pg_blocking_pids ile kimin kimi beklediğini bulmak, ALTER TABLE'ın kilit kuyruğunda herkesi bekletmesi ve lock_timeout ile çözümü, FOR UPDATE SKIP LOCKED ile iş kuyruğu, NOWAIT, deadlock ve önlenmesi.",
+};
+
+<Baslik
+  id="13.3"
+  lead="MVCC okumaları kilitsiz yapar, ama kilitler yine de her yerdedir: her sorgu dokunduğu tabloya hafif bir kilit alır, her UPDATE değiştirdiği satırı kilitler, şema değişiklikleri tabloyu tamamen kilitler. Çoğu zaman bunu fark etmezsin. Fark ettiğin gün genellikle üretimde her şey durmuştur. Bu bölüm, kilitlerin nasıl beklediğini, bekleyeni nasıl bulacağını ve en sık iki felaketi gösteriyor: kilit kuyruğu ve deadlock."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da aynı tablo üzerinde aynı anda dört oturum çalışıyor: uzun süren bir **rapor**, tabloya kolon ekleyen bir **göç** (migration) betiği ve iş kuyruğundan gönderi alan iki **kurye** uygulaması. Hepsi dblink ile açılan ayrı oturumlar.
+</Senaryo>
+
+<Sql id="13.3/kurulum" title="Beş gönderi, dört oturum" />
+
+## Tablo kilitleri
+
+Her SQL komutu dokunduğu tabloya otomatik olarak bir kilit alır ve işlem bitene kadar tutar. Kilitlerin **modu** vardır; iki mod çakışıyorsa ikinci gelen bekler. En sık karşılaşılanlar:
+
+| Komut | Kilit modu | Neyi engeller |
+|---|---|---|
+| SELECT | ACCESS SHARE | yalnızca ACCESS EXCLUSIVE |
+| INSERT, UPDATE, DELETE | ROW EXCLUSIVE | CREATE INDEX gibi SHARE ve üstünü |
+| CREATE INDEX | SHARE | bütün yazmaları |
+| VACUUM, ANALYZE, CREATE INDEX CONCURRENTLY | SHARE UPDATE EXCLUSIVE | birbirini ve şema değişikliklerini |
+| çoğu ALTER TABLE, DROP, TRUNCATE, VACUUM FULL | ACCESS EXCLUSIVE | **her şeyi**, SELECT dahil |
+
+Okumalar ve yazmalar birbirini engellemez (13.1). Ama ACCESS EXCLUSIVE herkesle çakışır.
+
+<Tuzak>
+**Kilit kuyruğu: bir ALTER TABLE'ın bütün siteyi durdurması.** Rapor bir işlem açtı ve tablodan okudu. Okuma bitti ama işlem açık; ACCESS SHARE kilidi işlem bitene kadar tutulur:
+
+<Sql id="13.3/kuyruk-1" title="Rapor: işlem açık" />
+
+Göç betiği tabloya bir kolon ekliyor. Bu, ancak birkaç milisaniye sürecek bir işlem:
+
+<Sql id="13.3/kuyruk-2" title="Göç: ALTER TABLE gönderildi" caption="dblink_send_query komutu gönderir ve cevabını beklemez; göç oturumu arka planda bekliyor." />
+
+Kim kimi bekliyor? `pg_blocking_pids(pid)` bir oturumu engelleyen oturumları verir:
+
+<Sql id="13.3/kuyruk-3" title="pg_stat_activity ve pg_blocking_pids" caption="goc bir kilit bekliyor (Lock) ve onu engelleyen rapor. Rapor ise hiçbir şey yapmıyor, istemciyi bekliyor (Client)." />
+
+<Sql id="13.3/kuyruk-kilitler" title="pg_locks" caption="Rapor ACCESS SHARE'i aldı (verildi: t). Göç ACCESS EXCLUSIVE'i istiyor ama alamadı (verildi: f)." />
+
+Buraya kadar normal: göç raporu bekliyor. Asıl felaket şimdi. Sitedeki sıradan bir okuma sorgusu geldi:
+
+<Sql id="13.3/kuyruk-4" title="Sıradan bir SELECT" />
+
+SELECT, rapor ile çakışmıyor. Ama kilitler **sıraya girer**: bekleyen ACCESS EXCLUSIVE isteği kuyrukta önde olduğu için, ondan sonra gelen ve onunla çakışan her istek arkasına geçer. Sonuç: o tabloya dokunan **bütün** sorgular, rapor bitene kadar bekler. Birkaç milisaniyelik bir ALTER TABLE, açık kalmış bir rapor yüzünden siteyi dakikalarca durdurur. Rapor bitince sıra açılır:
+
+<Sql id="13.3/kuyruk-5" title="Rapor COMMIT etti" caption="ALTER TABLE hemen tamamlandı; SELECT artık çalışıyor." />
+
+**Çözüm: göç oturumuna lock_timeout koy.** Kilidi kısa sürede alamazsa vazgeçsin; kuyrukta bekleyip herkesi bloklamasın:
+
+<Sql id="13.3/zaman-asimi-1" title="Rapor yine açık; göç lock_timeout ile" />
+
+<Sql id="13.3/zaman-asimi-2" title="Göç: ALTER TABLE" caption="500 ms sonra vazgeçti. Bu sürede diğer sorgular yalnızca en fazla 500 ms bekledi." />
+
+<Sql id="13.3/zaman-asimi-3" title="Rapor COMMIT" />
+
+Göç betiği hatayı yakalar ve birkaç saniye sonra tekrar dener. Üretimde her şema değişikliği `SET lock_timeout = '…'` ile başlamalıdır.
+</Tuzak>
+
+## Satır kilitleri: FOR UPDATE
+
+UPDATE ve DELETE değiştirdikleri satırları otomatik olarak kilitler. `SELECT … FOR UPDATE`, satırları **okurken** kilitler: "Bu satırları ben değiştireceğim, işlemim bitene kadar kimse dokunmasın." 13.2'deki kayıp güncelleme sorununun çözümlerinden biridir.
+
+Satır kilitleri tabloda değil, satırın kendisinde saklanır; bu yüzden milyonlarca satır kilitlemek bellek tüketmez. Daha hafif modlar da vardır: FOR NO KEY UPDATE (UPDATE'in birincil anahtarı değiştirmediğinde aldığı), FOR SHARE ve FOR KEY SHARE (yabancı anahtar kontrollerinin aldığı).
+
+### İş kuyruğu: SKIP LOCKED
+
+Kuryeler sıradaki bekleyen gönderiyi alıyor. Düz FOR UPDATE ile ikinci kurye, birincinin kilitlediği satırı bekler; kuryeler sıraya girer. `SKIP LOCKED` kilitli satırları **atlar**:
+
+<Sql id="13.3/skip-locked" title="İki kurye aynı anda sıradakini istiyor" caption="kurye1 1'i aldı. kurye2 1'i beklemek yerine atladı ve 2'yi aldı." />
+
+Bekleme yok, aynı işi iki kez alma yok. PostgreSQL ile iş kuyruğu kurmanın standart yolu budur (11.8'deki kısmi indeksle birlikte).
+
+`NOWAIT` ise beklemek yerine hemen hata verir:
+
+<Sql id="13.3/nowait" title="FOR UPDATE NOWAIT" />
+
+<Sql id="13.3/skip-locked-bitir" title="Kuryeler işini bitirdi" />
+
+## Deadlock
+
+İki işlem birbirinin kilitlediği satırı beklerse ikisi de sonsuza kadar bekler. Bu duruma **deadlock** (kilitlenme) denir. Kurye 1 önce 3'ü, sonra 4'ü; kurye 2 önce 4'ü, sonra 3'ü teslim ediyor:
+
+<Sql id="13.3/deadlock-1" title="Ters sırada iki işlem" caption="kurye1: 3'ü kilitledi, 4'ü bekliyor. kurye2: 4'ü kilitledi, 3'ü istedi. kurye2'nin UPDATE'i başarılı oldu, çünkü PostgreSQL kurye1'i kurban seçti." />
+
+<Sql id="13.3/deadlock-2" title="kurye1'in sonucu" />
+
+<Sql id="13.3/deadlock-3" title="kurye1 ROLLBACK, kurye2 COMMIT" caption="kurye2'nin iki değişikliği de kaydedildi." />
+
+PostgreSQL, bir oturum `deadlock_timeout` (varsayılan 1 saniye) kadar bekleyince bir döngü olup olmadığını kontrol eder. Döngü varsa işlemlerden birini **deadlock detected** hatasıyla iptal eder; diğeri devam eder. İptal edilen işlem baştan tekrar denenmelidir (13.5).
+
+Deadlock'ları önlemenin kuralı basittir: **satırları her zaman aynı sırayla kilitle.** İki kurye de önce küçük id'yi kilitleseydi, ikincisi yalnızca beklerdi, döngü oluşmazdı. Birden çok satırı değiştiren işlemlerde `ORDER BY id … FOR UPDATE` ile önce hepsini sırayla kilitlemek, işlemleri kısa tutmak deadlock'ları neredeyse sıfıra indirir.
+
+<Derin title="LOCK TABLE, advisory lock ve TRUNCATE">
+`LOCK TABLE … IN … MODE` ile bir tablo istenen modda açıkça kilitlenebilir; gerçek ihtiyacı nadirdir. Uygulamanın kendi kurallarını kilitlemek için (örneğin "bu gece işi aynı anda iki kez çalışmasın") **advisory lock** kullanılır; 9.29'da gördük.
+
+Dokümanın 13.6 bölümündeki en önemli uyarı: TRUNCATE ve tabloyu yeniden yazan bazı ALTER TABLE komutları MVCC kurallarına uymaz. Repeatable Read ile çalışan ve tabloya henüz dokunmamış bir işlem, TRUNCATE COMMIT edildikten sonra tabloyu **boş** görür; kendi fotoğrafına göre dolu olması gerekirken. Uzun süren tutarlı okumalar sırasında TRUNCATE kullanma.
+</Derin>
+
+## Akılda kalsın
+
+<Ozet>
+- Kilit bekleyen bir sorgu gördüğünde `pg_blocking_pids(pid)` ile engelleyeni, pg_locks ile kilit modunu bul. Engelleyen çoğu zaman `idle in transaction` bir oturumdur.
+- Bekleyen bir ACCESS EXCLUSIVE isteği, arkasından gelen bütün sorguları da bekletir. Her şema değişikliğini `SET lock_timeout` ile çalıştır ve başarısız olursa tekrar dene.
+- İş kuyruğu için `FOR UPDATE SKIP LOCKED`: işçiler birbirini beklemez, aynı işi iki kez almaz.
+- Deadlock'ı PostgreSQL çözer ama bir işlemi iptal ederek; satırları her zaman aynı sırayla kilitle ve işlemleri kısa tut.
+- Kilit beklemesi sorgunun yavaşlığı değildir: EXPLAIN'de görünmez, pg_stat_activity'de `wait_event_type = 'Lock'` olarak görünür.
+</Ozet>
+
+<Mulakat>
+**"Üretimde bir ALTER TABLE ADD COLUMN çalıştırdın; birkaç saniye içinde uygulamada zaman aşımı hataları başladı ve bağlantı havuzu doldu. Ne oldu, ne yaparsın?"**
+
+"ADD COLUMN normalde milisaniyeler süren bir işlem, ama ACCESS EXCLUSIVE kilit ister. Tabloda o anda açık bir işlem, örneğin uzun bir rapor ya da idle in transaction bir oturum, ACCESS SHARE tutuyorsa ALTER TABLE onu bekler. Bekleyen ACCESS EXCLUSIVE isteği kuyrukta öne geçtiği için o tabloya gelen bütün yeni sorgular da onun arkasında bekler; bağlantılar birikir ve havuz dolar. Hemen yapacağım şey ALTER TABLE'ı iptal etmek: pg_cancel_backend ile ya da oturumu kapatarak. Böylece kuyruk açılır. Sonra pg_blocking_pids ile engelleyen oturumu bulur, gerekiyorsa onu sonlandırırım. Değişikliği tekrar yaparken SET lock_timeout = '2s' ile çalıştırır, başarısız olursa kısa aralıklarla yeniden denerim. Uzun süreli olarak idle_in_transaction_session_timeout ve statement_timeout ayarlarıyla açık kalan işlemleri sınırlarım ve şema değişikliklerini trafiğin az olduğu zamanlara planlarım."
+</Mulakat>
+
+<Kaynak page="explicit-locking.html" label="13.3 Explicit Locking" />
+
+<Gezinti id="13.3" />

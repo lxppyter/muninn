@@ -1,0 +1,70 @@
+export const metadata = {
+  title: "11.10 Operatör Sınıfları",
+  description: "Operatör sınıfı, indeksin bir kolonu hangi operatörlerle karşılaştırdığını belirler. Türkçe collation'lı bir kolonda LIKE 'önek%' araması, text_pattern_ops ile çözümü ve bu sınıfın sıralamaya yaramaması.",
+};
+
+<Baslik
+  id="11.10"
+  lead="Bir indeks kurarken her kolon için bir operatör sınıfı (operator class) seçilir. Bu sınıf, indeksin değerleri hangi kurala göre sıraladığını ve hangi operatörleri (=, büyüktür, LIKE…) destekleyeceğini belirler. Çoğu zaman varsayılan sınıf yeterlidir; yazmazsın bile. Ama bazı sorgular için başka bir sınıf gerekir."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının kitap adları Türkçe sıralansın diye kolon Türkçe collation ile tanımlandı (23. bölüm). Sitedeki arama kutusu ise kullanıcının yazdığı ilk harflerle başlayan kitapları buluyor: `baslik LIKE 'Kar 1234%'`.
+</Senaryo>
+
+<Sql id="11.10/kurulum" title="200.000 kitap, Türkçe collation" caption="baslik kolonunda normal bir B-tree indeksi var." />
+
+## Normal indeks LIKE'a yaramadı
+
+<Sql id="11.10/like-normal" title="LIKE 'Kar 1234%'" caption="İndeks var ama tablo baştan sona tarandı: 199.989 satır elendi." />
+
+Aynı indeks eşitlik aramasında sorunsuz çalışıyor:
+
+<Sql id="11.10/esitlik-normal" title="baslik = 'Kar 1231'" />
+
+Sebep sıralama kuralı. Bir önek araması, indekste "Kar 1234" ile "Kar 1235" arasındaki bölgeyi okuyarak yapılır. Bu ancak indeks değerleri **harf harf** (bayt sırasıyla) sıraladıysa doğrudur. Türkçe collation ise dile özgü kurallar uygular: büyük-küçük harf, boşluk ve noktalama gibi farkları kendi bildiği gibi tartar. Bu sırada "Kar 1234 ile başlayanlar" tek bir kesintisiz bölge oluşturmayabilir. PostgreSQL bunu garanti edemediği için indeksi LIKE'ta kullanmaz.
+
+Veritabanı C collation ile kurulduysa bu sorun yoktur: C zaten bayt sırasıdır ve normal indeks LIKE önek aramasında kullanılır.
+
+## text_pattern_ops
+
+`text_pattern_ops` sınıfı, değerleri collation'a bakmadan harf harf karşılaştırır. Önek araması için tam aradığımız şey:
+
+<Sql id="11.10/pattern-ops" title="(baslik text_pattern_ops)" caption="İndeks kullanıldı. Index Cond satırında LIKE'ın bir aralığa çevrildiğini görüyorsun: 'Kar 1234' ve sonrası, 'Kar 1235'ten öncesi." />
+
+`~>=~` ve `~<~` operatörleri, bu sınıfın kullandığı "harf harf büyük-eşit" ve "harf harf küçük" karşılaştırmalarıdır. Filter satırı, aralıktan gelen satırların gerçekten desene uyduğunu bir kez daha kontrol ediyor.
+
+<Tuzak>
+**Normal indeksi silip yalnızca text_pattern_ops bırakmak.** "Bu indeks LIKE'ı da yapıyor, eskisine gerek yok" diye normal indeks silindi. Kitapları ada göre sıralayan liste sayfası yavaşladı:
+
+<Sql id="11.10/siralama" title="ORDER BY baslik" caption="text_pattern_ops indeksi duruyor ama kullanılmadı: bütün tablo okundu ve sıralandı." />
+
+ORDER BY baslik Türkçe sırayı ister; text_pattern_ops indeksi ise harf harf sıralıdır. Bu iki sıra farklı olduğu için indeks işe yaramaz. Aynı şey büyüktür ve küçüktür karşılaştırmaları için de geçerlidir. Hem LIKE önek araması hem Türkçe sıralama gerekiyorsa **iki indeks** gerekir: biri varsayılan sınıfla, biri text_pattern_ops ile.
+</Tuzak>
+
+## Hangi sınıflar var?
+
+Bir tip için hangi sınıfların bulunduğu sistem kataloğunda yazar:
+
+<Sql id="11.10/siniflar" title="text tipi için operatör sınıfları" caption="varsayilan = t olan, sınıf adı yazılmadığında seçilendir." />
+
+Diğer önemli örnekler başka bölümlerde: GIN'de jsonb için daha küçük ama yalnızca `@>` destekleyen `jsonb_path_ops` (8.14), BRIN'de `text_bloom_ops` gibi sınıflar. Benzer sınıfları bir araya toplayan **operatör ailesi** (operator family) ise, örneğin text ile varchar'ın aynı indekste karşılaştırılabilmesini sağlar; günlük işte doğrudan karşına çıkmaz.
+
+## Akılda kalsın
+
+<Ozet>
+- Her indeks kolonunun bir operatör sınıfı vardır; yazılmazsa tipin varsayılan sınıfı seçilir.
+- C dışı bir collation'da normal B-tree indeksi `LIKE 'önek%'` aramasında kullanılmaz.
+- `CREATE INDEX … (kolon text_pattern_ops)` önek aramasını indeksten yapar (varchar için varchar_pattern_ops).
+- text_pattern_ops sıralamaya ve büyüktür/küçüktür karşılaştırmalarına yaramaz; ikisi de gerekiyorsa iki indeks kur.
+</Ozet>
+
+<Mulakat>
+**"Geliştirme ortamında LIKE 'abc%' sorgusu indeks kullanıyor, üretimde kullanmıyor. Neden olabilir?"**
+
+"İlk bakacağım şey iki veritabanının collation'ı. Geliştirme veritabanı büyük ihtimalle C ya da POSIX collation ile kurulmuş; orada normal B-tree indeksi önek aramasını destekler. Üretim ise en_US.UTF-8 ya da tr_TR gibi dile özgü bir collation kullanıyorsa normal indeks LIKE için kullanılamaz. \l ile veritabanının, \d tablo ile kolonun collation'ına bakarım. Çözüm, o kolona text_pattern_ops sınıfıyla ikinci bir indeks eklemek; sıralama sorguları için mevcut indeksi silmem. Arama ortada geçen kelimeleri de bulmalıysa (LIKE '%abc%') bu da yetmez; o zaman pg_trgm eklentisiyle GIN trigram indeksi düşünürüm. Ayrıca geliştirme ve üretim ortamlarının aynı collation ile kurulmasını sağlarım ki bu tür farklar önceden görülsün."
+</Mulakat>
+
+<Kaynak page="indexes-opclass.html" label="11.10 Operator Classes and Operator Families" />
+
+<Gezinti id="11.10" />

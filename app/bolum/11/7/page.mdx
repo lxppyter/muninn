@@ -1,0 +1,77 @@
+export const metadata = {
+  title: "11.7 İfade İndeksleri",
+  description: "lower(email) gibi bir ifade üzerine indeks kurmak, kolon indeksinin fonksiyonlu koşulda kullanılmaması, sorgunun ifadeyle birebir eşleşmesi, IMMUTABLE kuralı ve timestamptz'den gün almak, jsonb alanı üzerinde indeks.",
+};
+
+<Baslik
+  id="11.7"
+  lead="İndeks yalnızca bir kolon üzerine değil, bir ifade üzerine de kurulabilir: lower(email), bir zamanın günü, bir jsonb alanı. İndeks, ifadenin her satır için hesaplanmış sonucunu saklar. Sorgu aynı ifadeyle arama yaptığında PostgreSQL hesaplamayı tekrar yapmadan indekse bakar."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun sitesinde müşteriler gönderilerini e-postalarıyla arıyor; ama e-postalar sisteme farklı yazımlarla girilmiş. Günlük rapor gönderileri İstanbul gününe göre sayıyor. Gönderinin ili ise bir jsonb kolonunun içinde.
+</Senaryo>
+
+<Sql id="11.7/kurulum" title="100.000 gönderi" caption="E-postalar üç farklı yazımla girilmiş. alici_email kolonunda normal bir indeks var." />
+
+## Kolon indeksi fonksiyonlu koşulda işe yaramaz
+
+Müşteri e-postasını nasıl yazarsa yazsın bulmak için `lower(alici_email) = …` diye arıyoruz. Ama indeks alici_email'in **kendisini** sıralı tutar, küçük harfe çevrilmiş hâlini değil:
+
+<Sql id="11.7/kolon-indeksi" title="lower(alici_email) = …" caption="İndeks var ama kullanılamadı: 100.000 satırın her biri için lower hesaplandı." />
+
+## İfade üzerine indeks
+
+İndeksi ifadenin kendisi üzerine kurunca arama yine indeksten yapılır:
+
+<Sql id="11.7/ifade-indeksi" title="(lower(alici_email)) indeksi" caption="Doğrudan tek satır bulundu." />
+
+İfade indeksi yalnızca sorguda **aynı ifade** yazıldığında kullanılır. Sonucu aynı olan başka bir yazım işe yaramaz:
+
+<Sql id="11.7/ifade-farkli" title="ILIKE ile" caption="ILIKE de büyük-küçük harfe bakmaz, ama lower(…) = … ifadesi değil; indeks kullanılmadı." />
+
+Bu yüzden uygulamadaki bütün sorgular aynı ifadeyi kullanmalı. Uygulama tarafında aramayı tek bir yerde (bir fonksiyon ya da görünümde) toplamak bunu kolaylaştırır.
+
+<Tuzak>
+**Sonucu oturuma göre değişen bir ifade.** Günlük rapor için gönderinin gününe indeks kurmak istiyoruz. `olusturma::date` reddedildi:
+
+<Sql id="11.7/immutable" title="(olusturma::date)" />
+
+timestamptz'nin hangi güne düştüğü **oturumun saat dilimine** bağlıdır (8.5): 23:30 İstanbul'da bir gün, Londra'da önceki gün. İndeks bir kez hesaplanıp saklandığı için ifadenin sonucu hiçbir ayara bağlı olmamalı; bu tür fonksiyonlara IMMUTABLE denir. Saat dilimini ifadenin içinde açıkça yazınca sonuç sabitlenir:
+
+<Sql id="11.7/immutable-dogru" title="İstanbul gününe göre" caption="2 Mart'ın 288 gönderisi indeksten bulundu. Sorgu da ifadeyi birebir aynı yazdı." />
+
+Kendi yazdığın bir fonksiyonu indekste kullanacaksan IMMUTABLE olarak işaretle, ama yalnızca gerçekten öyleyse: sonucu değişen bir fonksiyonu IMMUTABLE diye işaretlemek indeksin yanlış sonuç vermesine yol açar.
+</Tuzak>
+
+## jsonb alanı
+
+jsonb kolonun tamamı için GIN indeksi kurulabilir (11.2). Ama sorgular hep aynı tek alana bakıyorsa, o alan üzerine bir B-tree ifade indeksi daha küçük ve basittir:
+
+<Sql id="11.7/jsonb" title="(detay ->> 'il') indeksi" caption="20.000 Bursa gönderisi indeks üzerinden bulundu." />
+
+## Bedeli
+
+İfade, her INSERT ve UPDATE'te yeniden hesaplanır; pahalı bir ifade yazmaları yavaşlatır. Buna karşılık `ANALYZE` ifade indeksleri için ayrı istatistik toplar; planlayıcı `lower(email) = …` gibi koşulların kaç satır döndüreceğini daha iyi tahmin eder.
+
+Aynı ifade sık okunuyor ve görüntüleniyorsa, üretilen kolon (5.4) bir alternatiftir: değer tabloda saklanır ve normal bir indeks kurulur.
+
+## Akılda kalsın
+
+<Ozet>
+- Kolon üzerindeki indeks, kolon bir fonksiyonun içinde arandığında kullanılmaz.
+- `CREATE INDEX … ((ifade))`: ifadenin sonucu indekslenir.
+- Sorgu ifadeyi indeksteki gibi **birebir** yazmalı.
+- İfade IMMUTABLE olmalı: timestamptz'den gün için `(zaman AT TIME ZONE 'Europe/Istanbul')::date`.
+- Tek bir jsonb alanına bakılıyorsa `((detay ->> 'alan'))` B-tree indeksi.
+</Ozet>
+
+<Mulakat>
+**"WHERE date(created_at) = '2026-03-02' sorgusu yavaş ve created_at üzerinde indeks var. Neden yavaş, nasıl düzeltirsin?"**
+
+"Kolon date() fonksiyonunun içinde olduğu için created_at indeksi kullanılamıyor; her satırda date hesaplanıyor. İki çözüm var. Tercih ettiğim, sorguyu yarı açık bir aralığa çevirmek: `WHERE created_at >= '2026-03-02' AND created_at < '2026-03-03'`. Bu mevcut indeksi kullanır, yeni indeks gerektirmez. Sınırların hangi saat dilimine göre olduğunu da açıkça belirtirim; timestamptz ise '2026-03-02 00:00+03' gibi. Sorguyu değiştiremiyorsam, örneğin bir raporlama aracı üretiyorsa, ifade indeksi kurarım; created_at timestamptz ise date() IMMUTABLE olmadığı için (created_at AT TIME ZONE 'Europe/Istanbul')::date üzerine kurmam ve sorgunun da aynı ifadeyi kullanması gerekir."
+</Mulakat>
+
+<Kaynak page="indexes-expressional.html" label="11.7 Indexes on Expressions" />
+
+<Gezinti id="11.7" />

@@ -1,0 +1,113 @@
+export const metadata = {
+  title: "15.3 Paralel Planlar",
+  description: "Paralel planın parçaları: Parallel Seq Scan ve Parallel Index Scan, ortak hash tablosu kuran Parallel Hash Join ile her işçinin kendi hash tablosunu kurduğu Hash Join farkı, Partial ve Finalize toplama, count(DISTINCT) ve percentile_cont gibi bölünemeyen toplamaların paralelliği kapatması.",
+};
+
+<Baslik
+  id="15.3"
+  lead="15.1'de paralel planın iskeletini gördük: altta paylaşılmış bir tarama, üstte Gather. Gerçek rapor sorguları bundan fazlasını yapar: tabloları birleştirir, gruplar, toplar. Bu bölüm, bu adımların hangilerinin işçiler arasında paylaştırılabildiğini, hangisinin her işçide boşuna tekrarlandığını ve hangisinin bütün sorguyu tek sürece mahkûm ettiğini gösteriyor."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in 300.000 hastası ve 2 milyon ziyaret kaydı var. Yönetim her ay hayvan türüne göre ziyaret sayısını ve geliri, ayrıca kaç farklı hastanın geldiğini ve ortanca (medyan) ücreti istiyor.
+</Senaryo>
+
+<Sql id="15.3/kurulum" title="300.000 hasta, 2 milyon ziyaret" caption="hastalar 13 MB, ziyaretler 100 MB." />
+
+## Paralel taramalar
+
+Paralel bir planın en altında her zaman **paylaşılmış bir tarama** vardır: tablonun sayfaları süreçler arasında dağıtılır, her sayfayı yalnızca bir süreç okur. Üç türü var:
+
+- **Parallel Seq Scan:** tablonun bloklarını sırayla dağıtır (15.1).
+- **Parallel Index Scan** (ve Index Only Scan): B-tree indeksinin yaprak sayfalarını dağıtır.
+- **Parallel Bitmap Heap Scan:** indeksi yalnızca bir süreç tarayıp bitmap'i kurar; tablo sayfalarını okumak paylaşılır.
+
+Bir id aralığının toplamı:
+
+<Sql id="15.3/indeks" title="id BETWEEN 100000 AND 700000" caption="Parallel Index Scan: 600.000 satırlık aralık indeks üzerinden süreçlere bölündü." />
+
+## Birleştirme: ortak hash tablosu
+
+Türe göre ziyaret sayısı ve gelir için iki tablo birleştiriliyor:
+
+<Sql id="15.3/paralel-hash" title="Türe göre rapor" />
+
+Alttan yukarıya:
+
+1. **Parallel Seq Scan on hastalar … rows=100000 loops=3:** 300.000 hasta üç sürece bölündü, her biri 100.000'ini okudu.
+2. **Parallel Hash … rows=100000 loops=3:** her süreç okuduğu hastaları **tek bir ortak hash tablosuna** ekledi. Tablo paylaşılmış bellekte; yaklaşık 18 MB, Batches: 1 (diske taşmadı).
+3. **Parallel Seq Scan on ziyaretler:** 2 milyon ziyaret de üçe bölündü.
+4. **Parallel Hash Join:** her süreç kendi ziyaretlerini ortak tabloda aradı.
+5. **Partial HashAggregate → Sort → Gather Merge → Finalize GroupAggregate:** her süreç kendi payını türe göre grupladı (4 satır), lider 3 × 4 = 12 kısmi sonucu birleştirdi.
+
+İki tablonun da her satırı **yalnızca bir kez** okundu ve hash tablosu bir kez kuruldu. İşin her parçası paylaşıldı.
+
+<Tuzak>
+**Her işçinin aynı hash tablosunu ayrı ayrı kurması.** Ortak hash tablosu kapalıyken (`enable_parallel_hash = off`; planlayıcı bu planı bazen kendisi de seçer) aynı sorgu:
+
+<Sql id="15.3/ortak-olmayan-hash" title="Ortak hash tablosu olmadan" caption="Hash … rows=300000 loops=3, Batches: 4. Her süreç 300.000 hastanın hepsini okudu ve kendi hash tablosunu kurdu." />
+
+Farka bak:
+
+| | Parallel Hash | Hash |
+|---|---|---|
+| hastalar okundu | 1 kez, bölünerek | 3 kez, tamamı |
+| hash tablosu | 1 ortak | 3 ayrı kopya |
+| Batches | 1 | 4 (diske taştı) |
+
+Ziyaretlerin taranması hâlâ paylaşılıyor, ama küçük tablonun okunması ve hash tablosunun kurulması **her süreçte baştan** yapıldı: 3 kat iş, 3 kat bellek. Üstelik her kopya kendi work_mem sınırına sığmadığı için 4 parçaya bölünüp diske yazıldı. Ortak tabloda ise süreçlerin bellek payları birleşir, tablo tek parça bellekte kalır.
+
+Paralel bir birleştirmede iç taraftaki düğümün adına bak: **Parallel Hash** her şeyin paylaşıldığını, düz **Hash** her işçinin aynı işi tekrarladığını söyler. İç taraf büyükse ve düz Hash görüyorsan, işçi sayısını artırmak sorunu büyütür.
+</Tuzak>
+
+Nested Loop ve Merge Join da paralel planda yer alabilir, ama yalnızca dış taraf paylaşılır: iç taraf (Merge Join'de sıralama dahil) her süreçte baştan yapılır. Paylaşılan tek iç taraf Parallel Hash'tir.
+
+## Toplama: iki adımda
+
+15.1'de gördüğümüz gibi toplama iki adımda yapılır: her süreç kendi payında **Partial**, lider **Finalize**. Bu, bütün sonucu küçük parçalardan birleştirebilen toplamalar için çalışır:
+
+<Sql id="15.3/ortalama" title="avg(ucret)" caption="Paralel: her süreç kendi toplamını ve sayısını verir, lider böler." />
+
+`count`, `sum`, `avg`, `min`, `max` böyledir: üç kısmi toplam toplanır, üç kısmi en büyükten en büyüğü seçilir.
+
+## Bölünemeyen toplamalar
+
+Kaç farklı hasta geldi?
+
+<Sql id="15.3/distinct" title="count(DISTINCT hasta_id)" caption="Gather yok: 2 milyon satırı tek süreç okudu ve sıraladı." />
+
+Ortanca ücret:
+
+<Sql id="15.3/medyan" title="percentile_cont(0.5)" caption="Gather yok." />
+
+İkisi de paralel değil, çünkü kısmi sonuçları birleştirmek mümkün değil:
+
+- Bir işçi "120.000 farklı hasta", diğeri "115.000 farklı hasta" derse, toplamın kaç olduğunu bilemezsin; ikisinde de olan hastaları sayamazsın.
+- Üç ayrı payın ortancalarından bütün verinin ortancası hesaplanamaz.
+
+Bu toplamaların kısmi hâli yoktur. Sorguda bir tane bile varsa, toplamanın altındaki tarama da tek süreçte kalır: 100 MB'lık tabloyu bir çekirdek okur. Aynı sorgu içinde `avg` paralel olabilecekken, yanındaki tek bir `count(DISTINCT …)` bütün planı tek sürece indirir.
+
+Raporda ikisi gerekiyorsa, onları paralel çalışabilen ağır kısımdan ayırmayı düşün: türe göre sayı ve gelir paralel bir sorguda, farklı hasta sayısı ayrı bir sorguda.
+
+## Bölümlenmiş tablolar
+
+Bölümlenmiş (partitioned) bir tabloda planda **Parallel Append** görebilirsin: işçiler farklı bölümleri aynı anda okur. Bölümleme 5.13'ün konusu; burada yalnızca adını tanı.
+
+## Akılda kalsın
+
+<Ozet>
+- Paralel planın altında her zaman paylaşılmış bir tarama vardır: Parallel Seq Scan, Parallel Index Scan ya da Parallel Bitmap Heap Scan.
+- Paralel birleştirmede iç tarafa bak: **Parallel Hash** tek ortak tablo kurar; düz **Hash** her süreçte aynı tabloyu baştan kurar (loops=3, tamamı, 3 kat bellek).
+- Toplamalar Partial + Finalize ile paylaşılır; bu yalnızca count, sum, avg, min, max gibi parçalardan birleştirilebilen toplamalarda çalışır.
+- `count(DISTINCT …)` ve `percentile_cont` gibi sıralı küme toplamaları bölünemez; sorguda bir tanesi bütün toplamayı ve altındaki taramayı tek sürece indirir.
+</Ozet>
+
+<Mulakat>
+**"Aylık rapor sorgusu dün eklenen tek bir kolondan sonra 3 kat yavaşladı. Eklenen kolon `count(DISTINCT musteri_id)`. Neden ve ne yaparsın?"**
+
+"Önce iki sürümün EXPLAIN çıktısını karşılaştırırım. Büyük ihtimalle eski planda Gather, Partial ve Finalize Aggregate vardı; yeni planda Gather yok. count(DISTINCT) kısmi sonuçlardan birleştirilemediği için PostgreSQL bu toplamayı paralel yapamaz ve aynı sorgudaki diğer toplamalar da tek sürece iner. 3 katlık yavaşlama, 2 işçi ve liderin üç süreçlik işini tek sürecin yapmasıyla uyumlu. Çözüm olarak farklı müşteri sayısını ayrı bir sorguda hesaplarım; ana rapor eskisi gibi paralel çalışır. Sonra EXPLAIN ANALYZE'da ana sorguda Workers Launched'ı ve süreyi doğrularım."
+</Mulakat>
+
+<Kaynak page="parallel-plans.html" label="15.3 Parallel Plans" />
+
+<Gezinti id="15.3" />

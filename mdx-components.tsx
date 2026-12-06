@@ -1,5 +1,6 @@
 import type { MDXComponents } from "mdx/types";
 import { Sql } from "@/components/sql-example";
+import { Komut } from "@/components/command-example";
 import { SqlCode } from "@/components/sql-code";
 import { Senaryo, Zihin, Tuzak, Ozet, Mulakat, Kaynak, Derin } from "@/components/blocks";
 import { Baslik, Gezinti } from "@/components/lesson-head";
@@ -60,6 +61,7 @@ import { TimeZones } from "@/components/visuals/time-zones";
 // Everything here can be used in any .mdx page without an import.
 const components: MDXComponents = {
   Sql,
+  Komut,
   SqlCode,
   Senaryo,
   Zihin,

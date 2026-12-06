@@ -1,0 +1,86 @@
+export const metadata = {
+  title: "10.3 Fonksiyonlarda Tip Dönüşümü",
+  description: "Aynı adlı fonksiyonlar arasından seçim, round(double precision, integer) hatası, metin fonksiyonlarına sayı vermek, concat'in her tipi kabul etmesi ve yeni bir fonksiyon sürümü eklemenin eski çağrıları bozması.",
+};
+
+<Baslik
+  id="10.3"
+  lead="PostgreSQL'de aynı adı taşıyan birden çok fonksiyon olabilir: round'un numeric ve double precision için ayrı sürümleri var. Bir fonksiyon çağrıldığında PostgreSQL argümanların tiplerine bakıp hangi sürümün çalışacağını seçer. Uyan sürüm yoksa ya da birden fazla eşit derecede uyuyorsa hata verir."
+/>
+
+<Senaryo>
+**Martı Otel** odaların doluluk oranını raporluyor (30 gecenin kaçı dolu). Oda numaraları tamsayı ama bazı raporlar onlara metin gibi davranıyor. Bir de indirim hesaplayan küçük bir fonksiyon var; bir gün biri ona ikinci bir sürüm ekliyor.
+</Senaryo>
+
+<Sql id="10.3/kurulum" title="Odalar" />
+
+## PostgreSQL hangi sürümü seçer?
+
+Kural kabaca şöyle işler:
+
+1. Argüman tipleri bir sürümle **tam** uyuyorsa o seçilir.
+2. Tam uyan yoksa, argümanları örtük dönüşümle (10.1) uydurulabilen sürümlere bakılır. Birden fazla varsa, dönüşüm gereken yerde o tip ailesinin **tercih edilen** tipini alan sürüm kazanır. Sayılarda tercih edilen tip `double precision`'dır.
+3. Hâlâ tek bir aday kalmadıysa hata verilir.
+
+`round(42)` için tam uyan bir integer sürümü yok; integer hem numeric'e hem double precision'a çevrilebiliyor ve tercih edilen tip kazanıyor:
+
+<Sql id="10.3/secim" title="round hangi sürümle çalıştı" caption="round(42) double precision döndü; 4.5 numeric bir sabit olduğu için numeric sürümü tam uydu." />
+
+<Tuzak>
+**round(double precision, integer) yoktur.** İki argümanlı round, yani "virgülden sonra şu kadar basamak", yalnızca numeric için tanımlıdır. Hesap double precision olunca uyan sürüm bulunamaz:
+
+<Sql id="10.3/round-hata" title="Doluluk oranı, float ile" caption="İpucu açık dönüşüm eklemeyi öneriyor." />
+
+double precision numeric'e örtük olarak çevrilmez (bilgi kaybedebilir), bu yüzden PostgreSQL kendisi uydurmaz. Ya hesabı baştan numeric yap ya da yuvarlamadan önce `::numeric` ile çevir:
+
+<Sql id="10.3/round-dogru" title="İki doğru yol" />
+
+`avg` bir double precision kolon üzerinde double precision döner; `round(avg(kolon), 2)` bu yüzden sık görülen bir hatadır.
+</Tuzak>
+
+## Sayı veren yerde metin fonksiyonu
+
+`left`, `length`, `substr` gibi metin fonksiyonları sayı almaz. Sayıdan metne örtük dönüşüm olmadığı için oda numarasıyla çağırmak hata verir:
+
+<Sql id="10.3/metin-hata" title="Oda numarasının ilk hanesi" />
+
+<Sql id="10.3/metin-dogru" title="::text ile" />
+
+Bunun istisnası `concat` ve `format` gibi her tipi kabul eden fonksiyonlardır. Argümanları kendileri metne çevirir:
+
+<Sql id="10.3/any" title="concat ile etiket" />
+
+## Yeni bir sürüm eklemek eski çağrıları bozabilir
+
+Otelin indirim fonksiyonu numeric alıyor. Tamsayıyla, ondalıkla ve tırnaklı sabitle çağrılabiliyor; hepsi numeric sürüme uyuyor:
+
+<Sql id="10.3/asiri-yukleme" title="indirimli(numeric)" />
+
+Sonra biri tamsayı fiyatlar için bir bigint sürümü ekliyor. Yeni sürüm çalışıyor:
+
+<Sql id="10.3/ikinci-surum" title="indirimli(bigint) eklendi" />
+
+Ama dün çalışan `indirimli(1500)` artık hata veriyor. 1500 integer; hem numeric'e hem bigint'e çevrilebiliyor ve ikisi de tercih edilen tip değil. PostgreSQL seçemiyor:
+
+<Sql id="10.3/eski-cagri" title="Eski çağrı" caption="Bu sorguya kimse dokunmadı; yalnızca yeni bir fonksiyon eklendi." />
+
+Aynı adla birden fazla fonksiyon tanımlamadan önce mevcut çağrıların hangi tiplerle yapıldığına bak. Çoğu zaman farklı bir ad vermek (`indirimli_tamsayi`) daha güvenlidir.
+
+## Akılda kalsın
+
+<Ozet>
+- Aynı adlı fonksiyonlardan argüman tiplerine en iyi uyan seçilir; tam uyum yoksa örtük dönüşümle uyanlar arasında tercih edilen tip kazanır.
+- `round(x, n)` yalnızca numeric içindir: `round(x::numeric, n)`.
+- Metin fonksiyonları sayı almaz: `left(no::text, 1)`. `concat` ve `format` her tipi kabul eder.
+- Aynı adla yeni bir sürüm eklemek eski çağrıları "is not unique" hatasıyla bozabilir.
+</Ozet>
+
+<Mulakat>
+**"Bir deploy'dan sonra, hiç değiştirilmemiş sorgular 'function … is not unique' hatası vermeye başladı. Ne olmuş olabilir?"**
+
+"Büyük ihtimalle deploy aynı adla yeni bir fonksiyon sürümü (overload) ekledi. Eski çağrının argüman tipi iki sürüme de örtük dönüşümle uyuyor ve PostgreSQL birini seçemiyor. pg_proc'tan o adı taşıyan fonksiyonları ve argüman tiplerini listeleyip (\df ad) yeni sürümü bulurum. Hızlı çözüm olarak ya yeni sürümü geri alırım ya da yeni fonksiyona farklı bir ad veririm. Çağrıları düzeltmek de bir yol: argümanları açıkça çevirmek (ad(1500::numeric)). Önlem olarak migration'larda aynı adla yeni bir fonksiyon eklemeyi gözden geçirme maddesi yaparım ve fonksiyonları kullanan sorguları testlerde çalıştırırım. Aynı nedenle bir fonksiyonun argüman tipini değiştirmek için CREATE OR REPLACE yetmez; eski imza yerinde kalır, önce DROP etmek gerekir."
+</Mulakat>
+
+<Kaynak page="typeconv-func.html" label="10.3 Functions" />
+
+<Gezinti id="10.3" />

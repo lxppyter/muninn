@@ -1,0 +1,105 @@
+export const metadata = {
+  title: "12.6 Sözlükler",
+  description: "Bir kelimenin sözcüğe nasıl çevrildiği: sözlük zinciri, ts_lexize'ın üç cevabı, Türkçe durdurma kelimeleri, büyük I harfinin küçültülmesi tuzağı, unaccent ile Türkçe karaktersiz arama ve kendi metin arama yapılandırmanı kurmak (12.7).",
+};
+
+<Baslik
+  id="12.6"
+  lead="to_tsvector metni kelimelere ayırdıktan sonra her kelimeyi bir sözlük zincirinden geçirir. Sözlükler kelimenin aramada hangi biçimde saklanacağına karar verir: küçük harfe çevirmek, köke indirmek, durdurma kelimesiyse atmak, aksanları kaldırmak. Bir yapılandırma, hangi kelime türünün hangi sözlüklerden geçeceğini söyleyen bir listedir. Bu bölümde Türkçe için kendi yapılandırmamızı kuracağız."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun destek ekibi müşteri mesajlarında arama yapıyor. Ekip "hasarli", "kirik" gibi Türkçe karaktersiz yazıyor; müşteriler de bazen büyük harfle yazıyor: "IĞDIR".
+</Senaryo>
+
+<Sql id="12.6/kurulum" title="Beş destek mesajı" />
+
+## Sorun
+
+simple yapılandırmasıyla üç arama:
+
+<Sql id="12.6/sorun" title="simple ile" caption="Üçü de hiçbir şey bulamadı." />
+
+"hasarli" ve "kirik" bulunamadı, çünkü mesajlarda "hasarlı" ve "kırık" yazıyor. "ığdır" araması ise doğru yazılmış olmasına rağmen hiçbir şey bulamadı. Sebep şu:
+
+<Sql id="12.6/kucuk-harf" title="Büyük harfle yazılmış Iğdır" caption="IĞDIR → iğdir. Iğdır → iğdır. Arama ığdır. Üçü de farklı." />
+
+Küçük harfe çevirme Türkçe kurallarını bilmez: büyük **I**'yı **ı** değil **i** yapar. Aynı şehir üç farklı sözcük olarak saklanır. Bu, Türkçe verideki en sinsi arama hatalarından biridir: hata vermez, sonuç sessizce eksik gelir.
+
+## Sözlükler ne cevap verir?
+
+`ts_lexize(sözlük, kelime)` bir kelimeyi tek bir sözlüğe sorar. Üç olası cevap vardır:
+
+<Sql id="12.6/lexize" title="Üç kelime, iki sözlük" caption="'kargolar' → {kargo}: köke indirildi. 've' → {}: durdurma kelimesi. 'Kargo' → {kargo}: küçük harfe çevrildi." />
+
+| Cevap | Anlamı |
+|---|---|
+| `{sözcük}` | kelimeyi tanıdım, sözcük bu |
+| `{}` | durdurma kelimesi, at |
+| NULL | tanımıyorum, sıradaki sözlüğe sor |
+
+Bir yapılandırmada her kelime türü için bir sözlük **zinciri** tanımlanır. Kelime sırayla sözlüklere sorulur; NULL dönen sözlük kelimeyi bir sonrakine bırakır. **unaccent** gibi bazı sözlükler ise kelimeyi değiştirip zincirde ilerletir (filtre sözlük).
+
+## Türkçe için kendi yapılandırmamız
+
+Hedefimiz: Türkçe durdurma kelimelerini at, Türkçe karakterleri ve I/ı farkını kaldır, kelimeyi köke indirme (12.1'deki Türkçe kök bulucu sorununu hatırla). Bunun için iki sözlük gerekiyor:
+
+<Sql id="12.6/sozlukler" title="Durdurma sözlüğü ve unaccent" caption="'için' → {}: atılacak. 'kargo' → NULL: bu sözlük tanımıyor, sıradakine geçecek. unaccent: IĞDIR → IGDIR." />
+
+- **tr_durdurma:** PostgreSQL ile gelen Türkçe durdurma kelimesi listesini kullanan bir simple sözlüğü. `ACCEPT = false` önemli: listede olmayan kelimeleri kabul etmez, NULL döndürüp zincirde ilerletir.
+- **unaccent:** bir eklenti. ç→c, ğ→g, ı→i, İ→I, ö→o, ş→s, ü→u çevirir ve kelimeyi zincirde ilerletir.
+
+Şimdi bu sözlükleri simple'ın bir kopyasında sıraya koyalım. Bu, dokümanın 12.7 bölümündeki yapılandırma örneğinin aynısıdır:
+
+<Sql id="12.6/yapilandirma" title="tr_arama yapılandırması" caption="'çok' ve 've' atıldı (2. ve 5. konum boş kaldı). Türkçe karakterler kalktı: geç → gec, kırık → kirik." />
+
+Zincirin sırası: önce **tr_durdurma** (durdurma kelimeleri Türkçe karakterleriyle listede olduğu için unaccent'ten önce kontrol edilmeli), sonra **unaccent**, en son **simple** (küçük harfe çevirir ve kabul eder). `ALTER MAPPING FOR` satırındaki adlar ayrıştırıcının kelime türleridir; sayılar, e-posta ve URL gibi türler simple'daki gibi kalır. Kelime türlerini 12.8'de ts_debug ile göreceğiz.
+
+Aynı üç arama:
+
+<Sql id="12.6/cozum" title="tr_arama ile" caption="Üçü de buldu. 'ığdır' hem IĞDIR hem Iğdır yazılmış mesajı buldu." />
+
+Belge ve sorgu aynı zincirden geçtiği için ikisi de 'igdir' oldu. Türkçe karakterli ya da karaktersiz, büyük ya da küçük harfle yazılmış her biçim aynı sözcükte buluşuyor.
+
+## Tabloda kullanmak
+
+Kendi yapılandırman da 12.2'deki gibi üretilen kolonda kullanılır:
+
+<Sql id="12.6/uretilen" title="arama kolonu tr_arama ile" caption="Müşteri 'Igdir' yazdı; iki mesaj da bulundu." />
+
+<Tuzak>
+**Yapılandırmayı değiştirip eski verinin kendiliğinden güncelleneceğini sanmak.** Saklanan tsvector'ler, yazıldıkları andaki yapılandırmayla üretilmiştir. Sonradan zincire bir sözlük eklersen ya da durdurma listesini değiştirirsen yeni satırlar yeni kurala, eski satırlar eski kurala göre saklanır; sorgular ise yeni kuralla üretilir. Sonuç: eski satırlarda eşleşmeler sessizce kaybolur. Yapılandırmayı değiştirdikten sonra tsvector'leri yeniden üret (üretilen kolon için `UPDATE tablo SET metin = metin` ya da kolonu silip yeniden eklemek) ve büyük tablolarda bunu bir bakım penceresinde yap. Bu yüzden yapılandırmayı canlıya çıkmadan önce gerçek verinle dene.
+</Tuzak>
+
+## Diğer sözlükler
+
+Doküman birkaç sözlük tipi daha anlatır. Hepsi sunucunun `tsearch_data` klasörüne bir dosya koymayı gerektirir:
+
+| Sözlük | İşi |
+|---|---|
+| synonym | kelimeyi başka bir kelimeyle değiştirir |
+| thesaurus | kelime gruplarını değiştirir |
+| ispell | sözlük dosyasıyla kök bulur |
+| snowball | kurallarla kök bulur |
+
+turkish yapılandırması snowball kullanır (12.1'deki tuzak). Eş anlamlılar için 12.4'teki tablo ve ts_rewrite yaklaşımı dosya gerektirmez ve indeksi yeniden kurmadan güncellenir; çoğu uygulama için daha pratiktir.
+
+## Akılda kalsın
+
+<Ozet>
+- Her kelime bir sözlük zincirinden geçer: `{sözcük}` kabul, `{}` at, NULL sıradakine bırak.
+- Küçük harfe çevirme Türkçe bilmez: I → i olur, ı olmaz. "IĞDIR" ile "ığdır" sessizce eşleşmez.
+- Türkçe arama için: durdurma listesi (ACCEPT = false) → unaccent → simple zinciriyle kendi yapılandırmanı kur. Türkçe karaktersiz ve büyük harfli yazımlar aynı sözcükte buluşur.
+- Durdurma sözlüğünü unaccent'ten önce koy; liste Türkçe karakterlerle yazılıdır.
+- Yapılandırmayı değiştirince saklanan tsvector'leri yeniden üret; yoksa eski satırlar sessizce bulunamaz.
+</Ozet>
+
+<Mulakat>
+**"Türkçe bir sitede kullanıcılar 'Istanbul', 'istanbul', 'İSTANBUL' ve 'ıstanbul' yazarak arıyor; sonuçlar her seferinde farklı. Nasıl düzeltirsin?"**
+
+"Sorun küçük harfe çevirmede: varsayılan kurallar Türkçe I/ı ve İ/i eşleşmesini bilmez, aynı kelime farklı sözcüklere dönüşür. Kendi metin arama yapılandırmamı kurarım: simple'ın bir kopyası, kelime türleri için önce Türkçe durdurma listesiyle ACCEPT = false bir simple sözlüğü, sonra unaccent, en son simple. unaccent ı, İ, ş, ğ gibi harfleri Latin karşılıklarına indirir; böylece bütün yazımlar 'istanbul'da buluşur ve Türkçe klavyesi olmayan kullanıcılar da bulur. Belgeyi ve sorguyu aynı yapılandırmayla üretirim, tsvector'ü üretilen bir kolonda saklar ve GIN indeksi kurarım. Kök bulma için turkish snowball sözlüğünü gerçek veriyle test ederim; tutarsızsa kullanmaz, önek aramasıyla (kelime:*) çekimli hâlleri yakalarım. Mevcut veriyi yeni yapılandırmayla yeniden üretmeyi de planlarım."
+</Mulakat>
+
+<Kaynak page="textsearch-dictionaries.html" label="12.6 Dictionaries" />
+
+<Gezinti id="12.6" />

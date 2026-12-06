@@ -1,0 +1,96 @@
+export const metadata = {
+  title: "15.2 Paralel Sorgu Ne Zaman Kullanılabilir?",
+  description: "Aynı toplama sorgusunun farklı yazımlarında paralellik: düz SELECT ve CREATE TABLE AS paralel, INSERT … SELECT değil; FOR UPDATE ve imleçler paralelliği kapatır; plan paralel olsa bile işçilerin başlamadığı durumlar ve çözümler.",
+};
+
+<Baslik
+  id="15.2"
+  lead="Planlayıcı her sorguda paralel plan düşünmez. Bazı durumlarda paralellik baştan yasaktır: sorgu veri yazıyorsa, satır kilitliyorsa ya da sonuç parça parça okunacaksa. Bu bölüm, aynı hesaplamanın küçük yazım farklarıyla nasıl paralel olup olmadığını gösteriyor. Rapor sorgularını tasarlarken bu farkı bilmek, aynı işi birkaç kat hızlı yapmak demektir."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun 2 milyon gönderisi var. Gece işi il bazında gönderi sayısını ve toplam ağırlığı hesaplıyor ve sonucu bir özet tablosuna yazıyor. Aynı hesaplamayı farklı yollarla yazıp planlarına bakacağız.
+</Senaryo>
+
+<Sql id="15.2/kurulum" title="2 milyon gönderi ve boş özet tablosu" caption="Tablo 115 MB." />
+
+## Okuma: paralel
+
+<Sql id="15.2/select" title="SELECT … GROUP BY il" caption="Gather Merge, 2 işçi. Her süreç kendi payını gruplar (Partial HashAggregate), lider birleştirir." />
+
+**Gather Merge**, 15.1'deki Gather'ın sıralı hâlidir: her işçi sonuçlarını sıralı gönderir, lider bu sıralı listeleri birleştirir. Sonuç il sırasıyla geldiği için birleştirme GroupAggregate ile yapılabildi.
+
+## Sonucu yazmak: yazım şekli önemli
+
+Sonucu yeni bir tabloya `CREATE TABLE AS` ile yazmak:
+
+<Sql id="15.2/ctas" title="CREATE TABLE … AS SELECT" caption="Aynı paralel plan." />
+
+<Tuzak>
+**Hazır bir tabloya INSERT … SELECT ile yazmak.** Gece işi özet tablosunu önceden oluşturmuş, sonucu her gece içine ekliyor:
+
+<Sql id="15.2/insert-select" title="INSERT INTO il_ozet SELECT …" caption="Gather yok. 115 MB'lık tabloyu tek süreç okudu ve grupladı." />
+
+SELECT kısmı birebir aynı, ama sorgu bir **INSERT** olduğu için planın tamamı paralellikten çıkarıldı. PostgreSQL, veri değiştiren sorgularda (INSERT, UPDATE, DELETE, MERGE) paralel plan kullanmaz. İstisnalar, yeni bir tablo oluşturan komutlardır: `CREATE TABLE … AS`, `SELECT … INTO`, `CREATE MATERIALIZED VIEW` ve `REFRESH MATERIALIZED VIEW`.
+
+Ağır hesaplamayı hazır bir tabloya yazacaksan çözüm, hesabı paralel çalışabilen bir adıma taşımaktır:
+
+- Sonucu `CREATE TABLE … AS` ile bir ara tabloya hesapla, sonra küçük sonucu özet tablosuna INSERT et.
+- Ya da özeti bir **materialized view** olarak tanımla ve `REFRESH MATERIALIZED VIEW` ile yenile.
+
+Burada sonuç 5 satır; asıl maliyet 2 milyon satırı okuyup gruplamak. O kısmı paralel yaptığında gece işi kısalır.
+</Tuzak>
+
+## Satır kilitlemek: paralel değil
+
+Yoldaki ağır gönderileri işlemek için kilitleyerek seçelim:
+
+<Sql id="15.2/for-update" title="SELECT … FOR UPDATE" caption="LockRows, tek süreç." />
+
+Aynı sorgu FOR UPDATE olmadan:
+
+<Sql id="15.2/ayni-select" title="Aynı SELECT, kilitsiz" caption="Gather, 2 işçi." />
+
+Satır kilitlemek bir yazma işlemidir (kilit bilgisi satıra yazılır, 13.3); bu yüzden paralel yapılamaz. Büyük bir tabloda çok satır arıyorsan ve kilit gerekiyorsa, önce kilitsiz paralel bir sorguyla aday id'leri bul, sonra yalnızca o satırları kilitle.
+
+## İmleçler ve döngüler: paralel değil
+
+Sonucu parça parça okuyan bir imleç (cursor):
+
+<Sql id="15.2/imlec" title="DECLARE … CURSOR" caption="Gather yok." />
+
+Paralel işçiler sonucu bir kerede üretmek üzere başlatılır; sonucu parça parça, araya başka işler girerek okumak bununla uyuşmaz. Aynı sebeple şunlar da paralel çalışmaz:
+
+- PL/pgSQL'de `FOR satir IN SELECT … LOOP` döngüleri,
+- uygulamanın sorguyu "her seferinde N satır getir" diye çalıştırması. Örneğin JDBC'de `setFetchSize` ile sonucu parça parça almak, plan paralel olsa bile işçilerin başlamamasına yol açar.
+
+## Plan paralel, işçi yok
+
+Planda Gather görmek, işçilerin gerçekten çalışacağı anlamına gelmez. Şu durumlarda sorgu, işçisiz olarak yalnızca liderde çalışır:
+
+- işçi havuzu dolu (15.1'deki Workers Launched tuzağı),
+- sorgu, zaten bir paralel sorgunun içinde çalışıyor,
+- sonuç parça parça isteniyor (yukarıdaki imleç durumu).
+
+Bu durumlarda EXPLAIN ANALYZE'da `Workers Launched: 0` görürsün.
+
+Bir de **paralel güvenli olmayan** fonksiyonlar var: sorguda PARALLEL UNSAFE işaretli bir fonksiyon geçiyorsa plan baştan paralel olmaz. Kendi yazdığın fonksiyonlar varsayılan olarak böyle işaretlenir; 15.4'te.
+
+## Akılda kalsın
+
+<Ozet>
+- Paralellik yalnızca veri okuyan sorgularda kullanılır. INSERT, UPDATE, DELETE, MERGE ve FOR UPDATE / FOR SHARE paralel değildir.
+- `CREATE TABLE AS`, `SELECT INTO` ve materialized view oluşturma/yenileme paralel olabilir; `INSERT … SELECT` olamaz. Ağır hesabı bu komutlara taşı.
+- İmleçler, PL/pgSQL FOR döngüleri ve sonucu parça parça alan istemciler paralelliği kapatır.
+- Planda Gather görmek yetmez; EXPLAIN ANALYZE'da `Workers Launched` sayısına bak.
+</Ozet>
+
+<Mulakat>
+**"Bir gece işi INSERT INTO rapor SELECT … GROUP BY ile büyük bir tabloyu özetliyor ve 40 dakika sürüyor. Aynı SELECT tek başına çalıştırıldığında 12 dakika sürüyor. Neden?"**
+
+"Tek başına çalışan SELECT büyük ihtimalle paralel bir plan kullanıyor; INSERT … SELECT ise PostgreSQL'de paralel çalışamaz, çünkü veri değiştiren sorgularda planın tamamı paralellikten çıkarılır. İkisinin EXPLAIN çıktısını karşılaştırırım: SELECT'te Gather ve Parallel Seq Scan, INSERT'te düz Seq Scan göreceğimi beklerim. Çözüm, ağır hesabı paralel çalışabilen bir komuta taşımak: sonucu CREATE TABLE … AS ile bir ara tabloya hesaplar, küçük sonucu rapor tablosuna INSERT ederim. Özet her gece baştan hesaplanıyorsa rapor tablosunu bir materialized view'e çeviririm; REFRESH MATERIALIZED VIEW da paralel çalışabilir. Değişiklikten sonra EXPLAIN ANALYZE'da Workers Launched'ın beklenen sayıda olduğunu doğrularım."
+</Mulakat>
+
+<Kaynak page="when-can-parallel-query-be-used.html" label="15.2 When Can Parallel Query Be Used?" />
+
+<Gezinti id="15.2" />

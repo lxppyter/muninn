@@ -1,0 +1,147 @@
+export const metadata = {
+  title: "14.1 EXPLAIN Kullanımı",
+  description: "Bir sorgu planını satır satır okumak: cost, rows, width ve maliyetin nereden geldiği, EXPLAIN ANALYZE ile tahmin ve gerçek, Nested Loop ve loops çarpanı, Hash Join ve Hash düğümü, work_mem ve diske taşan sıralama, top-N sıralama, EXPLAIN ANALYZE'ın sorguyu gerçekten çalıştırması.",
+};
+
+<Baslik
+  id="14.1"
+  lead="EXPLAIN, PostgreSQL'in bir sorguyu nasıl çalıştıracağını gösterir: hangi tabloyu hangi yolla okuyacağını, tabloları nasıl birleştireceğini, ne kadar satır beklediğini. Yavaş bir sorgunun nedenini bulmanın tek güvenilir yolu planı okumaktır. 11. bölümde planlara indeks gözüyle baktık; bu bölümde planın her parçasını okumayı öğreniyoruz."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının 20.000 müşterisi ve 300.000 siparişi var. "Sipariş geçmişi" ve "şehir raporu" ekranları yavaş. Planları satır satır okuyarak nedenini arıyoruz.
+</Senaryo>
+
+<Sql id="14.1/kurulum" title="Müşteriler ve siparişler" caption="Sinop'ta 20 müşteri var, İstanbul'da 9.980." />
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 14. bölümündeki beş alt bölümün dördü burada: EXPLAIN, planlayıcının istatistikleri, veritabanını doldurmak ve dayanıklılığı azaltan ayarlar. Menüde olmayan 14.3 (Açık JOIN ile Planlayıcıyı Yönlendirmek): planlayıcı birleştirme sırasını kendisi seçer ve bu, çoğu sorguda en iyi sonucu verir. Konu yalnızca 8'den fazla tabloyu birleştiren sorgularda, `join_collapse_limit` ve `from_collapse_limit` ayarlarıyla önem kazanır; böyle bir sorguyla karşılaştığında doküman sayfasına bak.
+</Derin>
+
+## Planın satırları
+
+<Sql id="14.1/temel" title="EXPLAIN" caption="Sorgu çalıştırılmadı; yalnızca plan gösterildi." />
+
+Plan bir ağaçtır; her satır bir **düğümdür** (node). Burada tek düğüm var: **Seq Scan**, yani tabloyu baştan sona okumak. Parantez içindekiler planlayıcının tahminleridir:
+
+- **cost=0.00..5661.00:** iki sayı. İlki ilk satırı vermeden önceki maliyet (başlangıç), ikincisi bütün satırları verdikten sonraki toplam maliyet. Birimi saniye değil, planlayıcının kendi ölçüsüdür.
+- **rows=30301:** bu düğümün döndüreceği **tahmini** satır sayısı.
+- **width=22:** bir satırın tahmini ortalama boyutu (bayt).
+
+Altındaki **Filter** satırı, okunan her satıra uygulanan koşuldur.
+
+Maliyet bir sihir değildir; birkaç ayarla yapılan basit bir hesaptır:
+
+<Sql id="14.1/maliyet" title="5661 nereden geliyor?" caption="1911 sayfa × 1.0 + 300.000 satır × 0.01 + 300.000 satır × 0.0025 = 5661." />
+
+Her sayfayı okumak `seq_page_cost` (1.0), her satırı işlemek `cpu_tuple_cost` (0.01), her satıra filtre uygulamak `cpu_operator_cost` (0.0025) maliyetindedir. Planlayıcı her olası plan için böyle bir toplam hesaplar ve en düşük olanı seçer. Bu ayarlar 19. bölümde.
+
+## EXPLAIN ANALYZE: tahmin ve gerçek
+
+`ANALYZE` seçeneği sorguyu **gerçekten çalıştırır** ve her düğümün yanına gerçekte ne olduğunu yazar:
+
+<Sql id="14.1/analyze" title="EXPLAIN ANALYZE" caption="Tahmin 30.301, gerçek 30.300. 269.700 satır filtreden geçemedi." />
+
+- **actual rows:** düğümün gerçekte döndürdüğü satır sayısı (döngü başına, aşağıya bak).
+- **loops:** düğümün kaç kez çalıştığı.
+- **Rows Removed by Filter:** okunup koşula uymadığı için atılan satırlar.
+
+Bu sayfadaki örneklerde `TIMING OFF` kullandık, çünkü süreler her çalıştırmada değişir. Kendi incelemende TIMING açık kalsın: her düğümün `actual time=başlangıç..bitiş` değerleri, zamanın nerede harcandığını gösterir.
+
+## Nested Loop ve loops
+
+Sinop'taki müşterilerin siparişleri:
+
+<Sql id="14.1/nested-loop" title="Nested Loop" />
+
+Ağacı içeriden dışarıya oku. Girintisi en fazla olan düğümler önce çalışır:
+
+1. **Seq Scan on musteriler:** Sinop'taki 20 müşteri bulundu (19.980 satır elendi).
+2. **Bitmap Heap Scan on siparisler … loops=20:** bu düğüm **her müşteri için bir kez**, yani 20 kez çalıştı. `actual rows=15.00` **döngü başına** ortalamadır: toplam 15 × 20 = 300 sipariş.
+3. **Nested Loop:** her müşteri için iç düğümü çalıştırıp sonuçları birleştirdi: 300 satır.
+
+Nested Loop, "dış tablonun her satırı için iç tabloda ara" demektir. Dış tarafta az satır varsa ve iç tarafta bir indeks varsa en hızlı yoldur. Dış taraf büyükse felakettir: 10.000 müşteri için 10.000 ayrı arama.
+
+**loops'u görünce çarp.** `actual rows=15 loops=20` gören biri "15 satır, önemsiz" diye düşünebilir; gerçekte 300 satır ve 20 ayrı arama vardır. Süreler de döngü başınadır.
+
+## Hash Join
+
+İstanbul'daki müşterilerin toplam siparişi. Bu sefer dış tarafta 9.980 müşteri var:
+
+<Sql id="14.1/hash-join" title="Hash Join" caption="Hash düğümü: 9.980 müşteri 596 kB bellekte. Batches: 1, yani hepsi belleğe sığdı." />
+
+1. **Hash:** İstanbul'daki 9.980 müşteri okundu ve bellekte id'ye göre bir arama tablosuna (hash table) kondu.
+2. **Seq Scan on siparisler:** 300.000 sipariş baştan sona okundu; her biri için müşterisi arama tablosunda arandı (`Hash Cond`).
+3. Bulunan 149.700 sipariş birleşti, **GroupAggregate** topladı.
+
+Nested Loop ile 9.980 ayrı indeks araması yerine, iki tablo birer kez okundu. Büyük birleştirmeler için genellikle en iyi yoldur. **Batches** 1'den büyükse arama tablosu belleğe (`work_mem`) sığmamış ve diske bölünmüştür; bu, birleştirmeyi ciddi şekilde yavaşlatır.
+
+Üçüncü yöntem **Merge Join**: iki taraf da birleştirme kolonuna göre sıralıysa (örneğin ikisinde de indeks varsa) iki sıralı listeyi yan yana yürüyerek birleştirir.
+
+## Sıralama ve work_mem
+
+Bütün siparişleri tutara göre sıralayalım. Sıralama, `work_mem` ayarının izin verdiği kadar bellek kullanır:
+
+<Sql id="14.1/sort-disk" title="work_mem = 4MB" caption="external merge, Disk: 9688kB. Sıralama belleğe sığmadı, diske taşındı." />
+
+<Sql id="14.1/sort-bellek" title="work_mem = 64MB" caption="quicksort, Memory: 24007kB. Sıralama tamamen bellekte yapıldı." />
+
+**Sort Method** satırı sıralamanın nerede yapıldığını söyler. `external merge  Disk: …` görürsen sıralama diske taştı demektir; disk bellekten çok daha yavaştır. Aynı şey Hash düğümündeki Batches için geçerlidir.
+
+Sorgu yalnızca ilk 10 satırı istiyorsa PostgreSQL bütün satırları sıralamaz:
+
+<Sql id="14.1/limit" title="ORDER BY … LIMIT 10" caption="top-N heapsort, Memory: 26kB. Yalnızca en büyük 10 satır akılda tutuldu." />
+
+<Tuzak>
+**work_mem'i "her sorgu için bir kez" sanmak.** Sıralamalar diske taşıyor diye `work_mem`'i 1 GB yapmak cazip gelir. Ama work_mem **sorgu başına değil, düğüm başına** bir sınırdır: bir sorguda üç Sort ve iki Hash düğümü varsa beşi de ayrı ayrı bu kadar bellek kullanabilir. Yüz bağlantı aynı anda böyle sorgular çalıştırırsa sunucunun belleği tükenir ve işletim sistemi PostgreSQL süreçlerini öldürebilir.
+
+Güvenli yol: genel work_mem'i makul bir değerde bırak (örneğin 16–64 MB), büyük sıralama yapan belirli rapor sorguları için yalnızca o işlemde artır: `SET LOCAL work_mem = '256MB'`. Bellek ayarları 19. bölümde.
+</Tuzak>
+
+<Tuzak>
+**EXPLAIN ANALYZE'ın sorguyu çalıştırdığını unutmak.** Yavaş bir DELETE'in planına bakıyorduk:
+
+<Sql id="14.1/analyze-delete" title="EXPLAIN ANALYZE DELETE …" caption="821 satır okundu ve silindi." />
+
+<Sql id="14.1/analyze-delete-sonra" title="1 Ocak siparişleri" caption="0. Satırlar gerçekten silindi." />
+
+EXPLAIN ANALYZE yalnızca planı göstermez, komutu çalıştırır. INSERT, UPDATE, DELETE ve veri değiştiren fonksiyon çağrıları için onu bir işlemin içinde çalıştır ve geri al:
+
+```sql
+BEGIN;
+EXPLAIN ANALYZE DELETE FROM siparisler WHERE tarih = '2025-01-01';
+ROLLBACK;
+```
+
+Üretimde çok uzun süren bir sorguyu EXPLAIN ANALYZE ile incelemek de o kadar uzun sürer; önce yalnızca EXPLAIN ile tahmini plana bak.
+</Tuzak>
+
+## Okuma sırası
+
+Yavaş bir sorgunun planında sırayla şunlara bak:
+
+1. **Tahmin ve gerçek satır sayıları** her düğümde yakın mı? Büyük fark varsa planlayıcı yanlış bilgiyle karar vermiştir (11.12, 14.2).
+2. **loops** büyük olan iç düğümler: gerçek satır sayısı ve süre loops ile çarpılınca ne ediyor?
+3. **Rows Removed by Filter** büyük mü? Çok satır okunup atılıyorsa eksik bir indeks olabilir.
+4. **Diske taşma:** `external merge Disk` ya da `Batches` 1'den büyük mü?
+5. **BUFFERS** ile okunan sayfa sayısı (12.9): süre önbelleğe göre değişir, sayfa sayısı değişmez.
+
+## Akılda kalsın
+
+<Ozet>
+- Plan içeriden dışarıya okunur; her düğümde `rows` (tahmin) ile `actual rows` (gerçek) karşılaştırılır.
+- `actual rows` ve süreler **döngü başınadır**; loops ile çarpmadan "küçük" deme.
+- Nested Loop dış tarafı küçükken, Hash Join büyük birleştirmelerde iyidir; dış tarafı büyük bir Nested Loop genellikle yanlış tahminin işaretidir.
+- `Sort Method: external merge Disk` ve `Batches` 1'den büyük ise iş belleğe sığmamıştır. work_mem düğüm başınadır; genel değeri büyütme, gereken sorguda `SET LOCAL` ile artır.
+- EXPLAIN ANALYZE sorguyu gerçekten çalıştırır: veri değiştiren komutları `BEGIN … ROLLBACK` içinde incele.
+</Ozet>
+
+<Mulakat>
+**"Bir sorgu planında Nested Loop görüyorsun; iç düğüm loops=50000 ve toplam süre 40 saniye. Ne düşünürsün?"**
+
+"İç düğüm 50.000 kez çalışmış; Nested Loop'u planlayıcı büyük ihtimalle dış tarafın az satır döndüreceğini tahmin ettiği için seçti. İlk olarak dış düğümün tahmini rows değeriyle actual rows'unu karşılaştırırım. Tahmin 50 gibi küçük bir sayı, gerçek 50.000 ise sorun yanlış tahmindir: bayat istatistik, birbirine bağlı kolonlar ya da fonksiyonlu bir koşul olabilir. Önce ANALYZE çalıştırırım; birbirine bağlı kolonlar varsa CREATE STATISTICS ile çok kolonlu istatistik eklerim (14.2). Tahmin düzelince planlayıcı genellikle Hash Join'e geçer. Tahmin doğru ama iç düğüm yine yavaşsa iç taraftaki aramanın indeksle yapılıp yapılmadığına bakarım; Seq Scan'in 50.000 kez çalışması felakettir. Test için SET enable_nestloop = off ile alternatif planın ne kadar sürdüğüne bakabilirim, ama bunu kalıcı çözüm olarak kullanmam."
+</Mulakat>
+
+<Kaynak page="using-explain.html" label="14.1 Using EXPLAIN" />
+
+<Gezinti id="14.1" />

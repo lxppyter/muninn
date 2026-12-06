@@ -1,0 +1,110 @@
+export const metadata = {
+  title: "18.3 Sunucuyu Başlatmak",
+  description: "pg_ctl ile sunucuyu başlatmak ve log dosyası, postmaster ve yardımcı süreçler, ayar dosyalarının yeri, aynı portta ikinci sunucu hatası, Connection refused ve No such file or directory hatalarının anlamı ve sunucu çalışırken bağlantının reddedilmesine yol açan listen_addresses.",
+};
+
+<Baslik
+  id="18.3"
+  lead="Bir veritabanına bağlanamamak, bir DBA'nın en sık duyduğu cümledir. Sebep çoğu zaman basittir: sunucu çalışmıyor, başka bir adreste dinliyor ya da istemci yanlış yere bağlanıyor. Bu bölüm sunucuyu başlatmayı, başlamadığında nereye bakılacağını ve bağlantı hatalarının ne söylediğini, hepsini gerçek çıktılarla gösteriyor."
+/>
+
+<Senaryo>
+**Cüzdan**'ın uygulama ekibi yazıyor: "Veritabanına bağlanamıyoruz." Önce sunucunun nasıl başladığını, sonra hata mesajlarının neyi işaret ettiğini göreceğiz.
+</Senaryo>
+
+## Sunucuyu başlatmak
+
+Deneme için boş bir küme oluşturalım (18.2). Ayar dosyasına iki satır ekliyoruz: log satırlarının başına zaman damgası yazılmasın (çıktılar sade olsun) ve sunucu yalnızca `127.0.0.1` adresinde dinlesin:
+
+<Komut id="18.3/kur" title="Deneme kümesi" caption="Çıktı yok: initdb'nin ekrana yazdıklarını /dev/null'a gönderdik." />
+
+Sunucuyu `pg_ctl` ile başlatırız. `-l` ile verilen dosyaya sunucunun log'u yazılır:
+
+<Komut id="18.3/baslat" title="pg_ctl start" />
+
+Paketle kurulan Linux sistemlerinde sunucu genellikle bir **systemd** servisi olarak başlatılır (`systemctl start postgresql`); arka planda yine aynı program çalışır. Doküman burada bir uyarı yapar: systemd, varsayılan olarak 90 saniye içinde "hazırım" demeyen bir servisi öldürür. Bir çökmeden sonra açılışta kurtarma (recovery) 90 saniyeden uzun sürebilir; servis dosyasında `TimeoutSec=infinity` önerilir.
+
+Sunucu ne zaman hazır? Log'a bakalım:
+
+<Komut id="18.3/log" title="Log: nerede dinliyor?" caption="IPv4 adresi 127.0.0.1, port 5432 ve bir Unix soketi." />
+
+İlk bakılacak satırlar bunlardır: sunucu **hangi adreste ve portta** dinliyor, bağlantı kabul etmeye hazır mı?
+
+## Sunucu tek program değil
+
+Başlayan program **postmaster**'dır. O, işini bölüştürdüğü yardımcı süreçleri başlatır ve gelen her bağlantı için ayrı bir süreç açar. Sitenin örnek sunucusunda çalışanlar:
+
+<Sql id="18.3/surecler" title="pg_stat_activity.backend_type" />
+
+- **client backend:** her istemci bağlantısı için bir süreç. 100 bağlantı, 100 süreç demektir.
+- **checkpointer, background writer, walwriter:** veriyi ve WAL'ı diske yazan süreçler (28. bölüm).
+- **autovacuum launcher:** otomatik VACUUM'u yönetir (24. bölüm).
+- **io worker:** okuma ve yazma isteklerini yürüten yardımcılar.
+
+Sunucu çalışırken veri dizininde **postmaster.pid** dosyası durur; içinde postmaster'ın süreç numarası yazar. Aynı veri dizininde ikinci bir sunucunun başlamasını bu dosya engeller.
+
+Sunucunun dosyalarının yerini SQL'den de öğrenebilirsin:
+
+<Sql id="18.3/dosyalar" title="Ayar dosyaları nerede?" />
+
+Paketle kurulan sistemlerde ayar dosyaları çoğu zaman veri dizininin dışındadır (örneğin Debian'da `/etc/postgresql/...`). Hangi dosyayı düzenleyeceğini tahmin etme, buradan oku.
+
+## Sunucu başlamıyorsa
+
+Aynı portu kullanan ikinci bir küme başlatalım:
+
+<Komut id="18.3/ayni-port" title="Aynı porta ikinci sunucu" />
+
+pg_ctl yalnızca "başlatılamadı" diyor; **sebebi log'dadır**:
+
+<Komut id="18.3/ayni-port-log" title="İkinci sunucunun log'u" />
+
+"Address already in use": 5432 portunu zaten bir sunucu kullanıyor. Sunucu başlamadığında ilk iş, ekrandaki mesajla yetinmeyip log dosyasını okumaktır. Paylaşılan bellek ya da disk alanı gibi diğer başlama hataları da log'da aynı şekilde FATAL satırıyla görünür.
+
+## Bağlantı hataları ne söylüyor?
+
+Kimsenin dinlemediği bir porta TCP ile bağlanalım:
+
+<Komut id="18.3/reddedildi" title="Dinlenmeyen port, TCP" />
+
+Aynı portta Unix soketiyle (`-h` vermeden):
+
+<Komut id="18.3/soket" title="Dinlenmeyen port, Unix soketi" />
+
+İki mesaj da önemli bir şeyi gösteriyor: psql **nereye bağlanmaya çalıştığını** yazar: adres ve port ya da soket dosyasının yolu. İlk kontrol, bunun gerçekten sunucunun dinlediği yer olup olmadığıdır.
+
+Doküman bir yanlış anlamayı özellikle düzeltir: **Connection refused**, "sunucu isteğimi aldı ve reddetti" demek değildir. O adreste ve portta **dinleyen kimse yok** demektir; istek sunucuya hiç ulaşmadı. Sunucu isteği alıp reddettiğinde mesaj farklıdır (örneğin "no pg_hba.conf entry", 20. bölüm). "Connection timed out" ise genellikle ağ ya da güvenlik duvarı sorunudur.
+
+<Tuzak>
+**Sunucu çalışıyor, ama bağlantı reddediliyor.** Deneme sunucumuz çalışıyor ve 5432'de dinliyor. Aynı makineden, IPv6 adresiyle bağlanalım:
+
+<Komut id="18.3/dinlemiyor" title="psql -h ::1" caption="Connection refused: sunucu ayakta, ama bu adreste dinlemiyor." />
+
+Sunucu yalnızca `listen_addresses`'ta yazan adreslerde dinler. Bizimki yalnızca `127.0.0.1`'de dinliyor; `::1` adresine gelen bağlantıyı kimse karşılamıyor. Gerçek hayattaki karşılığı: uygulama başka bir makinede, sunucu ise yalnızca kendi makinesinden gelen bağlantıları dinliyor. Varsayılan değer de tam olarak budur:
+
+<Sql id="18.3/dinleme" title="listen_addresses" caption="boot_val (varsayılan) localhost. Sitenin örnek sunucusu ayar dosyasıyla '*' (bütün adresler) yapılmış." />
+
+Varsayılan `localhost`: sunucu kurulduğu makinenin dışından gelen hiçbir bağlantıyı kabul etmez. Dışarıdan bağlantı gerekiyorsa listen_addresses'a o ağdaki adres (ya da `'*'`) yazılır ve sunucu **yeniden başlatılır**; bu ayar reload ile değişmez (19. bölüm). Ardından kimin bağlanabileceğini pg_hba.conf ile sınırlarsın (20. bölüm).
+
+"Bağlanamıyoruz" şikâyetinde sıra: sunucu çalışıyor mu? Log'da hangi adres ve portta dinliyor? İstemci hata mesajında nereye bağlanmaya çalışıyor? İkisi aynı değilse sorun ağda değil, ayardadır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Sunucu başlamıyorsa pg_ctl'nin "could not start server" mesajında sebep yoktur; sebep log dosyasındaki FATAL satırındadır.
+- Log'daki "listening on" satırları, sunucunun gerçekte hangi adreste ve portta dinlediğinin tek kesin kaynağıdır.
+- psql hata mesajı, istemcinin bağlanmaya çalıştığı adresi, portu ya da soket yolunu yazar; önce onu log ile karşılaştır.
+- **Connection refused** = o adreste dinleyen yok; sunucu isteği hiç görmedi. Sunucu reddederse mesaj farklıdır (pg_hba).
+- `listen_addresses` varsayılanı `localhost`'tur; dışarıdan bağlantı için değiştirilir ve yeniden başlatma gerekir.
+</Ozet>
+
+<Mulakat>
+**"Uygulama ekibi 'Connection refused' hatası alıyor. Sen sunucuya bağlandığında her şey normal. Nasıl ilerlersin?"**
+
+"Önce hatanın tamamını isterim; psql ve sürücüler bağlanmaya çalıştıkları adresi ve portu yazar. Connection refused, o adres ve portta dinleyen bir süreç olmadığı anlamına gelir; istek PostgreSQL'e hiç ulaşmamıştır, bu yüzden pg_hba.conf'la ya da şifreyle ilgili değildir. Benim bağlanabilmem büyük ihtimalle sunucunun kendi makinesinden, localhost üzerinden bağlandığım içindir. Sunucunun log'undaki 'listening on' satırlarına ya da SHOW listen_addresses ve port'a bakarım; varsayılan localhost ise uygulama sunucusunun eriştiği adresi listen_addresses'a ekler ve sunucuyu yeniden başlatırım, çünkü bu ayar reload ile değişmez. Port farklıysa uygulamanın bağlantı ayarını düzeltiriz. Adres ve port doğruysa ama hata devam ediyorsa aradaki güvenlik duvarına bakarım. Bağlantı sunucuya ulaştıktan sonra yeni bir hata gelirse, örneğin no pg_hba.conf entry, o artık kimlik doğrulama adımıdır ve pg_hba.conf'u düzenlerim."
+</Mulakat>
+
+<Kaynak page="server-start.html" label="18.3 Starting the Database Server" />
+
+<Gezinti id="18.3" />

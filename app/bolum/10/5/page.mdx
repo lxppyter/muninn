@@ -1,0 +1,82 @@
+export const metadata = {
+  title: "10.5 UNION, CASE ve Benzerleri",
+  description: "UNION, CASE, VALUES ve COALESCE'te sonuç tipinin nasıl seçildiği, date ile timestamptz ve integer ile numeric'in birleşmesi, 'types … cannot be matched' hatası, CASE'te tırnaklı sabitin kolon tipine çevrilmesi ve NULL'larla başlayan UNION zinciri.",
+};
+
+<Baslik
+  id="10.5"
+  lead="UNION, CASE, VALUES, COALESCE, GREATEST ve LEAST birkaç farklı ifadeyi tek bir sonuç kolonunda toplar. Kolonun tek bir tipi olmalı; PostgreSQL bu tipi parçaların tiplerine bakarak seçer. Seçemezse hata verir."
+/>
+
+<Senaryo>
+**Patili Veteriner** resepsiyon ekranı için tek bir "yaklaşan işler" listesi istiyor: randevular ve aşılar bir arada. İki tablo farklı tipler kullanıyor: randevuda zaman `timestamptz` ve ücret `numeric`, aşıda gün `date`, ücret `integer` ve doz `smallint`.
+</Senaryo>
+
+<Sql id="10.5/kurulum" title="Randevular ve aşılar" />
+
+## Tip nasıl seçilir?
+
+Kural kabaca şöyle işler:
+
+1. Bütün parçalar aynı tipteyse sonuç o tiptir.
+2. Tırnaklı sabitler (`unknown`) seçime katılmaz; seçilen tipe çevrilir.
+3. Kalan tipler aynı aileden olmalı: hepsi sayı, hepsi tarih/zaman ya da hepsi metin. Aileler karışırsa hata.
+4. Aile içinde, ötekilerin hepsinin örtük olarak çevrilebildiği tip seçilir (genelde daha geniş olan).
+
+Randevular ve aşılar tek listede:
+
+<Sql id="10.5/union" title="Yaklaşan işler" caption="Aşıların günü gece yarısı olarak timestamptz'ye çevrildi. Aşı ücretleri 400 ve 350 olarak göründü: integer numeric'e çevrildi ama küsurat eklenmedi." />
+
+<Sql id="10.5/union-tipler" title="Sonuç kolonlarının tipi" caption="date ile timestamptz → timestamptz, integer ile numeric → numeric." />
+
+Aileler karışınca PostgreSQL birini ötekine çevirmez:
+
+<Sql id="10.5/union-hata" title="Ücret ile doz metni aynı kolonda" />
+
+## CASE'te tırnaklı sabit
+
+CASE'in bütün dalları da aynı tipte birleşmelidir. Burada bir dal `smallint` (doz), diğeri tırnaklı bir sabit. Kural 2 gereği sabit, smallint'e çevrilmeye çalışılır:
+
+<Sql id="10.5/case-sabit" title="Doz ya da 'ilk doz'" caption="Hata 'tipler uyuşmuyor' değil: 'ilk doz' bir sayı olarak okunamadı." />
+
+İstenen bir metin kolonuysa sayıyı açıkça metne çevir:
+
+<Sql id="10.5/case-dogru" title="Doz metne çevrilerek" />
+
+Aynı kurallar `COALESCE`, `GREATEST`, `LEAST` (9.19) ve `VALUES` için de geçerli. VALUES'ta bir satırdaki ondalıklı sayı bütün kolonu numeric yapar:
+
+<Sql id="10.5/values" title="VALUES (1), (2.5), (3)" />
+
+<Tuzak>
+**NULL'la başlayan UNION zinciri.** Bir raporda ilk iki satır "indirim yok" anlamında NULL, üçüncüsü 10. Hata veriyor, üstelik "text" diyor; sorguda hiç metin yok:
+
+<Sql id="10.5/null-zincir" title="NULL, NULL, 10" />
+
+Sebep, UNION'ların **ikişer ikişer, soldan sağa** çözülmesi. İlk iki NULL'un ikisi de unknown; aralarında seçilecek bir tip olmadığı için PostgreSQL varsayılan olarak `text` seçer. Sonra bu text sonuç 10 (integer) ile birleştirilmeye çalışılır ve aileler uyuşmaz.
+
+İlk NULL'a tip vermek yeter:
+
+<Sql id="10.5/null-dogru" title="NULL::integer ile" caption="İlk parça integer olunca diğer NULL'lar ve 10 ona uydu. UNION tekrarları attığı için iki NULL tek satır oldu." />
+
+UNION'ın ilk parçasında NULL ya da tırnaklı sabit varsa ona hep açık bir tip ver.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- UNION, CASE, VALUES, COALESCE, GREATEST ve LEAST'te sonuç kolonunun tek bir tipi olur.
+- Tırnaklı sabitler seçime katılmaz, seçilen tipe çevrilir; çevrilemezse "invalid input syntax" hatası.
+- Tipler aynı aileden olmalı; aile içinde daha geniş tip seçilir (date + timestamptz → timestamptz).
+- UNION'lar ikişer ikişer, soldan sağa çözülür; yalnızca NULL ya da sabitten oluşan parçalar text olur.
+- Belirsiz parçalara açık tip ver: `NULL::integer`, `doz::text`.
+</Ozet>
+
+<Mulakat>
+**"İki tabloyu UNION ALL ile birleştiriyorsun ve 'UNION types integer and text cannot be matched' hatası alıyorsun. Nasıl çözersin, nelere dikkat edersin?"**
+
+"Önce hangi kolon sırasında olduğuna bakarım: UNION kolonları ada göre değil sıraya göre eşler, bu yüzden en sık sebep iki SELECT'te kolonların farklı sırada yazılmasıdır. Sıra doğruysa ve tipler gerçekten farklıysa, ortak bir tipe açıkça çeviririm; hangisine çevireceğim anlamına bağlı: ikisi de kimlik numarasıysa metin tarafını sayıya, karışık kodlarsa sayıyı metne. Metni sayıya çevirirken sayı olmayan değerlerin hata vereceğini unutmam. Bir de ilk SELECT'teki NULL ve sabitlere dikkat ederim: UNION'lar soldan sağa ikişer ikişer çözüldüğü için başta yalnızca NULL olan parçalar text sayılabilir; NULL::integer gibi açık tip vererek önlerim. Son olarak sonuç tipinin numeric(8,2) gibi bir hassasiyeti korumadığını, yalnızca numeric olduğunu bilirim; gerekirse sonuçta yeniden yuvarlarım."
+</Mulakat>
+
+<Kaynak page="typeconv-union-case.html" label="10.5 UNION, CASE, and Related Constructs" />
+
+<Gezinti id="10.5" />

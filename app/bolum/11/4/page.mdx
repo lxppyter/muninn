@@ -1,0 +1,76 @@
+export const metadata = {
+  title: "11.4 İndeksler ve ORDER BY",
+  description: "B-tree indeksinin sonucu sıralı vermesi, ORDER BY … LIMIT ile sıralama adımının kalkması, geriye doğru tarama, DESC'te NULL'ların başa gelmesi ve NULLS LAST indeksi, karışık yönlü sıralama ve Incremental Sort.",
+};
+
+<Baslik
+  id="11.4"
+  lead="B-tree indeksi değerleri zaten sıralı tutar. Bu yüzden bir indeks yalnızca satırları bulmaya değil, onları sıralı vermeye de yarar. Özellikle &quot;en yeni 10&quot;, &quot;en pahalı 3&quot; gibi ORDER BY … LIMIT sorgularında fark çok büyüktür."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nın 100.000 kitabı var. Ana sayfada "En yeni 10 kitap", kampanya sayfasında "En pahalı 3 kitap", kategori sayfalarında fiyata göre sıralı liste gösteriliyor. Bazı yeni kitapların fiyatı henüz girilmemiş.
+</Senaryo>
+
+<Sql id="11.4/kurulum" title="100.000 kitap" caption="100 kitabın fiyatı NULL." />
+
+## İndeks yokken sıralamak
+
+"En yeni 10 kitap" için PostgreSQL bütün kitapları okuyup sıralamak zorundadır. 10 satır istense bile 100.000 satır okunur:
+
+<Sql id="11.4/sirasiz" title="ORDER BY eklenme DESC LIMIT 10" caption="Seq Scan 100.000 satır okudu; Sort adımı en büyük 10'u tuttu (top-N heapsort)." />
+
+## İndeksle sıralamak
+
+eklenme üzerinde bir indeks varken PostgreSQL indeksi **sondan başa** okur ve 10 satırı alınca durur:
+
+<Sql id="11.4/indeksli" title="Aynı sorgu, indeksle" caption="Sort adımı yok. Index Scan Backward: indeks tersten okundu, yalnızca 10 satır." />
+
+B-tree iki yöne de okunabildiği için `(eklenme)` indeksi hem `ORDER BY eklenme` hem `ORDER BY eklenme DESC` için yeter; ayrıca DESC indeks kurmak gerekmez.
+
+LIMIT olmadan bütün tablo sıralanacaksa indeks çoğu zaman kullanılmaz: tabloyu okuyup sıralamak, indeksten sırayla her satıra gitmekten genelde daha ucuzdur. İndeksin sıralama faydası en çok **az sayıda satır** istendiğinde görülür.
+
+<Tuzak>
+**DESC'te NULL'lar başa gelir.** PostgreSQL'de NULL, her değerden büyük sayılır. Artan sıralamada (ASC) en sonda, azalan sıralamada (DESC) **en başta** durur. "En pahalı 3 kitap" fiyatı olmayan kitapları gösterdi:
+
+<Sql id="11.4/null-tuzak" title="ORDER BY fiyat DESC" />
+
+Doğrusu `NULLS LAST` yazmak:
+
+<Sql id="11.4/nulls-last" title="ORDER BY fiyat DESC NULLS LAST" />
+
+Ama bu sıra, normal `(fiyat)` indeksinin tersten okunuşuyla aynı değil: tersten okununca NULL'lar yine başta gelir. Bu yüzden indeks ilk sorguda kullanılır, NULLS LAST'li sorguda kullanılmaz:
+
+<Sql id="11.4/nulls-plan" title="(fiyat) indeksiyle iki sorgu" caption="İkinci sorgu bütün tabloyu okuyup sıraladı." />
+
+Sorgu hep böyle sıralanıyorsa indeksi aynı sırayla kur:
+
+<Sql id="11.4/nulls-indeks" title="(fiyat DESC NULLS LAST) indeksi" />
+</Tuzak>
+
+## Karışık yönlü sıralama
+
+Çok kolonlu indeks (11.3) de sıralı okunabilir, ama yalnızca **bütün kolonlar aynı yönde** (ya da hepsi ters yönde) sıralanıyorsa. `(kategori_id, fiyat)` indeksi `ORDER BY kategori_id, fiyat DESC` sırasını tek seferde veremez:
+
+<Sql id="11.4/karisik-yon" title="İki kategori karışık yönle, bir kategori tek yönle" caption="İlk sorguda Incremental Sort: indeks kategori_id sırasını verdi, her kategori kendi içinde yeniden sıralandı. İkincide kategori tek olduğu için indeks tersten okundu, sıralama yok." />
+
+Incremental Sort, sıranın bir kısmı indeksten geldiği için tam sıralamadan ucuzdur. Karışık yönlü bir sıralama çok sık çalışıyorsa indeksi o yönlerle kur: `(kategori_id, fiyat DESC)`.
+
+## Akılda kalsın
+
+<Ozet>
+- B-tree sonucu sıralı verir; `ORDER BY … LIMIT n` ile sıralama adımı kalkar, yalnızca n satır okunur.
+- İndeks iki yönde de okunur: (a) hem ASC hem DESC için yeter.
+- NULL en büyük sayılır: DESC'te başa gelir. "En yüksekler" için `DESC NULLS LAST` ve aynı sırada bir indeks.
+- Çok kolonlu indeks yalnızca bütün kolonlar aynı yönde sıralanırsa doğrudan kullanılır; karışık yön için `(a, b DESC)`.
+</Ozet>
+
+<Mulakat>
+**"SELECT * FROM events ORDER BY created_at DESC LIMIT 50 sorgusu 100 milyon satırlık tabloda yavaş. Ne yaparsın? Sonraki sayfalar ne olacak?"**
+
+"Önce created_at üzerinde bir B-tree indeks kurarım (CONCURRENTLY ile). Planlayıcı indeksi tersten okur ve 50 satırda durur; tablonun boyutundan bağımsız olarak hızlı olur. created_at NULL olabiliyorsa ya kolonu NOT NULL yaparım ya da sorguyu ve indeksi DESC NULLS LAST ile aynı sıraya getiririm, yoksa indeks sıralamaya uymaz. Sayfalar için OFFSET kullanmam: OFFSET 100000 indeksin ilk 100.000 girdisini okuyup atar. Son görülen satırın değerleriyle devam ederim: `WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 50` (9.26). Aynı zamanda birden fazla olay olabileceği için sıralamaya id ekler, indeksi de (created_at, id) olarak kurarım."
+</Mulakat>
+
+<Kaynak page="indexes-ordering.html" label="11.4 Indexes and ORDER BY" />
+
+<Gezinti id="11.4" />

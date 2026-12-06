@@ -1,0 +1,82 @@
+export const metadata = {
+  title: "11.6 Benzersiz İndeksler",
+  description: "UNIQUE kısıtının arka planda kurduğu benzersiz indeks, büyük-küçük harf farkıyla gelen tekrarlar ve lower(email) üzerinde benzersiz indeks, NULL'ların tekrarlanabilmesi ve NULLS NOT DISTINCT, 'hesap başına tek aktif kart' için kısmi benzersiz indeks ve ON CONFLICT.",
+};
+
+<Baslik
+  id="11.6"
+  lead="Benzersiz (unique) indeks, aynı değerin tabloya ikinci kez girmesini engeller. Hem bir kural koyar hem de o kolondaki aramaları hızlandırır. PRIMARY KEY ve UNIQUE kısıtları arka planda böyle bir indeks kurar."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasının üç kuralı var: bir e-posta adresiyle yalnızca bir hesap açılabilir; kullanıcının her kategori için bir aylık bütçesi olur (bir de kategorisiz "genel" bütçe); her hesabın aynı anda yalnızca bir aktif kartı olabilir.
+</Senaryo>
+
+## UNIQUE kısıtı ve indeksi
+
+<Sql id="11.6/kurulum" title="Kullanıcılar" caption="Tabloda iki indeks var: PRIMARY KEY ve UNIQUE kısıtının kurduğu kullanicilar_email_key." />
+
+Aynı e-posta ikinci kez girilemez; hata mesajı hangi değerin çakıştığını söyler:
+
+<Sql id="11.6/tekrar" title="Aynı e-posta iki kez" />
+
+`CREATE UNIQUE INDEX` ile doğrudan da benzersiz indeks kurulabilir. Basit kolonlar için yine de **UNIQUE kısıtı** tercih edilir: kısıt tablo tanımında görünür, yabancı anahtarlar ona bağlanabilir ve kontrol işlemin sonuna ertelenebilir (DEFERRABLE, 5.5). Kısıtla yazılamayan kurallar için (aşağıdaki ifade ve kısmi örnekleri) doğrudan benzersiz indeks kurulur.
+
+## Büyük-küçük harf
+
+Benzersizlik değerleri olduğu gibi karşılaştırır. "ayla@ornek.com" ile "Ayla@Ornek.com" farklı değerlerdir:
+
+<Sql id="11.6/buyuk-harf" title="Aynı adres, farklı yazım" caption="İki ayrı hesap açıldı; aslında aynı kişi." />
+
+Kuralı `lower(email)` üzerine kurulmuş bir benzersiz indeksle koy. İfade indeksleri 11.7'de:
+
+<Sql id="11.6/ifade" title="lower(email) üzerinde benzersiz indeks" caption="'AYLA@ornek.com' reddedildi: küçük harfe çevrilmiş hâli zaten var." />
+
+<Tuzak>
+**NULL'lar birbirinin tekrarı sayılmaz.** Bütçe tablosunda (kullanici_id, kategori) benzersiz. Kategorisi NULL olan "genel" bütçeden aynı kullanıcı için iki tane girildi:
+
+<Sql id="11.6/butce-null" title="İki genel bütçe" caption="Hangisi geçerli: 9000 mi, 15000 mi? Kural delindi, hata yok." />
+
+SQL'de NULL "bilinmiyor" demektir ve iki bilinmeyen eşit sayılmaz. Benzersiz indeks de varsayılan olarak NULL'ları birbirinden farklı kabul eder. NULL'ları da tek bir değer gibi saymak için `NULLS NOT DISTINCT`:
+
+<Sql id="11.6/nulls-not-distinct" title="NULLS NOT DISTINCT ile" caption="İkinci genel bütçe reddedildi." />
+
+Benzersiz bir kolon NULL olabiliyorsa, birden fazla NULL'a izin verilmesinin istenip istenmediğini düşün. İstenmiyorsa ya NULLS NOT DISTINCT kullan ya da NULL yerine anlamlı bir değer (`'genel'`) sakla.
+</Tuzak>
+
+## Yalnızca bazı satırlarda benzersiz
+
+"Her hesabın yalnızca bir aktif kartı olsun" kuralı bütün satırlar için değil, yalnızca aktif kartlar için geçerlidir. Bir hesabın birçok eski (pasif) kartı olabilir. Bunun için **kısmi** benzersiz indeks kurulur (11.8): `WHERE aktif` koşulu, indekse yalnızca aktif kartları alır:
+
+<Sql id="11.6/kismi" title="İki pasif, bir aktif kart" />
+
+<Sql id="11.6/kismi-hata" title="İkinci aktif kart" />
+
+Bu kural UNIQUE kısıtıyla yazılamaz; kısmi indeks gerektirir.
+
+## ON CONFLICT
+
+`INSERT … ON CONFLICT` (6.4) "varsa güncelle, yoksa ekle" işini yapar. Çakışmayı benzersiz bir indeks (ya da kısıt) üzerinden anlar; benzersiz indeks yoksa ON CONFLICT da kullanılamaz:
+
+<Sql id="11.6/on-conflict" title="Market bütçesini güncellemek" caption="(1, 'market') zaten vardı; satır eklenmedi, limit güncellendi." />
+
+## Akılda kalsın
+
+<Ozet>
+- PRIMARY KEY ve UNIQUE arka planda benzersiz B-tree indeks kurar.
+- Basit kurallar için UNIQUE kısıtı; ifade ve kısmi kurallar için `CREATE UNIQUE INDEX`.
+- Büyük-küçük harf farkını yok saymak için `UNIQUE INDEX … (lower(email))`.
+- NULL'lar varsayılan olarak tekrar sayılmaz; `NULLS NOT DISTINCT` ile sayılır.
+- "Yalnızca aktif olanlar arasında tek" kuralı için kısmi benzersiz indeks: `… WHERE aktif`.
+- ON CONFLICT bir benzersiz indekse dayanır.
+</Ozet>
+
+<Mulakat>
+**"Kullanıcı tablosunda e-posta benzersiz olmalı ama büyük-küçük harf farkı önemsiz ve silinen kullanıcıların e-postaları yeniden kullanılabilmeli. Nasıl kurarsın?"**
+
+"Kullanıcıları gerçekten silmiyor, deleted_at ile işaretliyorsak kural yalnızca silinmemiş kullanıcılar için geçerli. CREATE UNIQUE INDEX ON users (lower(email)) WHERE deleted_at IS NULL kurarım: ifade büyük-küçük harfi, kısmi koşul silinenleri halleder. Uygulamanın e-postayla arama sorguları da aynı ifadeyi (lower(email) = lower($1)) ve aynı koşulu kullanmalı ki indeks aramada da işe yarasın. Alternatif olarak citext tipi ya da büyük-küçük harfe duyarsız bir ICU collation düşünülebilir. Büyük bir tabloya bu indeksi CONCURRENTLY ile eklerim; mevcut veride tekrar varsa indeks geçersiz kalır, bu yüzden önce GROUP BY lower(email) HAVING count(*) > 1 ile tekrarları bulup temizlerim."
+</Mulakat>
+
+<Kaynak page="indexes-unique.html" label="11.6 Unique Indexes" />
+
+<Gezinti id="11.6" />

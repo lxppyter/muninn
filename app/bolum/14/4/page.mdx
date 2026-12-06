@@ -1,0 +1,87 @@
+export const metadata = {
+  title: "14.4 Veritabanını Doldurmak",
+  description: "Büyük veri yüklemeleri: tek tek INSERT yerine COPY, sunucu tarafı COPY ve psql \\copy farkı, indeksleri ve yabancı anahtarları yüklemeden sonra kurmak (WAL ve boyut karşılaştırması), maintenance_work_mem ve max_wal_size, yüklemeden sonra ANALYZE.",
+};
+
+<Baslik
+  id="14.4"
+  lead="Bir tabloya yüz bin ya da milyonlarca satırı bir kerede yüklemek, gün içindeki küçük yazmalardan farklı bir iştir. Satır başına küçük maliyetler milyonla çarpılır. Bu bölüm, büyük yüklemeleri hızlandıran birkaç basit kuralı ve yüklemeden sonra unutulan en önemli adımı gösteriyor."
+/>
+
+<Senaryo>
+**Cüzdan** her gece bankalardan gelen hareketleri bir CSV dosyasından boş bir tabloya yüklüyor: 200.000 satır. Yükleme her gün biraz daha uzun sürüyor ve yüklemeden hemen sonra çalışan rapor bazen çok yavaş.
+</Senaryo>
+
+<Sql id="14.4/kurulum" title="Gece dosyası" caption="200.000 hareket, 6,3 MB'lık bir CSV dosyası. Ölçüm için küçük bir geçici tablo da kuruldu." />
+
+## COPY
+
+Satırları tek tek `INSERT` ile yüklemek her satır için ayrı bir komut demektir: ayrıştırma, planlama, ağ gidiş-dönüşü. Her INSERT kendi işleminde çalışıyorsa (autocommit), her satır için ayrıca bir COMMIT ve diske yazma beklenir. Büyük yüklemeler için iki kural:
+
+1. **COPY kullan.** Tek bir komutla bütün dosyayı okur; satır başına ek maliyet neredeyse yoktur.
+2. COPY kullanamıyorsan INSERT'leri **tek bir işlemde** topla ve birden çok satırı tek INSERT'te gönder (`VALUES (…), (…), …`).
+
+COPY'nin iki biçimi vardır ve karıştırılır:
+
+- `COPY tablo FROM '/yol/dosya.csv'`: dosyayı **sunucunun** diskinden okur. Sunucuda dosyaya erişim ve `pg_read_server_files` yetkisi (ya da süper kullanıcı) gerekir. Bu sayfadaki örnekler böyle.
+- psql'deki `\copy tablo FROM 'dosya.csv'`: dosyayı **kendi bilgisayarından** okur ve sunucuya gönderir. Özel yetki gerekmez. Dosya senin bilgisayarındaysa doğru olan budur.
+
+## İndeksleri yüklemeden sonra kurmak
+
+Aynı dosyayı iki boş tabloya yükleyelim. Birincisinde birincil anahtar ve iki indeks yüklemeden **önce** var:
+
+<Sql id="14.4/indeksli" title="İndeksler önceden var" caption="45 MB WAL üretildi." />
+
+İkincisinde önce yalnızca veri yükleniyor, birincil anahtar ve indeksler **sonra** kuruluyor:
+
+<Sql id="14.4/indekssiz" title="İndeksler sonradan" caption="Aynı sonuç: 15 MB WAL. Üçte biri." />
+
+**WAL** (Write-Ahead Log), PostgreSQL'in her değişikliği önce yazdığı kayıttır (28. bölüm). Ne kadar az WAL, o kadar az disk yazması; replikasyon ve yedekleme için de o kadar az veri.
+
+Fark nereden geliyor? İndeks önceden varsa, her satır eklendiğinde üç indeksin her biri ayrı ayrı güncellenir: her satır için doğru yaprak sayfa bulunur, gerekirse sayfa bölünür, her değişiklik WAL'a yazılır. İndeks sonradan kurulursa PostgreSQL bütün değerleri bir kerede sıralar ve indeksi sayfa sayfa, baştan sona dolu olarak yazar.
+
+İndeksler de daha derli toplu olur:
+
+<Sql id="14.4/boyutlar" title="İndeks boyutları" caption="Dağınık değerli tutar indeksi, satır satır eklenince (h1) 4720 kB, sonradan kurulunca (h2) 4408 kB. Sıralı gelen id'de fark yok." />
+
+Aynı mantık **yabancı anahtarlar** için de geçerlidir: her satır için bağlı tabloda kontrol yapılır. Boş bir tabloya büyük yüklemede yabancı anahtarı yüklemeden sonra eklemek, tek bir toplu kontrolle aynı işi yapar.
+
+Tablo boş değilse ve sürekli kullanılıyorsa indeksleri silmek mümkün olmayabilir; o zaman indekslerin yükleme boyunca bakımının bedelini kabul edersin. Bu kural en çok **ilk yüklemede** ve her gece sıfırdan doldurulan tablolarda işe yarar.
+
+## Yükleme sırasında ayarlar
+
+- **maintenance_work_mem:** CREATE INDEX ve ADD FOREIGN KEY'in kullanacağı bellek. Yükleme oturumunda büyütmek (örneğin `SET maintenance_work_mem = '1GB'`) indeks kurmayı hızlandırır. Yalnızca o oturumda artır.
+- **max_wal_size:** WAL bu boyuta ulaşınca checkpoint yapılır. Büyük yüklemede sık checkpoint'ler yazmaları artırır; yükleme dönemlerinde daha büyük bir değer işe yarar (19. ve 28. bölüm).
+- **Tetikleyiciler:** satır başına çalışan bir tetikleyici yüklemeyi çok yavaşlatabilir. Gerçekten yükleme sırasında çalışmaları gerekmiyorsa geçici olarak devre dışı bırakılabilir; ama bunu yaparken kuralı başka yolla sağlaman gerekir.
+
+<Tuzak>
+**Yüklemeden sonra ANALYZE çalıştırmamak.** Tablo yeni dolduruldu, henüz istatistiği yok. Rapor sorgusu market harcamalarını istiyor:
+
+<Sql id="14.4/analyzesiz" title="ANALYZE'dan önce" caption="Tahmin 644, gerçek 80.000." />
+
+Planlayıcının kategori kolonu hakkında hiçbir bilgisi yok; varsayılan küçük bir oran kullanıp 644 satır tahmin etti. Bu tek tablolu sorguda plan yine kabul edilebilir çıktı. Ama bu sonuç başka tablolarla birleştirilse, planlayıcı 644 satır için uygun bir Nested Loop seçip 80.000 satırla saatlerce uğraşabilirdi (14.1).
+
+<Sql id="14.4/analyze" title="ANALYZE'dan sonra" caption="Tahmin 80.000, gerçek 80.000." />
+
+Autovacuum yeni tablolar için de ANALYZE çalıştırır, ama hemen değil. Yüklemeden hemen sonra çalışan bir iş, istatistiksiz tabloyla karşılaşır. Kural: **her büyük yüklemenin son adımı `ANALYZE tablo`'dur.** pg_restore ile yapılan geri yüklemelerden sonra da veritabanı için `ANALYZE` (ya da `vacuumdb --analyze-only`) çalıştır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Büyük yüklemede tek tek INSERT değil `COPY` kullan; COPY yoksa satırları tek işlemde ve çok satırlı INSERT'lerle gönder.
+- `COPY … FROM 'dosya'` sunucunun diskinden okur; kendi bilgisayarındaki dosya için psql'de `\copy` kullan.
+- Boş tabloya büyük yüklemede indeksleri, birincil anahtarı ve yabancı anahtarları yüklemeden **sonra** kur: daha az WAL, daha derli toplu indeks.
+- İndeks kurulacak oturumda `maintenance_work_mem`'i artır.
+- Her büyük yüklemenin son adımı `ANALYZE`'dır; istatistiksiz tabloda planlayıcı körü körüne tahmin eder.
+</Ozet>
+
+<Mulakat>
+**"500 milyon satırlık bir tabloyu yeni bir sunucuya taşıyacaksın. Yüklemeyi nasıl planlarsın?"**
+
+"Hedef tabloyu indekssiz, birincil anahtarsız ve yabancı anahtarsız oluştururum. Veriyi COPY ile, mümkünse tablonun parçalarını paralel oturumlarla yüklerim; pg_dump ve pg_restore kullanıyorsam pg_restore --jobs ile paralel geri yükleme yaparım, o zaten veriyi önce yükleyip indeksleri sonra kurar. Yükleme boyunca max_wal_size'ı büyütür, checkpoint'leri seyrekleştiririm. Yükleme bitince oturumda maintenance_work_mem'i büyütüp birincil anahtarı ve indeksleri kurarım; birden fazla indeksi farklı oturumlarda aynı anda kurabilirim. Yabancı anahtarları en son eklerim. Sonra ANALYZE çalıştırırım ve sık güncellenmeyecek büyük bir tabloysa VACUUM ile görünürlük haritasını da kurarım, böylece yalnızca indeks taramaları hemen çalışır (11.9). Son olarak satır sayılarını ve birkaç örnek sorgunun planını kaynak sunucuyla karşılaştırırım. Yükleme ayarlarını da normale döndürürüm."
+</Mulakat>
+
+<Kaynak page="populate.html" label="14.4 Populating a Database" />
+
+<Gezinti id="14.4" />

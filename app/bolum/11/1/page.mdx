@@ -1,0 +1,85 @@
+export const metadata = {
+  title: "11.1 İndekslere Giriş",
+  description: "İndeks nedir, CREATE INDEX, EXPLAIN ile Seq Scan ve indeks taraması farkı, indeks varken planlayıcının neden tabloyu taradığı, indekslerin bedeli ve CREATE INDEX CONCURRENTLY.",
+};
+
+<Baslik
+  id="11.1"
+  lead="İndeks, bir kitabın sonundaki dizin gibidir: aradığın kelimenin hangi sayfalarda geçtiğini söyler, kitabı baştan sona okuman gerekmez. Veritabanında da indeks, aranan değerin tablonun hangi satırlarında olduğunu gösterir. Bu bölüm 11. bölümün temelini kuruyor; indeks tiplerini ve çeşitlerini sonraki sayfalar anlatıyor."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında "İşlemlerim" ekranı, bir hesabın işlemlerini listeliyor. Tabloda 5.000 hesabın 200.000 işlemi var ve ekran yavaş açılıyor.
+</Senaryo>
+
+<Sql id="11.1/kurulum" title="200.000 işlem" caption="Örnek tutarlı sonuç versin diye paralel tarama kapatıldı." />
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 11. bölümündeki on iki alt bölümün on biri burada; indeksler hem DBA işinin hem mülakatların merkezinde. Yalnızca 11.11 (İndeksler ve Collation) menüde yok: collation 23. bölümde ayrıca anlatılıyor, metin aramada indeks için gereken `text_pattern_ops` da 9.7'de geçti.
+</Derin>
+
+## İndeks yokken
+
+Bir hesabın işlemlerini istediğimizde PostgreSQL'in elinde tek yol var: bütün satırları okuyup her birinin hesap_id'sine bakmak. Buna **sıralı tarama** (Seq Scan) denir. `EXPLAIN ANALYZE` sorguyu çalıştırır ve gerçekte ne yapıldığını gösterir:
+
+<Sql id="11.1/indekssiz" title="hesap_id = 42, indeks yok" caption="40 satır bulmak için 200.000 satır okundu; 199.960'ı filtrede elendi." />
+
+## İndeks oluşturmak
+
+`CREATE INDEX ad ON tablo (kolon)` kolonun değerlerini sıralı tutan ayrı bir yapı kurar. Aynı sorgu artık indeksten başlar:
+
+<Sql id="11.1/olustur" title="hesap_id üzerinde indeks" caption="İndeks 40 satırın yerini buldu; tablodan yalnızca o satırların bulunduğu 40 sayfa okundu. Hiçbir satır filtrede elenmedi." />
+
+Burada plan "Bitmap" ile başlayan iki adımdan oluşuyor: önce indeksten satırların yerleri toplanıyor, sonra tablo sayfaları sırayla okunuyor. Bu tarama çeşidini 11.5 anlatıyor.
+
+İndeksi oluşturduktan sonra sorguyu değiştirmek gerekmedi. Hangi indeksin kullanılacağına **planlayıcı** (planner) karar verir; uygulama yalnızca sorguyu yazar.
+
+## İndeks var ama kullanılmıyor
+
+Planlayıcı indeksi her zaman seçmez. Koşula tablonun büyük bölümü uyuyorsa, indeksten satır satır gitmek tabloyu baştan sona okumaktan daha pahalıdır:
+
+<Sql id="11.1/cok-satir" title="hesap_id > 100" caption="Satırların yaklaşık %98'i bu koşula uyuyor; planlayıcı indeksi değil sıralı taramayı seçti." />
+
+Bu bir hata değildir. Planlayıcı tablodaki değerlerin dağılımını `ANALYZE` ile topladığı istatistiklerden bilir. İstatistikler eskiyse (örneğin büyük bir yüklemeden hemen sonra) yanlış karar verebilir; bu durumda önce `ANALYZE tablo` çalıştırılır.
+
+## İndeksin bedeli
+
+İndeks bedava değildir:
+
+<Sql id="11.1/boyut" title="Diskte kapladığı yer" caption="İki indeks birlikte tablonun yarısı kadar yer tutuyor." />
+
+- **Disk ve bellek:** Her indeks diskte ve önbellekte yer kaplar.
+- **Yazma maliyeti:** Her INSERT, UPDATE ve DELETE, tablonun yanında bütün indeksleri de günceller. Beş indeksli bir tabloya bir satır eklemek altı yere yazmak demektir.
+- **Bakım:** İndeksler zamanla şişer (bloat) ve VACUUM'a iş çıkarır (24. bölüm).
+
+Bu yüzden "her kolona indeks" değil, **sık çalışan sorguların ihtiyaç duyduğu** indeksler kurulur. Kullanılmayan indeksleri bulmayı 11.12 anlatıyor.
+
+<Tuzak>
+**Çalışan bir tabloda düz CREATE INDEX.** `CREATE INDEX` indeks bitene kadar tabloya yazmayı engeller: okuma devam eder ama INSERT, UPDATE ve DELETE bekler. Büyük bir tabloda bu dakikalar sürebilir ve uygulama bu sürede para gönderemez. Üretimde `CREATE INDEX CONCURRENTLY` kullan:
+
+<Sql id="11.1/concurrently" title="CONCURRENTLY" caption="Komut bir şey döndürmez; indeks yazmalar sürerken oluşturuldu." />
+
+CONCURRENTLY tabloyu iki kez tarar ve daha uzun sürer; bir işlem bloğu (BEGIN … COMMIT) içinde çalıştırılamaz. Yarıda kalırsa geride **geçersiz** bir indeks bırakır; bu indeks yazmalarda güncellenir ama sorgularda kullanılmaz. Bittikten sonra kontrol et:
+
+<Sql id="11.1/gecerli" title="İndeksler geçerli mi" caption="indisvalid false olan bir indeks varsa DROP INDEX CONCURRENTLY ile silip yeniden oluştur." />
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- İndeks, aranan değerin hangi satırlarda olduğunu söyler; tablonun tamamını okumaktan kurtarır.
+- `EXPLAIN ANALYZE` ile bak: Seq Scan ve "Rows Removed by Filter" büyükse indeks eksik olabilir.
+- Koşula satırların çoğu uyuyorsa planlayıcı indeksi kullanmaz; bu doğru bir karardır.
+- İndeksler diskte yer kaplar ve her yazmayı yavaşlatır: yalnızca gerekenleri kur.
+- Üretimde `CREATE INDEX CONCURRENTLY`; bittikten sonra `indisvalid`'i kontrol et.
+</Ozet>
+
+<Mulakat>
+**"Bir kolona indeks ekledin ama sorgu hâlâ Seq Scan yapıyor. Hangi sebepler olabilir?"**
+
+"Önce koşulun ne kadar satır döndürdüğüne bakarım: satırların büyük bölümü dönüyorsa sıralı tarama gerçekten daha ucuzdur ve planlayıcı doğru seçmiştir. Sonra istatistiklere bakarım: tablo yeni yüklendiyse ANALYZE çalışmamış olabilir. Sorgunun indeksi kullanabilecek biçimde yazılıp yazılmadığını kontrol ederim: kolon bir fonksiyonun içindeyse (lower(email)) ya da farklı bir tiple karşılaştırılıyorsa (bigint kolon = 42.0) normal indeks kullanılamaz; ifade indeksi ya da tip düzeltmesi gerekir. LIKE '%x' gibi baştan joker içeren aramalar B-tree kullanamaz. Tablo çok küçükse sıralı tarama zaten en hızlısıdır. İndeks CONCURRENTLY ile oluşturulup yarıda kaldıysa geçersiz olabilir; pg_index.indisvalid'e bakarım. Son olarak EXPLAIN ANALYZE'daki tahmini satır sayısıyla gerçek satır sayısını karşılaştırırım; büyük fark istatistik sorununa işaret eder."
+</Mulakat>
+
+<Kaynak page="indexes-intro.html" label="11.1 Introduction" />
+
+<Gezinti id="11.1" />

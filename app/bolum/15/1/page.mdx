@@ -1,0 +1,90 @@
+export const metadata = {
+  title: "15.1 Paralel Sorgu Nasıl Çalışır",
+  description: "Gather düğümü ve işçi süreçler: Workers Planned ve Workers Launched, loops=3'ün anlamı (iki işçi ve lider), Partial ve Finalize Aggregate, işçi sayısının tablo boyutuna göre seçilmesi, işçi havuzu dolunca daha az işçi başlatılması, küçük tablolarda paralelliğin kullanılmaması ve ilgili ayarlar.",
+};
+
+<Baslik
+  id="15.1"
+  lead="Normalde bir sorguyu tek bir süreç çalıştırır: tabloyu baştan sona o okur, hesabı o yapar. Paralel sorguda PostgreSQL ek işçi süreçler (worker) başlatır, tabloyu onlar arasında paylaştırır ve sonuçları birleştirir. Büyük tabloları tarayan ve toplayan rapor sorguları, işlemci çekirdeği sayısına yakın oranda hızlanabilir."
+/>
+
+<Senaryo>
+**Cüzdan**'ın aylık raporu 2 milyon işlemi topluyor. Sunucuda boşta işlemci çekirdekleri var, ama tek bir sorgu yalnızca birini kullanıyor.
+</Senaryo>
+
+<Sql id="15.1/kurulum" title="2 milyon işlem" caption="Tablo 100 MB." />
+
+Bu bölüme kadar örneklerde planlar her çalıştırmada aynı çıksın diye paralelliği kapatıyorduk (`max_parallel_workers_per_gather = 0`). Bu bölümde açık.
+
+## Paralel bir plan
+
+<Sql id="15.1/paralel" title="Raporun planı" />
+
+Planı içeriden dışarıya okuyalım:
+
+1. **Parallel Seq Scan … loops=3:** tablo üç süreç arasında paylaşıldı. Her süreç tablonun bir bölümünü okudu. `actual rows=599993.33` **süreç başına ortalamadır** (14.1'deki loops kuralı): toplam yaklaşık 1,8 milyon satır.
+2. **Partial Aggregate … loops=3:** her süreç kendi okuduğu satırların toplamını ve sayısını ayrı ayrı hesapladı. Her biri 1 satır üretti.
+3. **Gather:** üç süreçten gelen 3 kısmi sonucu topladı (`actual rows=3`).
+4. **Finalize Aggregate:** 3 kısmi sonucu birleştirip asıl sonucu verdi.
+
+Neden 3 süreç? **Workers Planned: 2** ve **Workers Launched: 2**: iki işçi başlatıldı. Üçüncü süreç, sorguyu çalıştıran asıl süreçtir, yani **lider** (leader). Lider de, işçilerden sonuç beklerken boş durmamak için taramaya katılır.
+
+Aynı sorgu paralellik kapalıyken:
+
+<Sql id="15.1/tek-surec" title="Tek süreç" caption="Tek bir Seq Scan, 1.799.980 satırın hepsini tek süreç okudu." />
+
+Gather düğümünün altındaki her şey paralel çalışır; üstündeki her şey yalnızca liderde. Planda **Gather** (ya da sıralı sonuç gerektiğinde **Gather Merge**) görmüyorsan sorgu paralel değildir.
+
+## Kaç işçi?
+
+Ayarlar:
+
+<Sql id="15.1/ayarlar" title="Paralellik ayarları" />
+
+- **max_parallel_workers_per_gather** (2): bir Gather düğümünün en fazla kaç işçi kullanabileceği. Sorgu başına sınır budur.
+- **max_parallel_workers** (8): bütün sunucuda aynı anda çalışabilecek paralel işçi sayısı.
+- **max_worker_processes** (8): bütün arka plan süreçlerinin (paralel işçiler dahil) üst sınırı; değiştirmek yeniden başlatma ister.
+- **min_parallel_table_scan_size** (1024 × 8 kB = 8 MB): bundan küçük tablolar için paralel tarama düşünülmez.
+- **parallel_setup_cost**, **parallel_tuple_cost**: işçi başlatmanın ve işçiden lidere satır taşımanın planlayıcıdaki maliyeti.
+
+İşçi sayısı tablo boyutuna göre seçilir: kabaca tablo boyutu min_parallel_table_scan_size'ın her **3 katında** bir işçi daha (8 MB → 1, 24 MB → 2, 72 MB → 3…). Sınırı kaldırınca 100 MB'lık tablomuz için:
+
+<Sql id="15.1/dort" title="max_parallel_workers_per_gather = 8" caption="Workers Planned: 3. Sınır 8 olsa da tablo boyutu 3 işçiye yetiyor." />
+
+Küçük tablolar hiç paralel taranmaz; işçi başlatmanın maliyeti kazançtan büyüktür:
+
+<Sql id="15.1/kucuk" title="2,5 MB'lık tablo" caption="Gather yok: tek süreç." />
+
+<Tuzak>
+**Planlanan işçilerin hepsinin başlayacağını sanmak.** İşçiler sorgu **çalışmaya başladığında** havuzdan alınır. Havuzda o an yeterince boş işçi yoksa sorgu daha az işçiyle, hatta hiç işçi olmadan çalışır. Havuzu bir işçiyle sınırlayarak bunu taklit edelim:
+
+<Sql id="15.1/havuz" title="max_parallel_workers = 1" caption="Workers Planned: 2, Workers Launched: 1. Tablo 3 değil 2 süreçle okundu." />
+
+Sorgu hata vermez, yalnızca beklenenden yavaş çalışır. Yoğun saatlerde birçok rapor aynı anda paralel çalışmak isterse havuz dolar ve sonradan gelenler işçisiz kalır; aynı sorgu bazen 5 saniye, bazen 15 saniye sürer. Yavaş bir paralel sorguda **Workers Launched**'ı **Workers Planned** ile karşılaştır. Sık sık daha az işçi başlıyorsa max_parallel_workers ve max_worker_processes'i çekirdek sayısına göre gözden geçir (19. bölüm).
+</Tuzak>
+
+## Paralellik ne zaman değmez?
+
+- **Az satır döndüren hızlı sorgular:** indeksle birkaç satır bulan bir sorgu için işçi başlatmak sorgudan uzun sürer. Planlayıcı bunu bilir ve paralel plan seçmez.
+- **Çok sayıda eşzamanlı küçük sorgu çalışan sistemler (OLTP):** çekirdekler zaten diğer oturumlarla meşguldür. Paralellik en çok, az sayıda büyük rapor sorgusu çalışan sistemlerde işe yarar.
+- **Disk darboğazı:** paralel işçiler işlemciyi paylaştırır; disk zaten tam hızda okuyorsa kazanç sınırlıdır.
+
+## Akılda kalsın
+
+<Ozet>
+- Paralel planın işareti **Gather** (ya da Gather Merge) düğümüdür; altındaki her şey işçilerde ve liderde, üstü yalnızca liderde çalışır.
+- loops = işçi sayısı + 1 (lider de çalışır); `actual rows` süreç başına ortalamadır.
+- Toplamalar iki adımda yapılır: her süreçte **Partial Aggregate**, liderde **Finalize Aggregate**.
+- İşçi sayısı tablo boyutuna ve `max_parallel_workers_per_gather`'a göre planlanır; küçük tablolar paralel taranmaz.
+- **Workers Launched**, Planned'dan az olabilir: işçi havuzu doluysa sorgu sessizce daha az işçiyle çalışır.
+</Ozet>
+
+<Mulakat>
+**"16 çekirdekli bir sunucuda büyük bir rapor sorgusu yalnızca 3 süreçle çalışıyor. Daha fazla çekirdek kullanmasını nasıl sağlarsın? Riski ne?"**
+
+"Önce EXPLAIN ANALYZE ile Workers Planned ve Workers Launched'a bakarım. Planned 2 ise sınır büyük ihtimalle max_parallel_workers_per_gather'ın varsayılan değeri 2'dir; Planned yüksek ama Launched düşükse havuz (max_parallel_workers ya da max_worker_processes) doludur. Yalnızca bu rapor için oturumda SET max_parallel_workers_per_gather = 8 yapabilirim; tablo boyutu da işçi sayısını sınırlar, gerekirse ALTER TABLE … SET (parallel_workers = 8) ile tablo bazında belirtirim. Riski: her işçi ayrı bir süreç ve kendi work_mem'ini kullanır; 8 işçili bir sıralama 8 kat bellek harcayabilir. Ayrıca bir sorgu 8 çekirdeği kaplarsa aynı anda çalışan diğer sorgular yavaşlar. Bu yüzden genel varsayılanları düşük tutar, yüksek paralelliği yalnızca rapor oturumlarına ya da rapor sunucusuna veririm. max_parallel_workers'ı da çekirdek sayısını aşmayacak şekilde ayarlarım."
+</Mulakat>
+
+<Kaynak page="how-parallel-query-works.html" label="15.1 How Parallel Query Works" />
+
+<Gezinti id="15.1" />

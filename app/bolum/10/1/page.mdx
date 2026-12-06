@@ -1,0 +1,91 @@
+export const metadata = {
+  title: "10.1 Tip Dönüşümüne Genel Bakış",
+  description: "PostgreSQL'in tiplere sıkı bakması, tırnaklı sabitlerin unknown tipi, CAST ve :: ile açık dönüşüm, int ile bigint ve numeric arasında örtük dönüşüm, bigint kolonu 4242.0 ile karşılaştırınca indeksin kullanılmaması.",
+};
+
+<Baslik
+  id="10.1"
+  lead="Bir sorguda farklı tipler buluştuğunda (metin ile sayı, tamsayı ile ondalık) PostgreSQL ya birini diğerine çevirir ya da hata verir. Bu bölüm, hangisini neden yaptığını anlatıyor. Kural az, ama sonuçları günlük sorgularda sık görülür."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun gönderi tablosunda id `bigint`, takip kodu ve posta kodu ise `text`. Farklı ekiplerin yazdığı sorgular bu tipleri karıştırıyor: biri takip koduna sayı ekliyor, bir uygulama id'yi ondalıklı sayı olarak gönderiyor.
+</Senaryo>
+
+<Sql id="10.1/kurulum" title="10.000 gönderi" caption="Posta kodu 0 ile başlayabildiği için metin olarak saklanıyor." />
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 10. bölümü altı alt bölümden oluşuyor. Burada günlük işte ve mülakatlarda karşılaşılan dördü var: 10.1 genel bakış, 10.3 fonksiyonlar, 10.4 değer saklama, 10.5 UNION ve CASE. 10.2 (operatörler) 10.3 ile aynı mantıkla çalışır; 10.6 (SELECT çıktı kolonları) pratikte nadiren sorun çıkarır. Bu ikisi menüde yer almıyor.
+</Derin>
+
+## PostgreSQL tiplere sıkı bakar
+
+Bazı veritabanları metinle sayıyı toplarken metni kendiliğinden sayıya çevirir. PostgreSQL, bir kolonun tipini **tahmin ederek değiştirmez**. Metin bir kolona sayı eklemeye çalışmak hata verir:
+
+<Sql id="10.1/tip-hata" title="Takip koduna 1 eklemek" caption="text + integer diye bir operatör yok. Hata mesajının ipucu (HINT) açık dönüşüm eklemeyi öneriyor." />
+
+Bu sıkılık can sıkıcı görünebilir ama hataları erken yakalar: "HK-5" + 1'in anlamlı bir cevabı yoktur.
+
+## Tırnaklı sabitler: unknown
+
+Tırnak içinde yazılan bir sabitin (`'42'`) başta belli bir tipi yoktur; tipi `unknown`'dır. PostgreSQL ona, **kullanıldığı yere uyan** tipi verir. Bir sayıyla toplanırsa sayı, bir tarih kolonuyla karşılaştırılırsa tarih olur:
+
+<Sql id="10.1/bilinmeyen" title="'42' + 1" caption="'42' bir tamsayıyla toplandığı için integer oldu: 43. kg numeric olduğu için '0.5' de numeric oldu." />
+
+Bu yüzden `WHERE tarih = '2026-12-07'` ya da `WHERE id = '42'` sorunsuz çalışır. Ama iki tarafın da tipi belli değilse PostgreSQL seçemez:
+
+<Sql id="10.1/bilinmeyen-hata" title="'1' + '2'" caption="Sayı mı toplanacak, tarih mi, başka bir şey mi? Birden fazla + operatörü uyuyor; PostgreSQL tahmin etmiyor." />
+
+## Açık dönüşüm
+
+Tipi kendin belirtmek için üç yazım var; üçü de aynı işi yapar:
+
+- `CAST(değer AS tip)`: SQL standardı.
+- `değer::tip`: PostgreSQL'e özgü, kısa.
+- `tip 'değer'`: yalnızca tırnaklı sabitler için.
+
+<Sql id="10.1/acik" title="Üç yazım" caption="Posta kodu sayıya çevrilince baştaki 0 kayboldu: 06100 → 6100. Dönüşüm bilgi kaybettirebilir." />
+
+## Örtük dönüşüm
+
+Bazı dönüşümler güvenlidir ve PostgreSQL bunları kendiliğinden yapar. Sayılarda yön hep "daha geniş" tipe doğrudur: `integer` → `bigint` → `numeric` → `double precision`:
+
+<Sql id="10.1/ortuk" title="Karışık tiplerle işlem" caption="Sonuç her zaman iki taraftan daha geniş olanın tipinde." />
+
+Ters yöne (numeric'ten integer'a, metinden sayıya) kendiliğinden geçilmez; ondalık kısım ya da metnin anlamı kaybolabileceği için açıkça istenmesi gerekir.
+
+<Tuzak>
+**Kolonu yanlış tiple karşılaştırıp indeksi kaybetmek.** id bir bigint ve primary key indeksi var. `id = 4242` indeksi kullanır:
+
+<Sql id="10.1/indeks-dogru" title="WHERE id = 4242" />
+
+Uygulama aynı değeri `4242.0` olarak gönderirse sabit numeric olur. Örtük dönüşüm "daha geniş tipe" doğru yapıldığı için PostgreSQL sabiti değil, **kolonu** numeric'e çevirir. bigint üzerine kurulmuş indeks numeric bir ifade için kullanılamaz; bütün tablo okunur:
+
+<Sql id="10.1/indeks-yanlis" title="WHERE id = 4242.0" caption="Filter satırında (id)::numeric: dönüşüm her satırda kolona uygulandı." />
+
+Tırnaklı `'4242'` ise sorun çıkarmaz: unknown sabit kolonun tipine (bigint) çevrilir ve indeks kullanılır:
+
+<Sql id="10.1/indeks-metin" title="WHERE id = '4242'" caption="Index Cond: '4242'::bigint. Dönüşüm kolona değil sabite yapıldı." />
+
+Kural: dönüşümü **sabite** yap, kolona değil. Bir sorgu beklenenden yavaşsa EXPLAIN çıktısında kolonun önünde `::` olup olmadığına bak.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL bir kolonun tipini kendiliğinden değiştirmez; uymayan tipler hata verir.
+- Tırnaklı sabitler `unknown` başlar ve kullanıldığı yerin tipini alır.
+- Açık dönüşüm: `CAST(x AS tip)`, `x::tip`, `tip 'sabit'`.
+- Örtük dönüşüm sayılarda daha geniş tipe doğrudur: integer → bigint → numeric → double precision.
+- Kolon yanlış tiple karşılaştırılırsa kolon dönüştürülür ve indeks kullanılamaz. Dönüşümü sabite yap.
+</Ozet>
+
+<Mulakat>
+**"Bir sorgu geliştirme ortamında hızlı, uygulamadan gelince yavaş. EXPLAIN'de Seq Scan ve Filter: ((user_id)::numeric = …) görüyorsun. Ne oluyor?"**
+
+"user_id bigint ama uygulama değeri numeric olarak gönderiyor; bazı sürücüler ve ORM'ler sayıları ondalıklı tip olarak bağlar. PostgreSQL karşılaştırmayı daha geniş tipte yapmak için kolonu numeric'e çeviriyor, bu yüzden user_id üzerindeki indeks kullanılamıyor ve her satır okunuyor. Elle denediğimde 42 yazdığım için sabit integer oluyor ve indeks kullanılıyor; fark buradan geliyor. Çözüm uygulama tarafında parametrenin tipini kolonla aynı yapmak (long ya da bigint olarak bağlamak) ya da sorguda sabiti açıkça çevirmek: user_id = $1::bigint. Kolonu çeviren bir ifade indeksi kurmak yerine tipi düzeltmeyi tercih ederim."
+</Mulakat>
+
+<Kaynak page="typeconv-overview.html" label="10.1 Overview" />
+
+<Gezinti id="10.1" />

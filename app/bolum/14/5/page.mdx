@@ -1,0 +1,79 @@
+export const metadata = {
+  title: "14.5 Dayanıklılığı Azaltan Ayarlar",
+  description: "Çökmeye dayanıklılıktan vazgeçerek hız kazanmak: UNLOGGED tablolar ve WAL karşılaştırması, çökmeden sonra boşalmaları ve replikaya gitmemeleri, SET LOGGED'ın bedeli, synchronous_commit = off ve fsync = off'un farkı.",
+};
+
+<Baslik
+  id="14.5"
+  lead="PostgreSQL varsayılan olarak her COMMIT edilmiş değişikliğin bir elektrik kesintisinden ya da çökmeden sağ çıkmasını garanti eder. Bunun bedeli diske yazmaktır. Bazı veriler bu garantiye ihtiyaç duymaz: yeniden üretilebilen ara tablolar, test veritabanları. Bu bölüm, hangi garantiden ne kazanç karşılığında vazgeçilebileceğini ve hangisinden asla vazgeçilmemesi gerektiğini gösteriyor."
+/>
+
+<Senaryo>
+**Martı Otel** her gece kanal yöneticisinden 200.000 satırlık fiyat listesi indiriyor. Liste önce bir ara tabloya yükleniyor, kontrol ediliyor, sonra asıl tabloya aktarılıyor. Ara tablodaki veri her zaman yeniden indirilebilir.
+</Senaryo>
+
+<Sql id="14.5/kurulum" title="Sunucunun ayarları" caption="Varsayılanlar: synchronous_commit on, fsync on." />
+
+## UNLOGGED tablolar
+
+Normal bir tabloya her yazma önce WAL'a yazılır (14.4). Çökmeden sonra PostgreSQL tabloları WAL'dan kurtarır. Ara tabloya fiyatları yükleyelim:
+
+<Sql id="14.5/logged" title="Normal tablo" caption="14 MB WAL." />
+
+`CREATE UNLOGGED TABLE` ile oluşturulan tabloya yazmalar WAL'a yazılmaz:
+
+<Sql id="14.5/unlogged" title="UNLOGGED tablo" caption="0 bayt WAL. Aynı 200.000 satır." />
+
+<Sql id="14.5/kalicilik" title="pg_class.relpersistence" />
+
+WAL yazılmadığı için yükleme daha hızlıdır ve diske, replikaya, WAL arşivine giden veri azalır. Karşılığında iki şeyden vazgeçilir:
+
+- **Çökmeden sonra tablo boşalır.** Sunucu düzgün kapanmadan durursa (elektrik kesintisi, işletim sisteminin süreci öldürmesi) PostgreSQL UNLOGGED tabloları açılışta boşaltır. Düzgün bir yeniden başlatmada veri korunur.
+- **Replikaya gitmez.** Yedek sunucularda UNLOGGED tablonun yalnızca tanımı vardır, verisi yoktur; orada okunamaz. WAL tabanlı yedekler de veriyi içermez.
+
+Bu yüzden UNLOGGED yalnızca **kaybolursa yeniden üretilebilen** veri içindir: ara yükleme tabloları, hesaplanmış önbellek tabloları, oturum verileri.
+
+<Tuzak>
+**"Yükleme bitti, şimdi kalıcı yapayım" demek.** UNLOGGED tabloyu sonradan normal tabloya çevirmek mümkün, ama bedava değil:
+
+<Sql id="14.5/set-logged" title="ALTER TABLE … SET LOGGED" caption="14 MB WAL: bütün tablo bir kerede WAL'a yazıldı." />
+
+Replikasyonun ve kurtarmanın çalışabilmesi için tablonun tamamı WAL'a yazılır; kazandığın WAL'ı sonradan ödersin. Üstelik bu işlem tabloyu ACCESS EXCLUSIVE ile kilitler (13.3). Veri sonunda kalıcı olacaksa, ara tabloyu UNLOGGED tut ama kontrolden sonra veriyi **asıl (normal) tabloya** INSERT ile aktar; ara tabloyu kalıcıya çevirme.
+</Tuzak>
+
+## synchronous_commit = off
+
+Normalde COMMIT, işlemin WAL kaydı diske yazılana kadar bekler. `synchronous_commit = off` ile COMMIT beklemeden döner; WAL kısa bir süre sonra (en fazla `wal_writer_delay`'in birkaç katı, varsayılanla yaklaşık 600 ms) arka planda yazılır:
+
+<Sql id="14.5/sync-commit" title="Oturum için kapatmak" />
+
+Ne kaybedilir: çökme anında **son birkaç yüz milisaniyede COMMIT edilmiş** işlemler. Veritabanı bozulmaz, tutarlı kalır; yalnızca o son işlemler hiç olmamış gibi olur. Bu ayar oturum başına, hatta işlem başına (`SET LOCAL`) değiştirilebilir. Tıklama kayıtları, log satırları gibi birkaçının kaybolması önemsiz olan ama çok sık yazılan veriler için iyi bir seçimdir. Ödeme ve rezervasyon işlemleri için asla.
+
+## fsync = off: asla üretimde
+
+`fsync = off`, PostgreSQL'in verinin gerçekten diske yazıldığından emin olmasını tamamen kapatır. synchronous_commit'ten çok farklıdır: çökme anında yalnızca son işlemler kaybolmaz, **veritabanının tamamı bozulabilir** ve kurtarılamayabilir. `full_page_writes = off` da benzer bir risk taşır. Doküman bunları yalnızca, çökerse baştan kurulacak veritabanları için önerir: örneğin her çalıştırmada sıfırdan oluşturulan bir test veritabanı. Üretimde görürsen alarm sebebidir.
+
+| Ayar | Çökmede ne kaybolur | Nerede |
+|---|---|---|
+| UNLOGGED tablo | o tablonun bütün verisi | ara ve önbellek tabloları |
+| synchronous_commit = off | son ~600 ms'nin COMMIT'leri | log, tıklama kayıtları |
+| fsync = off | **bütün veritabanı** | yalnızca atılabilir test ortamı |
+
+## Akılda kalsın
+
+<Ozet>
+- UNLOGGED tablolar WAL üretmez: hızlıdır ama çökmede boşalır ve replikaya gitmez. Yalnızca yeniden üretilebilen veri için kullan.
+- UNLOGGED tabloyu SET LOGGED ile kalıcıya çevirmek bütün tabloyu WAL'a yazar; veriyi asıl tabloya INSERT ile aktar.
+- `synchronous_commit = off` yalnızca son birkaç yüz milisaniyenin COMMIT'lerini riske atar, veritabanını değil; işlem başına seçilebilir.
+- `fsync = off` ve `full_page_writes = off` bütün veritabanını riske atar; üretimde asla.
+</Ozet>
+
+<Mulakat>
+**"Uygulama saniyede binlerce olay kaydı (event log) yazıyor ve veritabanı diske yazmaya yetişemiyor. Olayların birkaçı kaybolsa sorun değil. Ne önerirsin?"**
+
+"Önce kaybın kabul edilebilir sınırını netleştiririm: 'birkaç olay' ile 'bir günün olayları' çok farklı. Birkaç yüz milisaniyelik kayıp kabul edilebilirse, olay yazan işlemlerde SET LOCAL synchronous_commit = off kullanırım; böylece COMMIT diske yazmayı beklemez ve aynı sunucudaki ödeme gibi kritik işlemler tam dayanıklı kalır. Ayrıca olayları tek tek değil toplu INSERT ile ya da COPY ile yazarım. Olaylar başka bir yere işlenip atılacak geçici veriyse, ara tabloyu UNLOGGED yapmayı düşünürüm, ama çökmede tablonun tamamen boşalacağını ve replikada görünmeyeceğini ekiple konuşurum. fsync'i kapatmayı hiçbir koşulda önermem; o, veritabanının tamamını riske atar. Sorun devam ederse disk kapasitesine, checkpoint ayarlarına ve WAL'ın ayrı bir diske alınmasına bakarım."
+</Mulakat>
+
+<Kaynak page="non-durability.html" label="14.5 Non-Durable Settings" />
+
+<Gezinti id="14.5" />

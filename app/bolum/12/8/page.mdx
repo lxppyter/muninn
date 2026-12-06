@@ -1,0 +1,85 @@
+export const metadata = {
+  title: "12.8 Test ve Hata Ayıklama",
+  description: "ts_debug ile bir metnin her parçasının hangi türde ayrıştırıldığını, hangi sözlükten geçtiğini ve hangi sözcüğe dönüştüğünü görmek; 12.1'deki Türkçe kök sorununun çözümü, kelime türleri, ts_lexize ile tek sözlüğü denemek, yalnızca durdurma kelimesinden oluşan arama ve numnode.",
+};
+
+<Baslik
+  id="12.8"
+  lead="Tam metin arama beklenmedik bir sonuç verdiğinde, hata genellikle bir kelimenin beklediğinden farklı bir sözcüğe dönüşmesidir. ts_debug, bir metnin to_tsvector içinde geçtiği her adımı tablo olarak gösterir: metin hangi parçalara ayrıldı, her parça hangi türde, hangi sözlüklere soruldu ve sonunda hangi sözcük oldu."
+/>
+
+<Senaryo>
+**Patili Veteriner**'e geri dönüyoruz. 12.1'de turkish yapılandırmasıyla "aşı" araması "Aşılar" yazan notu bulamamıştı. Şimdi nedenini adım adım göreceğiz.
+</Senaryo>
+
+## ts_debug: belgenin yolculuğu
+
+<Sql id="12.8/belge" title="ts_debug('turkish', …)" caption="Her satır metnin bir parçası. blank türündekiler (boşluk, noktalama) hiçbir sözlüğe gitmedi." />
+
+Kolonlar:
+
+- **tur:** ayrıştırıcının parçaya verdiği tür. 'Karma' yalnızca ASCII harflerden oluştuğu için asciiword, 'aşısı' Türkçe harf içerdiği için word.
+- **parca:** metinden kesilen parça.
+- **sozlukler:** yapılandırmanın bu tür için tanımladığı sözlük zinciri (12.6).
+- **sozcuk:** sonuç. tsvector'e bu girer.
+
+Sorunun yarısı burada: **aşılar → aşı**, **aşısı → aşıs**. Diğer yarısı sorguda. Sorgu kelimesini de aynı şekilde incele:
+
+<Sql id="12.8/sorgu" title="Aranan kelime: aşı" caption="aşı → aş." />
+
+Belgede 'aşı', sorguda 'aş'. Eşleşme bu yüzden olmadı. Kök bulucu, kelimenin sonundaki 'ı'yı bir ek sandı ve kesti; 'aşılar'da ise '-lar' ekini kesti ve 'aşı' bıraktı.
+
+## ts_lexize: tek sözlüğü denemek
+
+Bir sözlüğün bir kelime ailesine nasıl davrandığını toplu görmek için ts_lexize'ı bir listeyle çağır:
+
+<Sql id="12.8/lexize" title="aşı ailesi, turkish_stem" caption="Aynı kelimenin dört hâli üç farklı sözcüğe dönüştü." />
+
+Bir arama yapılandırmasını canlıya çıkarmadan önce yapılacak test budur: verindeki en önemli 20–30 kelimeyi çekimli hâlleriyle bu sorguya ver ve aynı sözcüğe inip inmediklerine bak. Türkçe kök bulucu bu testi geçemediği için 12.6'da kök bulmayan tr_arama yapılandırmasını kurduk.
+
+## Kelime türleri
+
+Ayrıştırıcı yalnızca kelime değil, e-posta, sayı, tireli kelime gibi türler de tanır:
+
+<Sql id="12.8/turler" title="Karışık bir not" caption="E-posta tek parça. Tireli kelime hem bütün hâliyle hem parçalarıyla. Tarih ise üç ayrı sayıya bölündü: 2026, -03, -02." />
+
+Bu tablodan üç ders çıkar:
+
+- 12.6'daki `ALTER MAPPING FOR word, hword, ...` satırındaki adlar buradaki **tur** kolonudur. Hangi türlerin sözlük zincirinden geçeceğini oradan seçtik.
+- "kuduz" diye arayan kuduz-aşısı yazılmış notu bulur, çünkü tireli kelimenin parçaları da ayrıca saklanır.
+- Tarihler, kod numaraları gibi değerler beklenmedik biçimde bölünebilir. Bu tür değerleri tam metin aramayla değil, ayrı kolonlarda ve normal indekslerle ara.
+
+<Tuzak>
+**Kullanıcının yalnızca durdurma kelimesi yazması.** Kullanıcı arama kutusuna "için ve" yazdı:
+
+<Sql id="12.8/yalniz-durdurma" title="Yalnızca durdurma kelimeleri" caption="Sorgu boş, düğüm sayısı 0. Belgede iki kelime de olduğu hâlde eşleşme yok." />
+
+Durdurma kelimeleri sorgudan atılınca geriye hiçbir şey kalmadı. Boş sorgu hiçbir belgeyle eşleşmez; kullanıcı da "hiç sonuç yok" görür ve nedenini anlamaz. `numnode`, bir sorgudaki düğüm (sözcük ve operatör) sayısını verir; 0 ise sorgu boştur:
+
+<Sql id="12.8/numnode" title="Dört arama" caption="'ve' ve 'için ve' boş. 'bir' turkish listesinde olmadığı için kaldı." />
+
+Uygulamada sorguyu çalıştırmadan önce `numnode(sorgu) = 0` kontrolü yap ve kullanıcıya "Daha belirgin bir kelime yazın" de. Hangi kelimelerin durdurma listesinde olduğunu da tahmin etme, test et: 'bir' gibi çok sık bir kelime turkish listesinde yok.
+</Tuzak>
+
+## psql'de
+
+psql'de `\dF` yapılandırmaları, `\dF+ tr_arama` bir yapılandırmanın tür ve sözlük eşleşmesini, `\dFd` sözlükleri listeler. Yapılandırmanın kendisini görmek için bunlar, bir metnin nasıl işlendiğini görmek için ts_debug kullanılır.
+
+## Akılda kalsın
+
+<Ozet>
+- Arama beklenmedik sonuç veriyorsa hem belgeyi hem sorgu kelimesini `ts_debug` ile incele; sorun genellikle ikisinin farklı sözcüğe dönüşmesidir.
+- Bir yapılandırmayı canlıya çıkarmadan önce önemli kelimeleri çekimli hâlleriyle `ts_lexize`'a ver; aynı sözcüğe inmiyorlarsa o sözlüğü kullanma.
+- Ayrıştırıcı tarihleri, kodları beklenmedik parçalara böler; bu değerleri tam metin aramayla değil, ayrı kolon ve normal indeksle ara.
+- Yalnızca durdurma kelimesinden oluşan arama boş sorgudur ve hiçbir şey bulmaz; `numnode(sorgu) = 0` kontrolüyle kullanıcıya söyle.
+</Ozet>
+
+<Mulakat>
+**"Kullanıcı 'aradığım kelime metinde açıkça geçiyor ama arama bulmuyor' diyor. Adım adım nasıl incelersin?"**
+
+"Önce kullanıcının yazdığı arama metnini ve bulunması gereken satırı alırım. Belgenin tsvector'üne bakarım: kelime orada hangi sözcük olarak saklanmış? Sonra sorguyu aynı yapılandırmayla tsquery'ye çevirip yazdırırım. İkisi farklıysa ts_debug ile her iki tarafı ayrı ayrı incelerim: kelime hangi türde ayrıştırılmış, hangi sözlükten geçmiş, hangi sözcüğe dönmüş. En sık sebepler: belge ve sorgunun farklı yapılandırmalarla üretilmesi, kök bulucunun aynı kelimenin farklı hâllerini farklı köklere indirmesi, büyük-küçük harf ya da aksan farkı ve tsvector'ün yapılandırma değişmeden önce üretilmiş olması. Sorgu boş çıkıyorsa kullanıcı yalnızca durdurma kelimesi yazmıştır. Sorunu bulunca düzeltmeyi bir test listesine eklerim; o kelime çiftleri her yapılandırma değişikliğinde yeniden denenir."
+</Mulakat>
+
+<Kaynak page="textsearch-debugging.html" label="12.8 Testing and Debugging Text Search" />
+
+<Gezinti id="12.8" />

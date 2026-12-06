@@ -1,0 +1,83 @@
+export const metadata = {
+  title: "13.4 Uygulama Düzeyinde Tutarlılık Kontrolleri",
+  description: "Önce kontrol et, sonra ekle: iki işlemin aynı anda kontrolü geçip kuralı delmesi, üst satırı FOR UPDATE ile kilitleyerek kontrolü sıraya sokmak, Serializable alternatifi ve kuralı dışlama kısıtıyla (EXCLUDE) doğrudan veritabanına yazdırmak.",
+};
+
+<Baslik
+  id="13.4"
+  lead="Uygulamalar kuralların çoğunu şöyle uygular: önce veritabanına sor, kurala uyuyorsa yaz. Tek kullanıcıda bu doğrudur. Aynı anda iki kullanıcı olduğunda ikisi de kontrolü geçer ve ikisi de yazar. Bu bölüm, bu yarışı göstermeyi ve üç çözümü anlatıyor: kontrolü kilitle sıraya sokmak, Serializable kullanmak ve en iyisi, kuralı bir kısıtla veritabanına yazdırmak."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in iki kuralı var: bir veteriner günde **en fazla 3 ameliyat** yapar ve aynı veterinerin iki randevusu **çakışamaz**. Resepsiyonda iki görevli aynı anda kayıt yapıyor; onları dblink oturumları olarak kuruyoruz.
+</Senaryo>
+
+<Sql id="13.4/kurulum" title="Dr. Deniz'in 2 Mart'ta 2 ameliyatı var" />
+
+## Yarış: iki görevli, bir boş yer
+
+Dr. Deniz'in 2 Mart'ta bir ameliyatlık yeri kaldı. İki görevli aynı anda kayıt açtı ve kuralı kontrol etti:
+
+<Sql id="13.4/yaris-1" title="İkisi de saydı" caption="İkisi de 2 gördü: 3'ten az, kayıt yapılabilir." />
+
+İkisi de kaydetti:
+
+<Sql id="13.4/yaris-2" title="İkisi de ekledi ve COMMIT etti" caption="Dr. Deniz'in o gün 4 ameliyatı var. Kural delindi, hata yok." />
+
+Neden? Her görevli kontrolü yaptığı anda doğru bilgiyi gördü. Ama kontrol ile ekleme arasında diğerinin eklemesini göremedi, çünkü o henüz COMMIT edilmemişti. İki doğru kontrol birlikte yanlış sonuç verdi. 13.2'deki write skew'un aynısı; ama burada Read Committed'da bile oluyor.
+
+<Sql id="13.4/temizle" title="Fazla kayıtlar silindi" />
+
+## Çözüm 1: kontrolü kilitle sıraya sokmak
+
+Kural "bir veterinerin bir günü" ile ilgili. O hâlde kontrolden önce **veterinerin satırını** kilitleyelim. Aynı veterinere kayıt yapmak isteyen herkes önce bu kilidi almak zorunda; böylece kontroller sırayla yapılır:
+
+<Sql id="13.4/kilit-1" title="Görevli 1 kilitledi, saydı, ekledi; Görevli 2 kilidi istiyor" caption="resepsiyon2 bekliyor (Lock)." />
+
+Görevli 1 COMMIT edince Görevli 2 kilidi aldı ve saydı:
+
+<Sql id="13.4/kilit-2" title="Görevli 2 sırası gelince saydı" caption="3 gördü: yer yok. Kayıt yapmadı ve işlemi geri aldı. Dr. Deniz'in o gün 3 ameliyatı var." />
+
+Bunun çalışmasının sebebi: Read Committed'da her sorgu, başladığı andaki onaylanmış veriyi görür (13.2). Görevli 2'nin sayma sorgusu kilidi aldıktan **sonra** başladığı için Görevli 1'in eklemesini gördü.
+
+Bu kalıbın kuralları:
+
+- **Herkes aynı satırı kilitlemeli.** Kodda bir yer kilidi unutursa kural yine delinir. Kilidi tek bir fonksiyonda ya da saklı yordamda topla.
+- **Kilitlenen satır, kuralın "sahibi" olmalı:** burada veteriner. Kural bir hesabın toplamıyla ilgiliyse hesap satırı kilitlenir.
+- **Kilidi işlemin başında al,** sonra kontrol et ve yaz; işlemi kısa tut.
+
+## Çözüm 2: Serializable
+
+İşlemleri Serializable seviyesinde çalıştırmak (13.2) bu yarışı kilit yazmadan yakalar: ikinci COMMIT serileştirme hatasıyla reddedilir ve uygulama işlemi tekrar dener (13.5). Avantajı, kodun hiçbir yerinde kilidi hatırlamak gerekmemesidir; dezavantajı, bütün uygulamanın yeniden denemeye hazır olması gerekmesidir. Kurallar çok ve karmaşıksa Serializable, az ve belirginse satır kilidi daha basittir.
+
+<Tuzak>
+**Veritabanının kendisinin koyabileceği bir kuralı uygulamada kontrol etmek.** "Aynı veterinerin iki randevusu çakışamaz" kuralını uygulamada kontrol etmek, yukarıdaki yarışın aynısına açıktır. Ama bu kural bir **dışlama kısıtı** (exclusion constraint, 5.5) ile doğrudan tabloya yazılabilir: aynı veteriner için zaman aralıkları kesişemez.
+
+<Sql id="13.4/dislama" title="EXCLUDE USING gist (veteriner_id WITH =, zaman WITH &&)" caption="10:00–10:30 ve 10:30–11:00 yan yana; kesişmiyorlar." />
+
+<Sql id="13.4/dislama-hata" title="10:15–10:45 randevusu" />
+
+Kısıt, eşzamanlılığı kendisi halleder: iki oturum aynı anda çakışan randevu eklemeye çalışırsa ikincisi birincinin sonucunu bekler ve hata alır. Kilit unutulamaz, yarış yoktur, her uygulama ve her elle yapılan düzeltme aynı kurala uyar.
+
+Kural bir kısıtla ifade edilebiliyorsa (UNIQUE, dışlama, CHECK, yabancı anahtar) **her zaman** kısıtı tercih et. Uygulama kontrolünü yalnızca kullanıcıya güzel bir hata mesajı göstermek için tut. "Günde en fazla 3 ameliyat" gibi kısıtla yazılamayan kurallar için kilit ya da Serializable kullan.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- "Önce kontrol et, sonra yaz" eşzamanlı iki işlemde kendiliğinden yanlıştır: ikisi de kontrolü geçer, ikisi de yazar ve hata çıkmaz.
+- Kural bir kısıtla yazılabiliyorsa (UNIQUE, EXCLUDE, CHECK, FOREIGN KEY) kısıtı kullan; yarışı veritabanı çözer.
+- Kısıtla yazılamayan kurallar için kuralın sahibi olan satırı `FOR UPDATE` ile kilitle, sonra kontrol et ve yaz. Kodun her yeri aynı kilidi almalı.
+- Kilit yazmak istemiyorsan Serializable kullan ve serileştirme hatasında işlemi yeniden dene.
+- Çakışmaması gereken zaman aralıkları için `EXCLUDE USING gist (… WITH =, aralık WITH &&)`; btree_gist eklentisi gerekir.
+</Ozet>
+
+<Mulakat>
+**"Bir toplantı odası rezervasyon sisteminde aynı odaya aynı saat için iki rezervasyon oluşmuş. Kod rezervasyondan önce çakışma kontrolü yapıyor. Neden oldu, kalıcı çözüm ne?"**
+
+"İki kullanıcı aynı anda rezervasyon yaptı; ikisinin kontrolü de diğerinin henüz COMMIT edilmemiş kaydını göremedi ve ikisi de ekledi. Bu bir kontrol-sonra-yaz yarışı ve uygulama tarafında ne kadar dikkatli kontrol yapılırsa yapılsın tekrar eder. Kalıcı çözüm kuralı veritabanına yazmak: rezervasyonun zamanını tstzrange olarak saklar, btree_gist eklentisiyle EXCLUDE USING gist (oda_id WITH =, zaman WITH &&) kısıtı kurarım. Böylece aynı odanın kesişen iki rezervasyonu hiçbir yoldan eklenemez; eşzamanlı ekleme denemelerinde ikincisi hata alır. Kısıtı eklemeden önce mevcut çakışan kayıtları bulup temizlemem gerekir, yoksa kısıt oluşturulamaz. Uygulamadaki kontrolü kullanıcıya anlaşılır bir mesaj göstermek için bırakırım, ama asıl güvence kısıttır. Kısıt ihlali hatasını da yakalayıp kullanıcıya 'bu saat az önce doldu' derim."
+</Mulakat>
+
+<Kaynak page="applevel-consistency.html" label="13.4 Data Consistency Checks at the Application Level" />
+
+<Gezinti id="13.4" />

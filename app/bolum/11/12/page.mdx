@@ -1,0 +1,118 @@
+export const metadata = {
+  title: "11.12 İndeks Kullanımını İncelemek",
+  description: "Planlayıcı bir indeksi neden kullanır ya da kullanmaz: az satır ve çok satır, enable_seqscan ile test etmek, EXPLAIN'deki tahmini ve gerçek satır sayısı, bayat istatistik ve ANALYZE, pg_stat_user_indexes ile hiç kullanılmayan indeksleri bulmak.",
+};
+
+<Baslik
+  id="11.12"
+  lead="İndeks kurmak işin yarısı. Diğer yarısı, indeksin gerçekten kullanılıp kullanılmadığını ve neden kullanılmadığını bilmek. PostgreSQL her sorgu için olası planların maliyetini tahmin eder ve en ucuzunu seçer. Tahmin istatistiklere dayanır. Bu bölüm, bu kararı nasıl okuyacağını ve yanlış karar verdiğinde nereye bakacağını gösteriyor."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun gönderi tablosunda 200.000 satır ve üç indeks var: il, durum ve oluşturma zamanı. Ekip iki şikâyet getiriyor: "İndeks var ama sorgu kullanmıyor" ve "Dün hızlı olan sorgu bugün yavaş". Bir de soru: "Bu indekslerin hepsine gerçekten ihtiyacımız var mı?"
+</Senaryo>
+
+<Sql id="11.12/kurulum" title="200.000 gönderi, üç indeks" caption="Bursa'da yalnızca 200 gönderi var; İstanbul'da 100.000. default_statistics_target yükseltildi: ANALYZE her satırı okusun ve sayılar her çalıştırmada aynı çıksın." />
+
+## Az satır: indeks kullanılır
+
+<Sql id="11.12/az-satir" title="il = 'Bursa'" caption="200 satır için indeks kullanıldı; tablodan 200 sayfa okundu." />
+
+200.000 satırın 200'ü isteniyor. İndeks bu 200 satırın yerini doğrudan veriyor; tablonun geri kalanına dokunulmuyor.
+
+## Çok satır: indeks bilerek kullanılmaz
+
+Şimdi teslim edilmiş gönderileri isteyelim. Tablonun yüzde 90'ı:
+
+<Sql id="11.12/cok-satir" title="durum = 'teslim'" caption="durum üzerinde indeks var, ama tablo baştan sona okundu." />
+
+Bu bir hata değil, doğru karar. Satırların yüzde 90'ı isteniyorsa neredeyse her tablo sayfası zaten okunacak. İndeksi kullanmak işi azaltmaz, artırır: önce indeksi oku, sonra yine bütün tabloyu oku. Tabloyu baştan sona sırayla okumak (Seq Scan) en ucuz yoldur.
+
+Bunu kanıtlamak için planlayıcıyı indeks kullanmaya **zorlayabiliriz**. `enable_seqscan = off`, sıralı taramayı yasaklamaz ama çok pahalı gösterir; planlayıcı başka bir yol varsa onu seçer:
+
+<Sql id="11.12/zorla" title="Sıralı tarama kapalıyken" caption="İndeks kullanıldı, ama tablodan 1755 sayfa okundu. Tablonun toplam sayfa sayısı da 1755: yani tablonun tamamı yine okundu, üstüne indeks de okundu." />
+
+`enable_seqscan`, `enable_indexscan`, `enable_bitmapscan` gibi ayarlar **yalnızca test içindir**: "İndeksle olsaydı ne olurdu?" sorusunu cevaplar. Oturumda dene, sonra `RESET` ile geri al. Kalıcı olarak kapatılmaz.
+
+<Derin title="İndeks hangi oranda kullanılmaz?">
+Kesin bir yüzde yok. Karar satır sayısına, satırların tabloya nasıl dağıldığına, tablonun genişliğine ve `random_page_cost` gibi ayarlara (19. bölüm) bağlıdır. Kabaca: tablonun küçük bir kısmı isteniyorsa indeks, büyük bir kısmı isteniyorsa sıralı tarama, aradaki bölgede Bitmap Heap Scan (11.5) seçilir. Kuralı ezberlemek yerine EXPLAIN ANALYZE ile bak.
+</Derin>
+
+## EXPLAIN'deki tahmin
+
+Şimdiye kadar planları `COSTS OFF` ile, yani yalnızca gerçekte olanı göstererek çalıştırdık. Maliyetleri açınca planlayıcının **önceden ne tahmin ettiğini** de görürüz:
+
+<Sql id="11.12/tahmin" title="Tahmin ve gerçek yan yana" />
+
+İlk satırı parça parça okuyalım:
+
+- `cost=5.84..580.80`: planlayıcının maliyet birimiyle tahmini. İlk sayı ilk satırı döndürmeye kadar, ikinci sayı bütün satırlar için. Birimi saniye değildir; yalnızca planları birbiriyle karşılaştırmak için kullanılır.
+- `rows=200`: planlayıcının **tahmin ettiği** satır sayısı.
+- `width=8`: bir satırın tahmini ortalama genişliği (bayt).
+- `actual rows=200.00`: sorgu gerçekten çalışınca dönen satır sayısı.
+
+İnceleme yaparken en önemli karşılaştırma budur: **tahmini rows ile actual rows**. Burada ikisi de 200; planlayıcı durumu doğru biliyor. Bu iki sayı arasında büyük fark varsa, planlayıcı yanlış bilgiyle karar vermiştir ve seçtiği plan büyük ihtimalle kötüdür.
+
+<Tuzak>
+**İstatistikler bayatken sorguya güvenmek.** Bir gece toplu işlem, gönderilerin üçte birini 'iade' durumuna çekti. Tablonun otomatik ANALYZE'ı çalışmadı (bu örnekte kapalı; gerçekte büyük bir değişiklikten hemen sonra da henüz çalışmamış olabilir):
+
+<Sql id="11.12/bayat-kurulum" title="66.666 gönderi iade oldu" />
+
+<Sql id="11.12/bayat" title="durum = 'iade', istatistikler eski" caption="Tahmin rows=1, gerçek 66.666." />
+
+Planlayıcının bildiği son istatistikte 'iade' diye bir değer yok; bu yüzden "en fazla 1 satır gelir" diye tahmin etti ve tek satıra uygun planı seçti: Index Scan, yani her satır için indeksten tabloya tek tek gitmek. 66.666 satır için bu çok yavaş bir yoldur.
+
+ANALYZE istatistikleri tazeler:
+
+<Sql id="11.12/analyze" title="ANALYZE'dan sonra" caption="Tahmin ve gerçek artık aynı: 66.666. Plan da değişti: satırların yerleri önce toplanıyor, sonra tablo sayfaları sırayla okunuyor (Bitmap Heap Scan). İlk satırdaki DO, yalnızca bir sonraki örneğin indeks sayaçlarını hemen görebilmesi için." />
+
+"Dün hızlıydı, bugün yavaş" şikâyetinde ilk bakılacak yer burasıdır: EXPLAIN ANALYZE'da tahmini ve gerçek satır sayılarını karşılaştır. Fark büyükse önce `ANALYZE tablo` çalıştır. Büyük bir yüklemeden ya da toplu güncellemeden sonra ANALYZE'ı autovacuum'a bırakma, kendin çalıştır (24. bölüm).
+</Tuzak>
+
+## Hangi indeksler hiç kullanılmıyor?
+
+PostgreSQL her indeksin kaç kez tarandığını sayar. `pg_stat_user_indexes` görünümündeki `idx_scan` kolonu bu sayıdır:
+
+<Sql id="11.12/kullanim" title="İndeks başına tarama sayısı" caption="gonderi_olusturma hiç kullanılmadı ve 8792 kB yer kaplıyor." />
+
+Bu sayfadaki sorgular il indeksini 2, durum indeksini 3 kez kullandı. olusturma indeksi ise **hiç** kullanılmadı. Kullanılmayan bir indeks:
+
+- diskte ve yedeklerde yer kaplar,
+- her INSERT ve UPDATE'te yine de güncellenir, yani yazmaları yavaşlatır,
+- önbellekte işe yarar verilerin yerini alır.
+
+Bir indeksi silmeden önce şunlara dikkat et:
+
+- **Sayaçlar ne zamandan beri sayıyor?** Sunucu yeni açıldıysa ya da istatistikler sıfırlandıysa idx_scan küçük olabilir. Ayda bir çalışan bir rapor indeksi kullanıyor olabilir; en az bir tam iş döngüsünü bekle.
+- **Kural koyan indeksler silinmez.** Burada `gonderiler_pkey` da 0, ama o birincil anahtardır; aramada kullanılmasa da tekrar eden id'yi engeller. Benzersiz indeksler de böyledir.
+- **Yedek sunucular ayrı sayar.** Okuma sorguları bir replikaya gidiyorsa, indeks orada kullanılıyor olabilir; her sunucunun kendi sayacına bak.
+
+## İnceleme sırası
+
+Bir sorgu beklendiği gibi indeks kullanmıyorsa:
+
+1. `EXPLAIN ANALYZE` ile gerçek planı al. Tahmini rows ile actual rows'u karşılaştır.
+2. Fark büyükse `ANALYZE` çalıştır ve tekrar bak.
+3. Tahmin doğru ve sıralı tarama seçiliyorsa, sorgu tablonun büyük bir kısmını istiyor olabilir. `SET enable_seqscan = off` ile indeksli planı dene: gerçekten daha az iş mi yapıyor?
+4. İndeks hiç seçilemiyorsa sorgunun yazımına bak: kolon bir fonksiyonun içinde mi (11.7), tipler uyuyor mu (10.1), çok kolonlu indekste sıra doğru mu (11.3), kısmi indeksin koşulu tutuyor mu (11.8)?
+5. Test verisiyle karar verme. 100 satırlık bir tabloda PostgreSQL her zaman sıralı tarama seçer; plan ancak gerçek boyuttaki veriyle anlamlıdır.
+
+## Akılda kalsın
+
+<Ozet>
+- Planlayıcı en ucuz tahmini planı seçer; çok satır isteniyorsa indeksi bilerek kullanmaz.
+- `enable_seqscan = off` gibi ayarlar yalnızca "indeksle ne olurdu?" testi içindir.
+- EXPLAIN ANALYZE'da `rows=` (tahmin) ile `actual rows=` (gerçek) karşılaştırılır; büyük fark kötü planın en sık sebebidir.
+- Bayat istatistik yanlış tahmin demektir: büyük değişikliklerden sonra `ANALYZE` çalıştır.
+- `pg_stat_user_indexes.idx_scan` 0 olan indeksler silme adayıdır; birincil anahtar ve benzersiz indeksler hariç, yeterince uzun süre izledikten sonra.
+</Ozet>
+
+<Mulakat>
+**"Bir sorgu dün 50 ms'de çalışıyordu, bugün 30 saniye sürüyor. Kodda değişiklik yok. Nasıl incelersin?"**
+
+"Önce sorgunun bugünkü planını EXPLAIN (ANALYZE, BUFFERS) ile alırım. İlk baktığım şey, her düğümde tahmini satır sayısı ile gerçek satır sayısı arasındaki fark. Planlayıcı 1 satır bekleyip 60.000 satır aldıysa, tek satıra uygun bir plan seçmiştir; örneğin iç içe döngüyle birleştirme ya da satır satır indeks taraması. Bunun en sık sebebi bayat istatistiktir: gece bir toplu yükleme ya da güncelleme verinin dağılımını değiştirmiş, autovacuum henüz ANALYZE yapmamıştır. pg_stat_user_tables'tan last_analyze ve last_autovacuum ile n_mod_since_analyze değerlerine bakarım. ANALYZE çalıştırıp planı tekrar alırım; düzeldiyse toplu işin sonuna ANALYZE eklerim. Tahminler doğru ama plan yine kötüyse, eksik ya da silinmiş bir indeks, değişmiş bir ayar ya da veri büyüklüğünün bir eşiği geçmesi gibi sebeplere bakarım. pg_stat_statements varsa sorgunun ne zamandan beri yavaşladığını oradan da görürüm."
+</Mulakat>
+
+<Kaynak page="indexes-examine.html" label="11.12 Examining Index Usage" />
+
+<Gezinti id="11.12" />
