@@ -1,0 +1,147 @@
+export const metadata = {
+  title: "19.1 Parametreleri Ayarlamak",
+  description: "Bir ayarın değerinin nereden geldiği: postgresql.conf, ALTER SYSTEM ve postgresql.auto.conf, reload ve restart, pending_restart, birimler, ALTER ROLE / ALTER DATABASE ile varsayılanlar, SET ve SET LOCAL, PGOPTIONS, pg_file_settings ile ayar dosyasındaki hataları bulmak.",
+};
+
+<Baslik
+  id="19.1"
+  lead="PostgreSQL'in yüzlerce ayarı var ve bir ayarın değeri birçok yerden gelebilir: ayar dosyası, ALTER SYSTEM, veritabanı, rol, oturum. Ayarı yanlış yerde değiştirmek, hiçbir şey olmamasına ya da sunucunun bir sonraki yeniden başlatmada hiç açılmamasına yol açar. Bu bölüm her yolu gerçek bir sunucuda gösteriyor."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 19. bölümü 18 alt bölümde yüzlerce ayarı anlatır. Burada ayarların nasıl yönetildiği ve her DBA'nın ilk gün dokunduğu ayarlar var: 19.1 (bu sayfa), bağlantılar, kaynak tüketimi, WAL, sorgu planlama, loglama, istemci varsayılanları ve kilitler. Menüde olmayanlar: 19.2 (dosya yerleri) 18.3'te işlendi. Replikasyon ayarları (19.6) 26. bölümde, çalışma zamanı istatistikleri (19.9) 27. bölümde, vacuum ayarları (19.10) 24. bölümde, konusunun yanında anlatılıyor. 19.13–19.18 (eski sürüm uyumluluğu, hata davranışı, ön ayarlı ve özel ayarlar, geliştirici ayarları, kısa seçenekler) günlük işte nadir.
+</Derin>
+
+<Senaryo>
+**Sayfa** kitapçısının yeni sunucusunda ekip ayarları düzenleyecek: yavaş sorguları loglamak, bellek ayarlarını büyütmek, rapor kullanıcısına zaman aşımı koymak. Her değişikliğin nereye yazıldığını ve ne zaman geçerli olduğunu göreceğiz.
+</Senaryo>
+
+## Her ayarın bir bağlamı var
+
+<Sql id="19.1/baglam" title="pg_settings" />
+
+**context** kolonu, ayarın ne zaman ve kim tarafından değiştirilebileceğini söyler:
+
+| context | Nasıl değişir | Örnek |
+|---|---|---|
+| postmaster | yalnızca yeniden başlatmayla | shared_buffers |
+| sighup | reload ile | log_line_prefix |
+| superuser | reload ile ya da süper kullanıcı oturumda | log_min_duration_statement |
+| user | herkes kendi oturumunda | work_mem |
+
+Bir ayarı değiştirmeden önce context'ine bak: postmaster ise kesinti planlaman gerekir.
+
+## Birimler
+
+pg_settings'teki **setting** ham değerdir, **unit** onun birimidir. shared_buffers `16384` × `8kB` = 128 MB. Değer verirken birimi yazmak en güvenlisidir:
+
+<Sql id="19.1/birim" title="SET work_mem = '64MB'" caption="İçeride 65536 kB olarak tutulur." />
+
+<Sql id="19.1/birimsiz" title="Birimsiz: SET work_mem = 64" caption="64 MB değil, 64 kB: birim yazılmazsa ayarın kendi birimi kullanılır." />
+
+Birimler büyük-küçük harfe duyarlıdır:
+
+<Sql id="19.1/kucuk-harf" title="'64mb'" />
+
+## ALTER SYSTEM ve reload
+
+Ayar dosyasını elle düzenlemek yerine SQL ile değiştirmenin yolu `ALTER SYSTEM`'dir. Bu bölümdeki komutlar deneme sunucusunda çalışıyor (18.3):
+
+<Komut id="19.1/kur" title="Deneme sunucusu" />
+
+<Komut id="19.1/alter-system" title="ALTER SYSTEM SET log_min_duration_statement" caption="Değer postgresql.auto.conf'a yazıldı, ama SHOW hâlâ -1 diyor." />
+
+ALTER SYSTEM yalnızca dosyaya yazar. Sunucunun dosyayı yeniden okuması için **reload** gerekir: `SELECT pg_reload_conf()`, `pg_ctl reload` ya da servis yöneticisinin reload komutu. Reload oturumları kesmez:
+
+<Komut id="19.1/reload" title="pg_reload_conf()" caption="Log, hangi ayarın neye değiştiğini yazar." />
+
+## Yeniden başlatma isteyen ayarlar
+
+shared_buffers'ın context'i postmaster:
+
+<Komut id="19.1/restart-gerekli" title="ALTER SYSTEM SET shared_buffers + reload" caption="Değer değişmedi; pending_restart = t." />
+
+Reload bu ayarı değiştirmedi; log da bunu söylüyor. **pending_restart** kolonu, dosyada değişmiş ama yeniden başlatma bekleyen ayarları gösterir. Bir sunucuyu devraldığında `SELECT name FROM pg_settings WHERE pending_restart` ile bekleyen değişiklik var mı bak; yoksa bir sonraki yeniden başlatma sürpriz değişiklikler getirebilir.
+
+<Komut id="19.1/restart" title="pg_ctl restart" caption="Şimdi 256MB." />
+
+## Hangi dosya kazanır?
+
+Biri postgresql.conf'u elle düzenliyor, başka biri aynı ayarı ALTER SYSTEM ile değiştiriyor:
+
+<Komut id="19.1/oncelik" title="İki dosyada aynı ayar" caption="postgresql.conf'taki 8MB uygulanmadı (applied = f); postgresql.auto.conf'taki 16MB kazandı." />
+
+postgresql.auto.conf, postgresql.conf'tan **sonra** okunur; aynı ayar ikisinde de varsa ALTER SYSTEM'inki kazanır. "postgresql.conf'u düzenledim, reload ettim, değişmedi" şikâyetinin en sık sebebi budur. **pg_file_settings** görünümü, dosyalardaki her ayar satırını, hangi dosyanın hangi satırında olduğunu ve uygulanıp uygulanmadığını gösterir. Ekipte ayarların tek bir yoldan (ya dosya ya ALTER SYSTEM) yönetilmesi kuralı koy.
+
+## Oturum, rol ve veritabanı
+
+Bir ayar yalnızca o oturum için `SET` ile, yalnızca o işlem için `SET LOCAL` ile değiştirilebilir:
+
+<Sql id="19.1/set-local" title="SET LOCAL" caption="İşlem içinde 5s, COMMIT'ten sonra yeniden 0." />
+
+SET LOCAL, tek bir ağır işlem için ayar değiştirmenin en güvenli yoludur: işlem bitince değer kendiliğinden geri döner, bağlantı havuzunda sonraki kullanıcıya taşınmaz. Bağlantı kurarken de ayar verilebilir; psql ve libpq kullanan programlar `PGOPTIONS` ortam değişkenini okur:
+
+<Komut id="19.1/pgoptions" title="PGOPTIONS" />
+
+Belirli bir rol ya da veritabanı için **varsayılan** koymak:
+
+<Sql id="19.1/rol-db" title="ALTER ROLE … SET ve ALTER DATABASE … SET" />
+
+Bu ayarlar **yeni oturumlar** açıldığında uygulanır. rapor rolüyle yeni bir oturum açalım:
+
+<Sql id="19.1/rol-oturum" title="rapor kullanıcısının oturumu" caption="source: statement_timeout rolden (user), work_mem veritabanından (database) geldi." />
+
+Bir oturumda bir ayar birden çok yerden geliyorsa sıra şudur; sonraki öncekini ezer: ayar dosyaları → veritabanı → rol → rol ve veritabanı birlikte (`ALTER ROLE … IN DATABASE … SET`) → oturumda SET. pg_settings'teki **source** kolonu, değerin nereden geldiğini her zaman söyler.
+
+<Sql id="19.1/temizle" title="Temizlik" />
+
+<Tuzak>
+**Ayar dosyasında bir yazım hatası.** Biri postgresql.conf'a elle bir satır ekliyor; `shared_buffers` yerine `shared_bufers` yazıyor ve reload ediyor:
+
+<Komut id="19.1/yazim-hatasi" title="Hatalı satır + reload" caption="no changes were applied: dosyadaki hiçbir değişiklik uygulanmadı." />
+
+İki şey oldu. Birincisi, sunucu çalışmaya devam ediyor; kimse bir şey fark etmiyor. İkincisi, log'daki son satır: **no changes were applied**. Bir dosyada hata varsa reload o dosyadaki **doğru** değişiklikleri de uygulamaz. Aynı reload'da yapılan başka bir önemli değişiklik de sessizce bekler.
+
+Asıl tehlike sonra gelir. Haftalar sonra, belki bir çökmeden sonra, sunucu yeniden başlatılır:
+
+<Komut id="19.1/restart-hata" title="pg_ctl restart" />
+
+<Komut id="19.1/restart-hata-log" title="Log" caption="Sunucu kapandı ve hatalı dosya yüzünden açılmıyor." />
+
+Reload'un hoş gördüğü hata, açılışta FATAL olur. Sunucu, en kötü anda, kimsenin hatırlamadığı bir değişiklik yüzünden açılmaz.
+
+Kural: ayar dosyasını elle düzenledikten sonra, reload'dan önce `SELECT * FROM pg_file_settings WHERE error IS NOT NULL` ile kontrol et; sonuç boş değilse reload da restart da yapma. ALTER SYSTEM bu hatayı baştan önler: geçersiz bir ayar adını ya da değeri dosyaya hiç yazmaz.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Ayarı değiştirmeden önce `pg_settings.context`'e bak: postmaster ise yeniden başlatma gerekir, reload yetmez.
+- ALTER SYSTEM yalnızca postgresql.auto.conf'a yazar; geçerli olması için reload (ya da restart) gerekir. Bekleyenleri `pending_restart` gösterir.
+- postgresql.auto.conf, postgresql.conf'tan sonra okunur ve kazanır. Hangi satırın uygulandığını `pg_file_settings` söyler.
+- Birim yazmadan verilen değer ayarın kendi birimindedir: `work_mem = 64` 64 kB'dir. Birimler büyük-küçük harfe duyarlıdır.
+- Hatalı bir ayar dosyası reload'da sessizce bütün değişiklikleri durdurur, restart'ta sunucuyu açtırmaz. Her elle düzenlemeden sonra `pg_file_settings`'te `error`'a bak.
+- Tek işlem için `SET LOCAL`, rol ya da veritabanı için `ALTER ROLE/DATABASE … SET`; değerin nereden geldiğini `pg_settings.source` söyler.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir ayarı değiştirdikten sonra reload mu yoksa restart mı gerektiğini nasıl anlarsın?"**
+
+"pg_settings'teki context kolonuna bakarım. postmaster ise ayar yalnızca sunucu yeniden başlatılınca değişir; shared_buffers ve max_connections böyledir. sighup ise reload yeter: pg_reload_conf(), pg_ctl reload ya da servis yöneticisinin reload komutu; reload oturumları kesmez. superuser ve user context'indeki ayarlar oturumda SET ile de değiştirilebilir. Değişiklikten sonra emin olmak için SHOW ile değeri, pg_settings'te pending_restart'ı kontrol ederim; pending_restart true ise değer dosyada değişmiş ama yeniden başlatma bekliyordur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir ekip arkadaşın postgresql.conf'ta work_mem'i değiştirip reload ettiğini, ama SHOW work_mem'in eski değeri gösterdiğini söylüyor. Neye bakarsın?"**
+
+"Önce pg_file_settings'e bakarım: work_mem'in hangi dosyanın hangi satırında tanımlı olduğunu ve applied kolonunu gösterir. En sık sebep, aynı ayarın daha önce ALTER SYSTEM ile postgresql.auto.conf'a yazılmış olmasıdır; o dosya sonra okunduğu için kazanır ve postgresql.conf'taki satır applied = false görünür. İkinci sebep, dosyada başka bir yerde bir yazım hatası olmasıdır; o zaman reload hiçbir değişikliği uygulamaz ve log'da 'contains errors; no changes were applied' yazar. pg_file_settings'te error kolonu dolu satır var mı ona da bakarım. Üçüncü olarak, oturumun kendisinde değeri ezen bir şey var mı diye pg_settings'in source kolonuna bakarım: rol ya da veritabanı için ALTER ROLE/DATABASE SET ile verilmiş bir değer, dosyadaki değeri ezer."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Birden çok DBA'nın ve otomasyonun ayar değiştirdiği bir ortamda ayar yönetimini nasıl düzenlersin?"**
+
+"Önce tek bir doğruluk kaynağı seçerim. Ayarları yapılandırma yönetimiyle dosyaya yazıyorsak ALTER SYSTEM'i kullanmayız, çünkü postgresql.auto.conf dosyadaki değerleri ezer ve kimse fark etmez; gerekirse PostgreSQL 17'den beri olan allow_alter_system = off ile kapatırım. Dosyaları sürüm kontrolünde tutar, değişiklikleri incelemeden geçiririm. Her dağıtımda reload'dan önce pg_file_settings'te error'ı kontrol eden bir adım koyarım; hatalı bir dosya reload'da sessizce bütün değişiklikleri durdurur, bir sonraki restart'ta da sunucuyu açtırmaz. Dağıtımdan sonra pending_restart'ı izler, yeniden başlatma bekleyen değişiklikleri bir bakım penceresine bağlarım. Kullanıcıya özgü ayarları, örneğin rapor rolünün statement_timeout'unu, dosyaya değil ALTER ROLE SET ile verir ve bunları da kod olarak tutarım. Son olarak, bir değerin nereden geldiğini pg_settings'in source ve sourcefile kolonlarıyla açıklayabilen küçük bir rapor hazırlarım; denetimde ve olay anında ilk bakılan yer o olur."
+</Mulakat>
+
+<Kaynak page="config-setting.html" label="19.1 Setting Parameters" />
+
+<Gezinti id="19.1" />
