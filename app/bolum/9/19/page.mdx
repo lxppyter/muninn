@@ -1,0 +1,90 @@
+export const metadata = {
+  title: "9.19 Koşullu İfadeler",
+  description: "CASE ile koşula göre değer seçmek ve koşulların sırası, COALESCE ile NULL yerine varsayılan, NULLIF ile boş metni NULL yapmak, GREATEST ve LEAST, CASE ve FILTER ile koşullu toplama, CASE ile özel sıralama.",
+};
+
+<Baslik
+  id="9.19"
+  lead="Koşullu ifadeler SQL'in &quot;eğer … ise&quot; demesidir: bir değere bakıp ona göre başka bir değer seçerler. Dört tane var: CASE, COALESCE, NULLIF ve GREATEST/LEAST. Raporların neredeyse hepsinde en az biri geçer."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nın sitesi her kitabın yanında bir stok etiketi ("Tükendi", "Az kaldı") ve indirimli fiyatı gösteriyor. Bazı kitapların indirimi yok, bazılarının yazarı boş girilmiş. Yönetici de her kategori için tek satırlık bir özet istiyor.
+</Senaryo>
+
+<Sql id="9.19/kurulum" title="Kitaplar" caption="indirim NULL ise indirim yok. Kozmos'un yazarı boşluklardan oluşuyor, Kısa Tarih'in yazarı NULL. Sıralama C collation'a göre: ı, ü'den sonra gelir." />
+
+## CASE: koşula göre değer seçmek
+
+CASE, koşulları **yukarıdan aşağıya** sırayla dener; doğru çıkan ilk koşulun değerini verir ve durur. Hiçbiri tutmazsa ELSE'teki değeri verir:
+
+<Sql id="9.19/case" title="Stok etiketi" />
+
+<Tuzak>
+**Koşulları yanlış sıraya koymak.** CASE ilk tutan koşulda durduğu için, geniş koşul öne yazılırsa dar koşula hiç sıra gelmez. `stok < 5` öne alınınca stoku 0 olan kitaplar da "Az kaldı" oldu, çünkü 0 da 5'ten küçük:
+
+<Sql id="9.19/case-sira" title="Aynı CASE, koşullar ters sırada" caption="Hiçbir kitap Tükendi olmadı. Hata yok, sadece yanlış etiket." />
+
+Kural: en özel (dar) koşulu en üste, en genel koşulu en alta yaz.
+</Tuzak>
+
+Tek bir kolonu sabit değerlerle karşılaştırırken kısa yazım kullanılabilir: `CASE kolon WHEN değer THEN …`. ELSE yazılmazsa, hiçbir koşul tutmadığında sonuç NULL olur:
+
+<Sql id="9.19/case-basit" title="Raf adı" caption="'bilim' için bir WHEN yok ve ELSE de yok: Kozmos ve Kısa Tarih'in rafı NULL." />
+
+## COALESCE: NULL yerine bir varsayılan
+
+`coalesce(a, b, c, …)` soldan başlayıp **NULL olmayan ilk değeri** verir. En çok "değer yoksa şunu kullan" demek için kullanılır. NULL ile yapılan her hesap NULL verdiği için indirimi olmayan kitapların fiyatı kayboluyordu:
+
+<Sql id="9.19/coalesce" title="İndirimli fiyat" caption="coalesce olmadan Kozmos ve Kürk Mantolu Madonna'nın fiyatı NULL çıktı. coalesce(indirim, 0) ile indirimsiz fiyatları geldi." />
+
+COALESCE'in bütün argümanları aynı tipte olmalı. Sayısal bir kolon için metin bir varsayılan veremezsin:
+
+<Sql id="9.19/coalesce-tip" title="coalesce(indirim, 'yok')" caption="'yok' bir sayıya çevrilmeye çalışıldı. Metin göstermek istiyorsan önce kolonu metne çevir: coalesce(indirim::text, 'yok')." />
+
+## NULLIF: bir değeri NULL yapmak
+
+`nullif(a, b)`, a ile b eşitse NULL, değilse a'yı verir. 9.3'te sıfıra bölmeyi önlemek için kullandık. Bir başka sık kullanımı boş metni NULL'a çevirmek. Böylece COALESCE boş metni de "değer yok" olarak görür:
+
+<Sql id="9.19/nullif" title="Yazar adı" caption="Kozmos'un yazarı boşluklardan oluştuğu için coalesce onu bir değer saydı. trim ile boşluklar atılınca '' kaldı, nullif onu NULL yaptı, coalesce de 'Bilinmiyor' yazdı." />
+
+## GREATEST ve LEAST
+
+`greatest(…)` listedeki en büyük, `least(…)` en küçük değeri verir. Bir değere alt ya da üst sınır koymak için kullanışlıdır:
+
+<Sql id="9.19/greatest" title="Taban fiyat ve sepet sınırı" caption="Kısa Tarih indirimle 42 TL'ye düşüyordu; taban fiyat 100 TL olarak uygulandı. Sepete en fazla 5 adet, stok daha azsa stok kadar." />
+
+PostgreSQL'de GREATEST ve LEAST, NULL argümanları yok sayar; ancak hepsi NULL ise NULL döner. Bazı veritabanlarında tek bir NULL sonucu NULL yapar; başka bir veritabanından sorgu taşırken buna dikkat et.
+
+## Koşullu toplama
+
+Bir kategori için "kaç kitap var, kaçı tükendi, kaçı indirimli" sorularını tek satırda cevaplamak için toplama fonksiyonunun içine koşul konur. İki yolu var: `FILTER (WHERE …)` ya da toplamanın içinde CASE:
+
+<Sql id="9.19/ozet" title="Kategori özeti" caption="FILTER yalnızca koşulu tutan satırları sayar. sum(CASE … THEN 1 ELSE 0 END) aynı işi yapar ve her veritabanında çalışır." />
+
+## CASE ile özel sıralama
+
+Alfabetik ya da sayısal olmayan bir sıra gerekiyorsa, ORDER BY içinde CASE ile her değere bir sıra numarası verilir:
+
+<Sql id="9.19/sirala" title="Önce tarih, sonra roman, sonra diğerleri" />
+
+## Akılda kalsın
+
+<Ozet>
+- CASE koşulları sırayla dener, ilk tutanda durur. Dar koşul üste, geniş koşul alta.
+- ELSE yazılmazsa, hiçbir koşul tutmadığında sonuç NULL.
+- `coalesce(a, b)`: NULL olmayan ilk değer. Argümanlar aynı tipte olmalı.
+- `nullif(a, b)`: eşitse NULL. Boş metin için `nullif(trim(x), '')`, sıfıra bölme için `nullif(x, 0)`.
+- `greatest` / `least`: alt ve üst sınır. PostgreSQL'de NULL'ları yok sayar.
+- Koşullu toplama: `count(*) FILTER (WHERE …)` ya da `sum(CASE … THEN 1 ELSE 0 END)`.
+</Ozet>
+
+<Mulakat>
+**"Siparişler tablosunda durum kolonu var: 'hazırlanıyor', 'kargoda', 'teslim'. Her mağaza için bu üç durumun sayısını tek satırda, yan yana kolonlar olarak göster."**
+
+"Bu bir pivot, yani satırları kolonlara çevirmek. Mağazaya göre GROUP BY yaparım ve her durum için ayrı bir koşullu sayım yazarım: count(*) FILTER (WHERE durum = 'hazırlanıyor') AS hazirlaniyor, aynısını 'kargoda' ve 'teslim' için. FILTER PostgreSQL'de okunaklı; her veritabanında çalışması gerekiyorsa sum(CASE WHEN durum = 'kargoda' THEN 1 ELSE 0 END) yazarım. Tablo bir kez okunur, üç ayrı sorgu ya da JOIN gerekmez. Hiç siparişi olmayan mağazaları da görmek istiyorsam mağazalar tablosundan LEFT JOIN yaparım; FILTER'lı sayımlar o mağazalar için 0 döner; toplam sipariş kolonu eklersem count(*) yerine count(s.id) kullanırım, çünkü count(*) eşleşmeyen satırı da 1 sayar."
+</Mulakat>
+
+<Kaynak page="functions-conditional.html" label="9.19 Conditional Expressions" />
+
+<Gezinti id="9.19" />

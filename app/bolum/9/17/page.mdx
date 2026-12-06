@@ -1,0 +1,87 @@
+export const metadata = {
+  title: "9.17 JSON Fonksiyonları ve Operatörleri",
+  description: "#> ve ? ile yol ve anahtar sorgulamak, jsonb_to_recordset, jsonb_array_elements ve JSON_TABLE ile diziyi satırlara açmak, JSON_VALUE ve jsonpath, jsonb_set, || ve - ile değiştirmek, NULL ile belgeyi silme tuzağı, jsonb_build_object ve jsonb_agg ile yanıt oluşturmak.",
+};
+
+<Baslik
+  id="9.17"
+  lead="jsonb tipini ve temel operatörleri (->, ->>, @>) 8.14 anlattı. Bu sayfa gündelik işlere bakıyor: iç içe bir değeri okumak, bir diziyi satırlara açmak, belgenin bir parçasını değiştirmek ve tablolardan JSON yanıt oluşturmak."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'ya iş ortaklarının API'lerinden gönderi bilgileri JSON olarak geliyor: alıcı, paketler, sigorta. Takip ekranı ise veritabanından JSON bir yanıt bekliyor.
+</Senaryo>
+
+<Sql id="9.17/kurulum" title="Gönderiler" caption="jsonb anahtarları kendi sırasına göre saklar (kısa anahtarlar önce); yazılış sırası korunmaz." />
+
+## Yol ve anahtar
+
+`->` bir JSON değer, `->>` metin döner (8.14). İç içe bir değere `#>` ve `#>>` ile bir **yol dizisi** vererek ulaşılır; `?` bir anahtarın var olup olmadığını sorar:
+
+<Sql id="9.17/yol" title="İl, ilk paket, paket sayısı" caption="Dizi indeksi 0'dan başlar. HK-1003'te sigorta false ama alan var; ? değere değil anahtara bakar." />
+
+Olmayan bir anahtar ya da yol hata vermez, NULL döner. Anahtar adında bir yazım hatası sorguyu bozmaz, sessizce boş kolon üretir.
+
+## Diziyi satırlara açmak
+
+Paketler bir dizi içinde duruyor. Her paketi bir satır yapmak için `jsonb_to_recordset`, kolonları ve tiplerini vererek diziyi bir tabloya çevirir:
+
+<Sql id="9.17/dizi-ac" title="Her paket bir satır" caption="Virgül burada LATERAL birleştirmedir: her gönderinin kendi paketleri açıldı." />
+
+Aynı iş, SQL standardındaki `JSON_TABLE` ile de yapılır. `FOR ORDINALITY` elemanın dizideki sırasını verir:
+
+<Sql id="9.17/json-table" title="JSON_TABLE" />
+
+Elemanların kendisiyle (jsonb olarak) çalışmak gerekiyorsa `jsonb_array_elements` kullanılır; her eleman bir jsonb satırıdır:
+
+<Sql id="9.17/toplam" title="Gönderi başına toplam ağırlık" caption="->> metin döner; toplamadan önce numeric'e çevirmek şart." />
+
+## jsonpath
+
+SQL/JSON yol dili (jsonpath) bir belgenin içinde koşullu arama yapar. `$` belgenin kendisi, `[*]` dizinin bütün elemanları, `? (…)` bir filtredir. `@?` "bu yol bir şey döndürüyor mu" diye sorar; `JSON_VALUE` tek bir değeri SQL değeri olarak verir:
+
+<Sql id="9.17/jsonpath" title="Ağır paket var mı" caption="HK-1002'de 10 kg'dan ağır paket yok." />
+
+## Belgeyi değiştirmek
+
+`jsonb_set(belge, yol, yeni_değer)` bir yoldaki değeri değiştirir; `||` iki belgeyi birleştirir (aynı anahtarda sağdaki kazanır); `-` bir anahtarı siler:
+
+<Sql id="9.17/degistir" title="jsonb_set, || ve -" caption="Yeni değer JSON olarak verilir: metin için '&quot;Manisa&quot;' (tırnaklarıyla)." />
+
+Bu fonksiyonlar yeni bir belge döner; tabloyu değiştirmek için `UPDATE … SET detay = jsonb_set(detay, …)` yazılır. jsonb'de tek bir alanı değiştirmek bile bütün belgeyi yeniden yazar.
+
+<Tuzak>
+**jsonb_set'e NULL vermek.** `jsonb_set` NULL bir argüman görünce NULL döner. Değer bir değişkenden ya da kolondan geliyor ve o an NULL'sa, UPDATE bütün belgeyi siler:
+
+<Sql id="9.17/null-tuzak" title="Bir not eklemek isterken" caption="HK-1001'in bütün detayı NULL oldu: alıcı, paketler, sigorta." />
+
+Değer NULL olabiliyorsa `jsonb_set_lax` kullan (varsayılan olarak JSON `null` yazar) ya da değeri `coalesce(…, 'null')` ile koru:
+
+<Sql id="9.17/null-cozum" title="jsonb_set_lax ve coalesce" caption="İki yolda da belge korundu; not alanına JSON null yazıldı." />
+</Tuzak>
+
+## JSON yanıt oluşturmak
+
+`jsonb_build_object` anahtar-değer çiftlerinden bir nesne, `jsonb_agg` satırlardan bir dizi oluşturur. İkisi birlikte, uygulamanın beklediği iç içe yanıtı tek sorguda üretir:
+
+<Sql id="9.17/olustur" title="İle göre gönderiler" caption="jsonb_agg içindeki ORDER BY dizinin sırasını belirler." />
+
+## Akılda kalsın
+
+<Ozet>
+- `#>` / `#>>` yol dizisiyle iç içe değere ulaşır; `?` anahtar var mı diye bakar. Olmayan yol NULL döner.
+- Diziyi satırlara açmak: `jsonb_to_recordset`, `JSON_TABLE` ya da `jsonb_array_elements`.
+- jsonpath: `@?` var mı, `JSON_VALUE` tek değer, `jsonb_path_query_array` dizi.
+- `jsonb_set`, `||`, `-` yeni belge döner; NULL değer belgeyi siler, `jsonb_set_lax` kullan.
+- `jsonb_build_object` + `jsonb_agg(… ORDER BY …)` ile JSON yanıt.
+</Ozet>
+
+<Mulakat>
+**"Siparişler ve sipariş kalemleri iki tabloda. API her siparişi kalemleriyle birlikte tek bir JSON olarak istiyor. Nasıl yazarsın?"**
+
+"Kalemleri sipariş başına jsonb_agg(jsonb_build_object(…) ORDER BY kalem_no) ile toplarım, sonra siparişin alanlarıyla birlikte jsonb_build_object içine koyarım. Kalemleri LEFT JOIN LATERAL bir alt sorguda toplamayı tercih ederim; böylece siparişle kalemler JOIN edilip satırlar çoğalmaz ve başka bir toplama karışmaz. Kalemi olmayan siparişte jsonb_agg NULL döner; API boş dizi beklediği için coalesce(…, '[]'::jsonb) eklerim. Çok sayıda sipariş dönecekse sayfalamayı SQL'de yaparım ve JSON'u veritabanında oluşturmanın uygulamaya kaç satır yerine tek bir değer gönderdiğini, ama sunucuya da iş yüklediğini hesaba katarım."
+</Mulakat>
+
+<Kaynak page="functions-json.html" label="9.17 JSON Functions and Operators" />
+
+<Gezinti id="9.17" />

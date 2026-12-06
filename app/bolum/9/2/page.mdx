@@ -1,0 +1,65 @@
+export const metadata = {
+  title: "9.2 Karşılaştırma Fonksiyonları ve Operatörleri",
+  description: "=, <>, BETWEEN, IS NULL ve IS DISTINCT FROM: BETWEEN'in iki ucu da dahil olduğu için zaman aralıklarında yaptığı hata, NULL ile = ve <> karşılaştırması ve değişen değerleri NULL'larla birlikte bulmak.",
+};
+
+<Baslik
+  id="9.2"
+  lead="Karşılaştırma operatörleri (=, <>, <, >, BETWEEN) sorguların en sık kullanılan parçasıdır. İki yerde sessizce yanlış sonuç verirler: zaman aralıklarında BETWEEN ve NULL içeren karşılaştırmalar."
+/>
+
+<Senaryo>
+**Cüzdan**'da iki rapor isteniyor: "5 Aralık'taki işlemler" ve "kart limiti değişen kullanıcılar". İki sorgu da ilk bakışta doğru görünüyor.
+</Senaryo>
+
+<Sql id="9.2/kurulum" title="İşlemler" caption="3 numaralı işlem tam gece yarısında, 6 Aralık 00:00'da." />
+
+## BETWEEN ve zaman aralıkları
+
+`a BETWEEN x AND y`, `a >= x AND a <= y` demektir: **iki uç da dahildir**. Zaman damgalarında bu, bir sonraki günün gece yarısını da almak anlamına gelir:
+
+<Sql id="9.2/between" title="BETWEEN '2026-12-05' AND '2026-12-06'" caption="6 Aralık 00:00'daki işlem de geldi; 5 Aralık raporuna ait değil." />
+
+Bir günü, ayı ya da herhangi bir zaman aralığını **yarı açık** yaz: başlangıç dahil, bitiş hariç:
+
+<Sql id="9.2/yari-acik" title=">= başlangıç AND < bitiş" caption="Yalnızca 5 Aralık'ın işlemleri. Bu yazım her zaman tipinde, her hassasiyette doğru çalışır." />
+
+## NULL ile karşılaştırma
+
+NULL bilinmeyen demektir (9.1). Bilinmeyen bir şeyin başka bir şeye eşit olup olmadığı da bilinmez; sonuç true ya da false değil, NULL'dur:
+
+<Sql id="9.2/null-esitlik" title="= ve <> NULL ile" caption="NULL = NULL bile NULL. NULL olup olmadığını sormanın yolu IS NULL." />
+
+Bu, değişiklik tespitinde sorun çıkarır:
+
+<Sql id="9.2/limit-kurulum" title="Limit değişiklikleri" caption="zeynep'in limiti ilk kez tanımlandı, can'ın limiti kaldırıldı." />
+
+<Tuzak>
+**Değişiklikleri `<>` ile aramak.** `eski <> yeni`, iki taraftan biri NULL olunca NULL döner ve satır elenir:
+
+<Sql id="9.2/esit-degil" title="eski_limit <> yeni_limit" caption="zeynep ve can'ın limitleri değişti ama gelmediler." />
+
+`IS DISTINCT FROM`, NULL'u sıradan bir değer gibi karşılaştırır: iki NULL eşittir, NULL ile bir sayı farklıdır. Sonuç hiçbir zaman NULL olmaz:
+
+<Sql id="9.2/distinct-from" title="IS DISTINCT FROM" caption="Üç değişiklik de bulundu; mehmet'in limiti aynı kaldı." />
+
+Tersi `IS NOT DISTINCT FROM`'dur: NULL'ları eşit sayan bir eşitlik.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `BETWEEN` iki ucu da kapsar. Zaman aralıkları için `>= başlangıç AND < bitiş` yaz.
+- NULL ile `=`, `<>`, `<` sonuçları NULL'dur; NULL'u sormak için `IS NULL`.
+- `IS DISTINCT FROM` NULL'ları da karşılaştırır; değişiklik tespiti ve tetikleyiciler için doğru operatördür.
+</Ozet>
+
+<Mulakat>
+**"Dünün siparişlerini getiren bir sorgu yaz. Sipariş zamanı timestamptz."**
+
+"WHERE siparis_zamani >= current_date - 1 AND siparis_zamani < current_date. BETWEEN kullanmam, çünkü iki ucu da kapsar ve bugünün gece yarısındaki siparişi de alır; '23:59:59' gibi bir üst sınır da mikro saniyeleri kaçırır. Yarı açık aralık her hassasiyette doğru çalışır ve siparis_zamani üzerindeki indeksi kullanabilir. Bir de: kolonu date'e çevirip karşılaştırmam (siparis_zamani::date = ...), çünkü bu, kolon üzerindeki normal indeksin kullanılmasını engeller. current_date oturumun saat dilimine göre hesaplanır; raporun hangi dilime göre 'dün' olduğunu netleştiririm."
+</Mulakat>
+
+<Kaynak page="functions-comparison.html" label="9.2 Comparison Functions and Operators" />
+
+<Gezinti id="9.2" />

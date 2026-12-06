@@ -1,6 +1,6 @@
 {
   "version": "19.0 (Debian 19.0-2.pgdg13+1)",
-  "generatedAt": "2026-12-06T16:31:30.816Z",
+  "generatedAt": "2026-12-06T18:44:03.941Z",
   "examples": {
     "4.1/uc-komut": {
       "sql": "CREATE TABLE my_table (a int, b text);\nINSERT INTO my_table VALUES (3, 'hi there');\nUPDATE my_table SET a = 5;\nSELECT * FROM my_table;",
@@ -6757,27 +6757,27 @@
           ],
           "rows": [
             [
-              "22729",
+              "128734",
               "1",
               "Ayraç"
             ],
             [
-              "22729",
+              "128734",
               "2",
               "Defter"
             ],
             [
-              "22739",
+              "128744",
               "10",
               "Dune"
             ],
             [
-              "22739",
+              "128744",
               "11",
               "Kürk Mantolu Madonna"
             ],
             [
-              "22747",
+              "128752",
               "20",
               "Bilim Dünyası"
             ]
@@ -10658,7 +10658,7 @@
             ],
             [
               "yanlis",
-              "'2026-12-06 16:31:33.645821'::timestamp without time zone",
+              "'2026-12-06 18:44:06.771009'::timestamp without time zone",
               "f"
             ]
           ]
@@ -14097,8 +14097,8 @@
           ],
           "rows": [
             [
-              "24493",
-              "1893",
+              "130496",
+              "19561",
               "9",
               "0",
               "9",
@@ -14106,8 +14106,8 @@
               "HK-1001"
             ],
             [
-              "24493",
-              "1893",
+              "130496",
+              "19561",
               "9",
               "0",
               "9",
@@ -14115,8 +14115,8 @@
               "HK-1002"
             ],
             [
-              "24493",
-              "1893",
+              "130496",
+              "19561",
               "9",
               "0",
               "9",
@@ -14165,17 +14165,17 @@
           ],
           "rows": [
             [
-              "24493",
+              "130496",
               "gonderi",
               "HK-1001"
             ],
             [
-              "24493",
+              "130496",
               "gonderi",
               "HK-1002"
             ],
             [
-              "24493",
+              "130496",
               "gonderi",
               "HK-1003"
             ]
@@ -14315,8 +14315,8 @@
           "rows": [
             [
               "HK-1004",
-              "1895",
-              "1895",
+              "19563",
+              "19563",
               "t"
             ]
           ]
@@ -14340,25 +14340,25 @@
           "rows": [
             [
               "(0,1)",
-              "1893",
+              "19561",
               "HK-1001",
               "kabul edildi"
             ],
             [
               "(0,2)",
-              "1893",
+              "19561",
               "HK-1002",
               "kabul edildi"
             ],
             [
               "(0,3)",
-              "1893",
+              "19561",
               "HK-1003",
               "kabul edildi"
             ],
             [
               "(0,4)",
-              "1895",
+              "19563",
               "HK-1004",
               "kabul edildi"
             ]
@@ -14389,25 +14389,25 @@
           "rows": [
             [
               "(0,1)",
-              "1893",
+              "19561",
               "HK-1001",
               "kabul edildi"
             ],
             [
               "(0,5)",
-              "1896",
+              "19564",
               "HK-1002",
               "yolda"
             ],
             [
               "(0,3)",
-              "1893",
+              "19561",
               "HK-1003",
               "kabul edildi"
             ],
             [
               "(0,4)",
-              "1895",
+              "19563",
               "HK-1004",
               "kabul edildi"
             ]
@@ -14684,7 +14684,7 @@
             ],
             [
               "HK-1003",
-              "1900",
+              "19568",
               "t"
             ],
             [
@@ -14801,19 +14801,19 @@
           "rows": [
             [
               "kabul edildi",
-              "1903",
+              "19571",
               "0",
               "0"
             ],
             [
               "transfer merkezinde",
-              "1903",
+              "19571",
               "1",
               "1"
             ],
             [
               "dağıtımda",
-              "1903",
+              "19571",
               "2",
               "2"
             ]
@@ -14860,7 +14860,7 @@
           ],
           "rows": [
             [
-              "1903",
+              "19571",
               "3",
               "3"
             ]
@@ -16243,7 +16243,7 @@
         "message": "new row for relation \"hesap\" violates check constraint \"bakiye_eksi_olamaz\"",
         "code": "23514",
         "position": null,
-        "detail": "Failing row contains (100001, Yeni, -5.00, null, null, TRY, 2026-12-06 16:31:37.027693+00, 5000).",
+        "detail": "Failing row contains (100001, Yeni, -5.00, null, null, TRY, 2026-12-06 18:44:10.16338+00, 5000).",
         "hint": null
       }
     },
@@ -24039,15 +24039,15 @@
           ],
           "rows": [
             [
-              "01a24c32-66af-734f-a24d-215af24b74fc",
+              "01a24cab-c120-7e0e-a4e7-5b12ae97d8d4",
               "Ayşe"
             ],
             [
-              "01a24c32-66af-751e-b3b5-acd8ff729984",
+              "01a24cab-c120-7fc8-8e9a-f7d1cdddf086",
               "Mehmet"
             ],
             [
-              "01a24c32-66af-7538-92b0-36b87c582191",
+              "01a24cab-c120-7fe4-a0e4-b8047943c970",
               "Zeynep"
             ]
           ]
@@ -26652,6 +26652,4965 @@
             [
               "trunc",
               "value truncated to 'scale' of zero"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.1/dogruluk-tablosu": {
+      "sql": "SELECT a, b, a AND b AS ve, a OR b AS veya, NOT a AS degil_a\nFROM (VALUES (true), (false), (NULL::boolean)) AS x(a)\nCROSS JOIN (VALUES (true), (false), (NULL::boolean)) AS y(b)\nORDER BY a DESC NULLS LAST, b DESC NULLS LAST;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 9,
+          "fields": [
+            "a",
+            "b",
+            "ve",
+            "veya",
+            "degil_a"
+          ],
+          "rows": [
+            [
+              "t",
+              "t",
+              "t",
+              "t",
+              "f"
+            ],
+            [
+              "t",
+              "f",
+              "f",
+              "t",
+              "f"
+            ],
+            [
+              "t",
+              null,
+              null,
+              "t",
+              "f"
+            ],
+            [
+              "f",
+              "t",
+              "f",
+              "t",
+              "t"
+            ],
+            [
+              "f",
+              "f",
+              "f",
+              "f",
+              "t"
+            ],
+            [
+              "f",
+              null,
+              "f",
+              null,
+              "t"
+            ],
+            [
+              null,
+              "t",
+              null,
+              "t",
+              null
+            ],
+            [
+              null,
+              "f",
+              "f",
+              null,
+              null
+            ],
+            [
+              null,
+              null,
+              null,
+              null,
+              null
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.1/kurulum": {
+      "sql": "CREATE TABLE hasta (\n    ad      text PRIMARY KEY,\n    kuduz   boolean,\n    karma   boolean\n);\nINSERT INTO hasta VALUES\n    ('Pamuk',   true,  true),\n    ('Karabaş', true,  false),\n    ('Limon',   true,  NULL),\n    ('Duman',   NULL,  false);",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.1/eksik-not": {
+      "sql": "SELECT ad FROM hasta\nWHERE NOT (kuduz AND karma)\nORDER BY ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "ad"
+          ],
+          "rows": [
+            [
+              "Duman"
+            ],
+            [
+              "Karabaş"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.1/eksik-is-not-true": {
+      "sql": "SELECT ad, kuduz AND karma AS ikisi_tam\nFROM hasta\nWHERE (kuduz AND karma) IS NOT TRUE\nORDER BY ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "ad",
+            "ikisi_tam"
+          ],
+          "rows": [
+            [
+              "Duman",
+              "f"
+            ],
+            [
+              "Karabaş",
+              "f"
+            ],
+            [
+              "Limon",
+              null
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/kurulum": {
+      "sql": "CREATE TABLE gonderiler (\n  takip  text PRIMARY KEY,\n  detay  jsonb NOT NULL\n);\nINSERT INTO gonderiler VALUES\n  ('HK-1001', '{\"alici\": {\"ad\": \"Deniz\", \"il\": \"İzmir\"},\n                \"paketler\": [{\"kg\": 2.5, \"desi\": 4}, {\"kg\": 12, \"desi\": 30}],\n                \"sigorta\": true}'),\n  ('HK-1002', '{\"alici\": {\"ad\": \"Selin\", \"il\": \"Ankara\"},\n                \"paketler\": [{\"kg\": 0.8, \"desi\": 1}]}'),\n  ('HK-1003', '{\"alici\": {\"ad\": \"Murat\", \"il\": \"İzmir\"},\n                \"paketler\": [{\"kg\": 18, \"desi\": 45}, {\"kg\": 1, \"desi\": 2}, {\"kg\": 3.2, \"desi\": 6}],\n                \"sigorta\": false}');\nSELECT takip, detay FROM gonderiler ORDER BY takip;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 3,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "takip",
+            "detay"
+          ],
+          "rows": [
+            [
+              "HK-1001",
+              "{\"alici\": {\"ad\": \"Deniz\", \"il\": \"İzmir\"}, \"sigorta\": true, \"paketler\": [{\"kg\": 2.5, \"desi\": 4}, {\"kg\": 12, \"desi\": 30}]}"
+            ],
+            [
+              "HK-1002",
+              "{\"alici\": {\"ad\": \"Selin\", \"il\": \"Ankara\"}, \"paketler\": [{\"kg\": 0.8, \"desi\": 1}]}"
+            ],
+            [
+              "HK-1003",
+              "{\"alici\": {\"ad\": \"Murat\", \"il\": \"İzmir\"}, \"sigorta\": false, \"paketler\": [{\"kg\": 18, \"desi\": 45}, {\"kg\": 1, \"desi\": 2}, {\"kg\": 3.2, \"desi\": 6}]}"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/yol": {
+      "sql": "SELECT takip,\n       detay #>> '{alici,il}'                AS il,\n       detay -> 'paketler' -> 0 ->> 'kg'     AS ilk_paket_kg,\n       jsonb_array_length(detay -> 'paketler') AS paket_sayisi,\n       detay ? 'sigorta'                     AS sigorta_alani_var\nFROM gonderiler\nORDER BY takip;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "takip",
+            "il",
+            "ilk_paket_kg",
+            "paket_sayisi",
+            "sigorta_alani_var"
+          ],
+          "rows": [
+            [
+              "HK-1001",
+              "İzmir",
+              "2.5",
+              "2",
+              "t"
+            ],
+            [
+              "HK-1002",
+              "Ankara",
+              "0.8",
+              "1",
+              "f"
+            ],
+            [
+              "HK-1003",
+              "İzmir",
+              "18",
+              "3",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/dizi-ac": {
+      "sql": "SELECT g.takip, p.kg, p.desi\nFROM gonderiler AS g,\n     jsonb_to_recordset(g.detay -> 'paketler') AS p(kg numeric, desi int)\nORDER BY g.takip, p.kg;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "takip",
+            "kg",
+            "desi"
+          ],
+          "rows": [
+            [
+              "HK-1001",
+              "2.5",
+              "4"
+            ],
+            [
+              "HK-1001",
+              "12",
+              "30"
+            ],
+            [
+              "HK-1002",
+              "0.8",
+              "1"
+            ],
+            [
+              "HK-1003",
+              "1",
+              "2"
+            ],
+            [
+              "HK-1003",
+              "3.2",
+              "6"
+            ],
+            [
+              "HK-1003",
+              "18",
+              "45"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/json-table": {
+      "sql": "SELECT g.takip, jt.*\nFROM gonderiler AS g,\n     JSON_TABLE(g.detay, '$.paketler[*]'\n       COLUMNS (sira FOR ORDINALITY,\n                kg   numeric PATH '$.kg',\n                desi int     PATH '$.desi')) AS jt\nWHERE g.takip = 'HK-1003';",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "takip",
+            "sira",
+            "kg",
+            "desi"
+          ],
+          "rows": [
+            [
+              "HK-1003",
+              "1",
+              "18",
+              "45"
+            ],
+            [
+              "HK-1003",
+              "2",
+              "1",
+              "2"
+            ],
+            [
+              "HK-1003",
+              "3",
+              "3.2",
+              "6"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/jsonpath": {
+      "sql": "SELECT takip,\n       JSON_VALUE(detay, '$.alici.ad')                     AS alici,\n       detay @? '$.paketler[*] ? (@.kg > 10)'               AS agir_paket_var,\n       jsonb_path_query_array(detay, '$.paketler[*].desi')  AS desiler\nFROM gonderiler\nORDER BY takip;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "takip",
+            "alici",
+            "agir_paket_var",
+            "desiler"
+          ],
+          "rows": [
+            [
+              "HK-1001",
+              "Deniz",
+              "t",
+              "[4, 30]"
+            ],
+            [
+              "HK-1002",
+              "Selin",
+              "f",
+              "[1]"
+            ],
+            [
+              "HK-1003",
+              "Murat",
+              "t",
+              "[45, 2, 6]"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/toplam": {
+      "sql": "SELECT g.takip,\n       sum((p ->> 'kg')::numeric) AS toplam_kg,\n       max((p ->> 'desi')::int)   AS en_buyuk_desi\nFROM gonderiler AS g\nCROSS JOIN LATERAL jsonb_array_elements(g.detay -> 'paketler') AS p\nGROUP BY g.takip\nORDER BY g.takip;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "takip",
+            "toplam_kg",
+            "en_buyuk_desi"
+          ],
+          "rows": [
+            [
+              "HK-1001",
+              "14.5",
+              "30"
+            ],
+            [
+              "HK-1002",
+              "0.8",
+              "1"
+            ],
+            [
+              "HK-1003",
+              "22.2",
+              "45"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/degistir": {
+      "sql": "SELECT jsonb_set(detay, '{alici,il}', '\"Manisa\"') -> 'alici' AS il_degisti,\n       (detay || '{\"sigorta\": true, \"kapida_odeme\": 150}') - 'paketler' AS eklendi,\n       detay - 'sigorta' ? 'sigorta'                       AS sigorta_kaldi_mi\nFROM gonderiler\nWHERE takip = 'HK-1002';",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "il_degisti",
+            "eklendi",
+            "sigorta_kaldi_mi"
+          ],
+          "rows": [
+            [
+              "{\"ad\": \"Selin\", \"il\": \"Manisa\"}",
+              "{\"alici\": {\"ad\": \"Selin\", \"il\": \"Ankara\"}, \"sigorta\": true, \"kapida_odeme\": 150}",
+              "f"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/null-tuzak": {
+      "sql": "CREATE TEMP TABLE deneme AS SELECT * FROM gonderiler;\nUPDATE deneme\nSET detay = jsonb_set(detay, '{not}', to_jsonb(NULL::text))\nWHERE takip = 'HK-1001';\nSELECT takip, detay IS NULL AS detay_silindi FROM deneme ORDER BY takip;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "UPDATE",
+          "rowCount": 1,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "takip",
+            "detay_silindi"
+          ],
+          "rows": [
+            [
+              "HK-1001",
+              "t"
+            ],
+            [
+              "HK-1002",
+              "f"
+            ],
+            [
+              "HK-1003",
+              "f"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/null-cozum": {
+      "sql": "SELECT jsonb_set_lax(detay, '{not}', to_jsonb(NULL::text)) -> 'not'      AS lax,\n       jsonb_set(detay, '{not}', coalesce(to_jsonb(NULL::text), 'null')) -> 'not' AS coalesce_ile\nFROM gonderiler\nWHERE takip = 'HK-1001';",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "lax",
+            "coalesce_ile"
+          ],
+          "rows": [
+            [
+              "null",
+              "null"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.17/olustur": {
+      "sql": "SELECT detay #>> '{alici,il}' AS il,\n       jsonb_build_object(\n         'gonderi_sayisi', count(*),\n         'gonderiler', jsonb_agg(\n           jsonb_build_object('takip', takip,\n                              'alici', detay #>> '{alici,ad}',\n                              'paket', jsonb_array_length(detay -> 'paketler'))\n           ORDER BY takip)\n       ) AS yanit\nFROM gonderiler\nGROUP BY 1\nORDER BY 1;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "il",
+            "yanit"
+          ],
+          "rows": [
+            [
+              "Ankara",
+              "{\"gonderiler\": [{\"alici\": \"Selin\", \"paket\": 1, \"takip\": \"HK-1002\"}], \"gonderi_sayisi\": 1}"
+            ],
+            [
+              "İzmir",
+              "{\"gonderiler\": [{\"alici\": \"Deniz\", \"paket\": 2, \"takip\": \"HK-1001\"}, {\"alici\": \"Murat\", \"paket\": 3, \"takip\": \"HK-1003\"}], \"gonderi_sayisi\": 2}"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.18/kurulum": {
+      "sql": "CREATE SEQUENCE rez_no START 1000;\nSELECT nextval('rez_no') AS ilk, nextval('rez_no') AS ikinci;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "ilk",
+            "ikinci"
+          ],
+          "rows": [
+            [
+              "1000",
+              "1001"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.18/currval": {
+      "sql": "SELECT currval('rez_no') AS son_aldigim, lastval() AS son_herhangi;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "son_aldigim",
+            "son_herhangi"
+          ],
+          "rows": [
+            [
+              "1001",
+              "1001"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.18/currval-hata": {
+      "sql": "CREATE SEQUENCE fatura_no;\nSELECT currval('fatura_no');",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "currval of sequence \"fatura_no\" is not yet defined in this session",
+        "code": "55000",
+        "position": null,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.18/returning": {
+      "sql": "CREATE TABLE rezervasyonlar (\n  id     int GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,\n  misafir text NOT NULL\n);\nINSERT INTO rezervasyonlar (misafir) VALUES ('Elif Kaya') RETURNING id;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 1,
+          "fields": [
+            "id"
+          ],
+          "rows": [
+            [
+              "1"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.18/ice-aktar-hata": {
+      "sql": "INSERT INTO rezervasyonlar (id, misafir) VALUES\n  (2, 'Okan Demir'), (3, 'Nur Aydın'), (4, 'Ali Er');\nINSERT INTO rezervasyonlar (misafir) VALUES ('Yeni Misafir');",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "duplicate key value violates unique constraint \"rezervasyonlar_pkey\"",
+        "code": "23505",
+        "position": null,
+        "detail": "Key (id)=(2) already exists.",
+        "hint": null
+      }
+    },
+    "9.18/setval": {
+      "sql": "INSERT INTO rezervasyonlar (id, misafir) VALUES\n  (2, 'Okan Demir'), (3, 'Nur Aydın'), (4, 'Ali Er');\nSELECT pg_get_serial_sequence('rezervasyonlar', 'id') AS dizi;\nSELECT setval(pg_get_serial_sequence('rezervasyonlar', 'id'),\n              (SELECT max(id) FROM rezervasyonlar)) AS ayarlandi;\nINSERT INTO rezervasyonlar (misafir) VALUES ('Yeni Misafir') RETURNING id;",
+      "results": [
+        {
+          "command": "INSERT",
+          "rowCount": 3,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "dizi"
+          ],
+          "rows": [
+            [
+              "public.rezervasyonlar_id_seq"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "ayarlandi"
+          ],
+          "rows": [
+            [
+              "4"
+            ]
+          ]
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 1,
+          "fields": [
+            "id"
+          ],
+          "rows": [
+            [
+              "5"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.18/setval-is-called": {
+      "sql": "SELECT setval('rez_no', 5000, false) AS ayar, nextval('rez_no') AS sonraki;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "ayar",
+            "sonraki"
+          ],
+          "rows": [
+            [
+              "5000",
+              "5000"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/kurulum": {
+      "sql": "CREATE TABLE kitaplar (\n  ad       text PRIMARY KEY,\n  kategori text NOT NULL,\n  fiyat    numeric(8,2) NOT NULL,\n  stok     int NOT NULL,\n  indirim  numeric(3,2),          -- 0.20 = %20; NULL = indirim yok\n  yazar    text\n);\nINSERT INTO kitaplar VALUES\n  ('Suç ve Ceza',      'roman',  320.00,  0, 0.20, 'Dostoyevski'),\n  ('Kürk Mantolu Madonna', 'roman', 150.00, 3, NULL, 'Sabahattin Ali'),\n  ('Nutuk',            'tarih',  280.00, 12, 0.10, 'Atatürk'),\n  ('Sapiens',          'tarih',  390.00,  4, 0.50, 'Harari'),\n  ('Kozmos',           'bilim',  240.00,  8, NULL, '  '),\n  ('Kısa Tarih',       'bilim',   60.00,  0, 0.30, NULL);\nSELECT * FROM kitaplar ORDER BY ad;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 6,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "ad",
+            "kategori",
+            "fiyat",
+            "stok",
+            "indirim",
+            "yazar"
+          ],
+          "rows": [
+            [
+              "Kozmos",
+              "bilim",
+              "240.00",
+              "8",
+              null,
+              "  "
+            ],
+            [
+              "Kürk Mantolu Madonna",
+              "roman",
+              "150.00",
+              "3",
+              null,
+              "Sabahattin Ali"
+            ],
+            [
+              "Kısa Tarih",
+              "bilim",
+              "60.00",
+              "0",
+              "0.30",
+              null
+            ],
+            [
+              "Nutuk",
+              "tarih",
+              "280.00",
+              "12",
+              "0.10",
+              "Atatürk"
+            ],
+            [
+              "Sapiens",
+              "tarih",
+              "390.00",
+              "4",
+              "0.50",
+              "Harari"
+            ],
+            [
+              "Suç ve Ceza",
+              "roman",
+              "320.00",
+              "0",
+              "0.20",
+              "Dostoyevski"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/case": {
+      "sql": "SELECT ad, stok,\n       CASE\n         WHEN stok = 0 THEN 'Tükendi'\n         WHEN stok < 5 THEN 'Az kaldı'\n         ELSE 'Stokta'\n       END AS durum\nFROM kitaplar\nORDER BY stok;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "ad",
+            "stok",
+            "durum"
+          ],
+          "rows": [
+            [
+              "Suç ve Ceza",
+              "0",
+              "Tükendi"
+            ],
+            [
+              "Kısa Tarih",
+              "0",
+              "Tükendi"
+            ],
+            [
+              "Kürk Mantolu Madonna",
+              "3",
+              "Az kaldı"
+            ],
+            [
+              "Sapiens",
+              "4",
+              "Az kaldı"
+            ],
+            [
+              "Kozmos",
+              "8",
+              "Stokta"
+            ],
+            [
+              "Nutuk",
+              "12",
+              "Stokta"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/case-sira": {
+      "sql": "SELECT ad, stok,\n       CASE\n         WHEN stok < 5 THEN 'Az kaldı'\n         WHEN stok = 0 THEN 'Tükendi'\n         ELSE 'Stokta'\n       END AS durum\nFROM kitaplar\nORDER BY stok;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "ad",
+            "stok",
+            "durum"
+          ],
+          "rows": [
+            [
+              "Suç ve Ceza",
+              "0",
+              "Az kaldı"
+            ],
+            [
+              "Kısa Tarih",
+              "0",
+              "Az kaldı"
+            ],
+            [
+              "Kürk Mantolu Madonna",
+              "3",
+              "Az kaldı"
+            ],
+            [
+              "Sapiens",
+              "4",
+              "Az kaldı"
+            ],
+            [
+              "Kozmos",
+              "8",
+              "Stokta"
+            ],
+            [
+              "Nutuk",
+              "12",
+              "Stokta"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/case-basit": {
+      "sql": "SELECT ad,\n       CASE kategori\n         WHEN 'roman' THEN 'Edebiyat'\n         WHEN 'tarih' THEN 'Tarih'\n       END AS raf\nFROM kitaplar\nORDER BY ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "ad",
+            "raf"
+          ],
+          "rows": [
+            [
+              "Kozmos",
+              null
+            ],
+            [
+              "Kürk Mantolu Madonna",
+              "Edebiyat"
+            ],
+            [
+              "Kısa Tarih",
+              null
+            ],
+            [
+              "Nutuk",
+              "Tarih"
+            ],
+            [
+              "Sapiens",
+              "Tarih"
+            ],
+            [
+              "Suç ve Ceza",
+              "Edebiyat"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/coalesce": {
+      "sql": "SELECT ad, fiyat, indirim,\n       round(fiyat * (1 - indirim), 2)              AS coalesce_olmadan,\n       round(fiyat * (1 - coalesce(indirim, 0)), 2) AS satis_fiyati\nFROM kitaplar\nORDER BY ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "ad",
+            "fiyat",
+            "indirim",
+            "coalesce_olmadan",
+            "satis_fiyati"
+          ],
+          "rows": [
+            [
+              "Kozmos",
+              "240.00",
+              null,
+              null,
+              "240.00"
+            ],
+            [
+              "Kürk Mantolu Madonna",
+              "150.00",
+              null,
+              null,
+              "150.00"
+            ],
+            [
+              "Kısa Tarih",
+              "60.00",
+              "0.30",
+              "42.00",
+              "42.00"
+            ],
+            [
+              "Nutuk",
+              "280.00",
+              "0.10",
+              "252.00",
+              "252.00"
+            ],
+            [
+              "Sapiens",
+              "390.00",
+              "0.50",
+              "195.00",
+              "195.00"
+            ],
+            [
+              "Suç ve Ceza",
+              "320.00",
+              "0.20",
+              "256.00",
+              "256.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/coalesce-tip": {
+      "sql": "SELECT coalesce(indirim, 'yok') FROM kitaplar;",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "invalid input syntax for type numeric: \"yok\"",
+        "code": "22P02",
+        "position": 26,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.19/nullif": {
+      "sql": "SELECT ad, yazar,\n       coalesce(yazar, 'Bilinmiyor')               AS yalniz_coalesce,\n       coalesce(nullif(trim(yazar), ''), 'Bilinmiyor') AS nullif_ile\nFROM kitaplar\nWHERE kategori = 'bilim'\nORDER BY ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "ad",
+            "yazar",
+            "yalniz_coalesce",
+            "nullif_ile"
+          ],
+          "rows": [
+            [
+              "Kozmos",
+              "  ",
+              "  ",
+              "Bilinmiyor"
+            ],
+            [
+              "Kısa Tarih",
+              null,
+              "Bilinmiyor",
+              "Bilinmiyor"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/greatest": {
+      "sql": "SELECT ad,\n       round(fiyat * (1 - coalesce(indirim, 0)), 2)                    AS indirimli,\n       greatest(round(fiyat * (1 - coalesce(indirim, 0)), 2), 100.00) AS taban_100,\n       least(stok, 5)                                    AS sepete_en_fazla\nFROM kitaplar\nORDER BY ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "ad",
+            "indirimli",
+            "taban_100",
+            "sepete_en_fazla"
+          ],
+          "rows": [
+            [
+              "Kozmos",
+              "240.00",
+              "240.00",
+              "5"
+            ],
+            [
+              "Kürk Mantolu Madonna",
+              "150.00",
+              "150.00",
+              "3"
+            ],
+            [
+              "Kısa Tarih",
+              "42.00",
+              "100.00",
+              "0"
+            ],
+            [
+              "Nutuk",
+              "252.00",
+              "252.00",
+              "5"
+            ],
+            [
+              "Sapiens",
+              "195.00",
+              "195.00",
+              "4"
+            ],
+            [
+              "Suç ve Ceza",
+              "256.00",
+              "256.00",
+              "0"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/ozet": {
+      "sql": "SELECT kategori,\n       count(*)                                 AS kitap,\n       count(*) FILTER (WHERE stok = 0)         AS tukenen,\n       sum(CASE WHEN indirim IS NOT NULL THEN 1 ELSE 0 END) AS indirimli,\n       sum(stok * fiyat)                        AS stok_degeri\nFROM kitaplar\nGROUP BY kategori\nORDER BY kategori;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "kategori",
+            "kitap",
+            "tukenen",
+            "indirimli",
+            "stok_degeri"
+          ],
+          "rows": [
+            [
+              "bilim",
+              "2",
+              "1",
+              "1",
+              "1920.00"
+            ],
+            [
+              "roman",
+              "2",
+              "1",
+              "1",
+              "450.00"
+            ],
+            [
+              "tarih",
+              "2",
+              "0",
+              "2",
+              "4920.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.19/sirala": {
+      "sql": "SELECT ad, kategori\nFROM kitaplar\nORDER BY CASE kategori WHEN 'tarih' THEN 1 WHEN 'roman' THEN 2 ELSE 3 END, ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "ad",
+            "kategori"
+          ],
+          "rows": [
+            [
+              "Nutuk",
+              "tarih"
+            ],
+            [
+              "Sapiens",
+              "tarih"
+            ],
+            [
+              "Kürk Mantolu Madonna",
+              "roman"
+            ],
+            [
+              "Suç ve Ceza",
+              "roman"
+            ],
+            [
+              "Kozmos",
+              "bilim"
+            ],
+            [
+              "Kısa Tarih",
+              "bilim"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.2/kurulum": {
+      "sql": "SET TIME ZONE 'Europe/Istanbul';\nCREATE TABLE islem (\n    islem_no  integer PRIMARY KEY,\n    zaman     timestamptz NOT NULL,\n    tutar     numeric(10,2) NOT NULL\n);\nINSERT INTO islem VALUES\n    (1, '2026-12-05 09:00', 120.00),\n    (2, '2026-12-05 23:30',  45.50),\n    (3, '2026-12-06 00:00', 300.00),\n    (4, '2026-12-06 10:15',  80.00);",
+      "results": [
+        {
+          "command": "SET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.2/between": {
+      "sql": "SELECT islem_no, zaman\nFROM islem\nWHERE zaman BETWEEN '2026-12-05' AND '2026-12-06'\nORDER BY islem_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "islem_no",
+            "zaman"
+          ],
+          "rows": [
+            [
+              "1",
+              "2026-12-05 09:00:00+03"
+            ],
+            [
+              "2",
+              "2026-12-05 23:30:00+03"
+            ],
+            [
+              "3",
+              "2026-12-06 00:00:00+03"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.2/yari-acik": {
+      "sql": "SELECT islem_no, zaman\nFROM islem\nWHERE zaman >= '2026-12-05' AND zaman < '2026-12-06'\nORDER BY islem_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "islem_no",
+            "zaman"
+          ],
+          "rows": [
+            [
+              "1",
+              "2026-12-05 09:00:00+03"
+            ],
+            [
+              "2",
+              "2026-12-05 23:30:00+03"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.2/null-esitlik": {
+      "sql": "SELECT NULL = NULL      AS esit_mi,\n       NULL <> 5        AS farkli_mi,\n       NULL IS NULL     AS is_null,\n       NULL IS DISTINCT FROM NULL AS distinct_mi;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "esit_mi",
+            "farkli_mi",
+            "is_null",
+            "distinct_mi"
+          ],
+          "rows": [
+            [
+              null,
+              null,
+              "t",
+              "f"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.2/limit-kurulum": {
+      "sql": "CREATE TABLE limit_degisim (\n    kullanici   text PRIMARY KEY,\n    eski_limit  numeric(10,2),\n    yeni_limit  numeric(10,2)\n);\nINSERT INTO limit_degisim VALUES\n    ('ayse',   5000, 7500),\n    ('mehmet', 3000, 3000),\n    ('zeynep', NULL, 2000),\n    ('can',    1000, NULL);",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.2/esit-degil": {
+      "sql": "SELECT kullanici FROM limit_degisim\nWHERE eski_limit <> yeni_limit\nORDER BY kullanici;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "kullanici"
+          ],
+          "rows": [
+            [
+              "ayse"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.2/distinct-from": {
+      "sql": "SELECT kullanici, eski_limit, yeni_limit FROM limit_degisim\nWHERE eski_limit IS DISTINCT FROM yeni_limit\nORDER BY kullanici;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "kullanici",
+            "eski_limit",
+            "yeni_limit"
+          ],
+          "rows": [
+            [
+              "ayse",
+              "5000.00",
+              "7500.00"
+            ],
+            [
+              "can",
+              "1000.00",
+              null
+            ],
+            [
+              "zeynep",
+              null,
+              "2000.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.22/kurulum": {
+      "sql": "CREATE TABLE veterinerler (ad text PRIMARY KEY);\nINSERT INTO veterinerler VALUES ('Dr. Aslı'), ('Dr. Kerem'), ('Dr. Nil');\nCREATE TABLE randevular (\n  id        int PRIMARY KEY,\n  hasta     text NOT NULL,\n  veteriner text NOT NULL REFERENCES veterinerler,\n  islem     text NOT NULL,\n  ucret     numeric(8,2),          -- NULL: henüz fiyatlanmadı\n  odendi    boolean NOT NULL\n);\nINSERT INTO randevular VALUES\n  (1, 'Pamuk',   'Dr. Aslı',  'aşı',      450.00, true),\n  (2, 'Karabaş', 'Dr. Aslı',  'muayene',  300.00, true),\n  (3, 'Pamuk',   'Dr. Aslı',  'muayene',  300.00, false),\n  (4, 'Boncuk',  'Dr. Kerem', 'ameliyat', 6500.00, true),\n  (5, 'Duman',   'Dr. Kerem', 'muayene',  300.00, true),\n  (6, 'Tarçın',  'Dr. Kerem', 'kontrol',  NULL,   false),\n  (7, 'Boncuk',  'Dr. Kerem', 'kontrol',  250.00, true);\nSELECT * FROM randevular ORDER BY id;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 3,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 7,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 7,
+          "fields": [
+            "id",
+            "hasta",
+            "veteriner",
+            "islem",
+            "ucret",
+            "odendi"
+          ],
+          "rows": [
+            [
+              "1",
+              "Pamuk",
+              "Dr. Aslı",
+              "aşı",
+              "450.00",
+              "t"
+            ],
+            [
+              "2",
+              "Karabaş",
+              "Dr. Aslı",
+              "muayene",
+              "300.00",
+              "t"
+            ],
+            [
+              "3",
+              "Pamuk",
+              "Dr. Aslı",
+              "muayene",
+              "300.00",
+              "f"
+            ],
+            [
+              "4",
+              "Boncuk",
+              "Dr. Kerem",
+              "ameliyat",
+              "6500.00",
+              "t"
+            ],
+            [
+              "5",
+              "Duman",
+              "Dr. Kerem",
+              "muayene",
+              "300.00",
+              "t"
+            ],
+            [
+              "6",
+              "Tarçın",
+              "Dr. Kerem",
+              "kontrol",
+              null,
+              "f"
+            ],
+            [
+              "7",
+              "Boncuk",
+              "Dr. Kerem",
+              "kontrol",
+              "250.00",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.22/count": {
+      "sql": "SELECT count(*)              AS randevu,\n       count(ucret)          AS fiyatlanan,\n       count(DISTINCT hasta) AS farkli_hasta\nFROM randevular;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "randevu",
+            "fiyatlanan",
+            "farkli_hasta"
+          ],
+          "rows": [
+            [
+              "7",
+              "6",
+              "5"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.22/sum-avg": {
+      "sql": "SELECT veteriner,\n       sum(ucret)               AS ciro,\n       round(avg(ucret), 2)     AS ortalama,\n       min(ucret), max(ucret)\nFROM randevular\nGROUP BY veteriner\nORDER BY veteriner;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "veteriner",
+            "ciro",
+            "ortalama",
+            "min",
+            "max"
+          ],
+          "rows": [
+            [
+              "Dr. Aslı",
+              "1050.00",
+              "350.00",
+              "300.00",
+              "450.00"
+            ],
+            [
+              "Dr. Kerem",
+              "7050.00",
+              "2350.00",
+              "250.00",
+              "6500.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.22/bos-grup": {
+      "sql": "SELECT v.ad,\n       count(*)            AS count_yildiz,\n       count(r.id)         AS randevu,\n       sum(r.ucret)        AS ciro,\n       coalesce(sum(r.ucret), 0) AS ciro_0\nFROM veterinerler AS v\nLEFT JOIN randevular AS r ON r.veteriner = v.ad\nGROUP BY v.ad\nORDER BY v.ad;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "ad",
+            "count_yildiz",
+            "randevu",
+            "ciro",
+            "ciro_0"
+          ],
+          "rows": [
+            [
+              "Dr. Aslı",
+              "3",
+              "3",
+              "1050.00",
+              "1050.00"
+            ],
+            [
+              "Dr. Kerem",
+              "4",
+              "4",
+              "7050.00",
+              "7050.00"
+            ],
+            [
+              "Dr. Nil",
+              "1",
+              "0",
+              null,
+              "0"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.22/having": {
+      "sql": "SELECT hasta, count(*) AS ziyaret, sum(ucret) AS toplam\nFROM randevular\nWHERE islem <> 'aşı'\nGROUP BY hasta\nHAVING count(*) >= 2\nORDER BY hasta;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "hasta",
+            "ziyaret",
+            "toplam"
+          ],
+          "rows": [
+            [
+              "Boncuk",
+              "2",
+              "6750.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.22/liste": {
+      "sql": "SELECT veteriner,\n       string_agg(hasta, ', ' ORDER BY hasta) AS hastalar,\n       array_agg(DISTINCT islem)              AS islemler,\n       bool_and(odendi)                       AS hepsi_odendi,\n       bool_or(NOT odendi)                    AS odenmemis_var\nFROM randevular\nGROUP BY veteriner\nORDER BY veteriner;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "veteriner",
+            "hastalar",
+            "islemler",
+            "hepsi_odendi",
+            "odenmemis_var"
+          ],
+          "rows": [
+            [
+              "Dr. Aslı",
+              "Karabaş, Pamuk, Pamuk",
+              "{aşı,muayene}",
+              "f",
+              "t"
+            ],
+            [
+              "Dr. Kerem",
+              "Boncuk, Boncuk, Duman, Tarçın",
+              "{ameliyat,kontrol,muayene}",
+              "f",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.22/medyan": {
+      "sql": "SELECT round(avg(ucret), 2)                                  AS ortalama,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY ucret)    AS medyan,\n       percentile_cont(0.9) WITHIN GROUP (ORDER BY ucret)    AS yuzde_90,\n       mode() WITHIN GROUP (ORDER BY ucret)                  AS en_sik\nFROM randevular;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "ortalama",
+            "medyan",
+            "yuzde_90",
+            "en_sik"
+          ],
+          "rows": [
+            [
+              "1350.00",
+              "300",
+              "3475",
+              "300.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/kurulum": {
+      "sql": "CREATE TABLE harcamalar (\n  id       int PRIMARY KEY,\n  hesap    text NOT NULL,\n  gun      date NOT NULL,\n  kategori text NOT NULL,\n  tutar    numeric(8,2) NOT NULL\n);\nINSERT INTO harcamalar VALUES\n  (1, 'Ayla',  '2026-12-01', 'market',   400.00),\n  (2, 'Ayla',  '2026-12-02', 'ulaşım',    60.00),\n  (3, 'Ayla',  '2026-12-02', 'kafe',     140.00),\n  (4, 'Ayla',  '2026-12-04', 'market',   400.00),\n  (5, 'Ayla',  '2026-12-05', 'fatura',   900.00),\n  (6, 'Burak', '2026-12-01', 'kafe',      90.00),\n  (7, 'Burak', '2026-12-03', 'market',   250.00),\n  (8, 'Burak', '2026-12-05', 'ulaşım',    60.00);\nSELECT * FROM harcamalar ORDER BY id;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 8,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 8,
+          "fields": [
+            "id",
+            "hesap",
+            "gun",
+            "kategori",
+            "tutar"
+          ],
+          "rows": [
+            [
+              "1",
+              "Ayla",
+              "2026-12-01",
+              "market",
+              "400.00"
+            ],
+            [
+              "2",
+              "Ayla",
+              "2026-12-02",
+              "ulaşım",
+              "60.00"
+            ],
+            [
+              "3",
+              "Ayla",
+              "2026-12-02",
+              "kafe",
+              "140.00"
+            ],
+            [
+              "4",
+              "Ayla",
+              "2026-12-04",
+              "market",
+              "400.00"
+            ],
+            [
+              "5",
+              "Ayla",
+              "2026-12-05",
+              "fatura",
+              "900.00"
+            ],
+            [
+              "6",
+              "Burak",
+              "2026-12-01",
+              "kafe",
+              "90.00"
+            ],
+            [
+              "7",
+              "Burak",
+              "2026-12-03",
+              "market",
+              "250.00"
+            ],
+            [
+              "8",
+              "Burak",
+              "2026-12-05",
+              "ulaşım",
+              "60.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/group-by": {
+      "sql": "SELECT hesap, sum(tutar) AS toplam\nFROM harcamalar\nGROUP BY hesap\nORDER BY hesap;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "hesap",
+            "toplam"
+          ],
+          "rows": [
+            [
+              "Ayla",
+              "1900.00"
+            ],
+            [
+              "Burak",
+              "400.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/over": {
+      "sql": "SELECT id, hesap, kategori, tutar,\n       sum(tutar) OVER (PARTITION BY hesap) AS hesap_toplami,\n       round(100 * tutar / sum(tutar) OVER (PARTITION BY hesap), 1) AS yuzde\nFROM harcamalar\nORDER BY id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 8,
+          "fields": [
+            "id",
+            "hesap",
+            "kategori",
+            "tutar",
+            "hesap_toplami",
+            "yuzde"
+          ],
+          "rows": [
+            [
+              "1",
+              "Ayla",
+              "market",
+              "400.00",
+              "1900.00",
+              "21.1"
+            ],
+            [
+              "2",
+              "Ayla",
+              "ulaşım",
+              "60.00",
+              "1900.00",
+              "3.2"
+            ],
+            [
+              "3",
+              "Ayla",
+              "kafe",
+              "140.00",
+              "1900.00",
+              "7.4"
+            ],
+            [
+              "4",
+              "Ayla",
+              "market",
+              "400.00",
+              "1900.00",
+              "21.1"
+            ],
+            [
+              "5",
+              "Ayla",
+              "fatura",
+              "900.00",
+              "1900.00",
+              "47.4"
+            ],
+            [
+              "6",
+              "Burak",
+              "kafe",
+              "90.00",
+              "400.00",
+              "22.5"
+            ],
+            [
+              "7",
+              "Burak",
+              "market",
+              "250.00",
+              "400.00",
+              "62.5"
+            ],
+            [
+              "8",
+              "Burak",
+              "ulaşım",
+              "60.00",
+              "400.00",
+              "15.0"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/sirala": {
+      "sql": "SELECT hesap, kategori, tutar,\n       row_number() OVER w AS row_number,\n       rank()       OVER w AS rank,\n       dense_rank() OVER w AS dense_rank\nFROM harcamalar\nWHERE hesap = 'Ayla'\nWINDOW w AS (ORDER BY tutar DESC)\nORDER BY tutar DESC, id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "hesap",
+            "kategori",
+            "tutar",
+            "row_number",
+            "rank",
+            "dense_rank"
+          ],
+          "rows": [
+            [
+              "Ayla",
+              "fatura",
+              "900.00",
+              "1",
+              "1",
+              "1"
+            ],
+            [
+              "Ayla",
+              "market",
+              "400.00",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "Ayla",
+              "market",
+              "400.00",
+              "3",
+              "2",
+              "2"
+            ],
+            [
+              "Ayla",
+              "kafe",
+              "140.00",
+              "4",
+              "4",
+              "3"
+            ],
+            [
+              "Ayla",
+              "ulaşım",
+              "60.00",
+              "5",
+              "5",
+              "4"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/where-hata": {
+      "sql": "SELECT hesap, tutar, row_number() OVER (PARTITION BY hesap ORDER BY tutar DESC) AS sira\nFROM harcamalar\nWHERE row_number() OVER (PARTITION BY hesap ORDER BY tutar DESC) <= 2;",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "window functions are not allowed in WHERE",
+        "code": "42P20",
+        "position": 111,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.23/top-n": {
+      "sql": "SELECT hesap, kategori, tutar\nFROM (SELECT *, row_number() OVER (PARTITION BY hesap ORDER BY tutar DESC, id) AS sira\n      FROM harcamalar) AS t\nWHERE sira <= 2\nORDER BY hesap, sira;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "hesap",
+            "kategori",
+            "tutar"
+          ],
+          "rows": [
+            [
+              "Ayla",
+              "fatura",
+              "900.00"
+            ],
+            [
+              "Ayla",
+              "market",
+              "400.00"
+            ],
+            [
+              "Burak",
+              "market",
+              "250.00"
+            ],
+            [
+              "Burak",
+              "kafe",
+              "90.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/kumulatif": {
+      "sql": "SELECT id, hesap, gun, tutar,\n       sum(tutar) OVER (PARTITION BY hesap ORDER BY gun) AS birikimli\nFROM harcamalar\nWHERE hesap = 'Ayla'\nORDER BY gun, id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "id",
+            "hesap",
+            "gun",
+            "tutar",
+            "birikimli"
+          ],
+          "rows": [
+            [
+              "1",
+              "Ayla",
+              "2026-12-01",
+              "400.00",
+              "400.00"
+            ],
+            [
+              "2",
+              "Ayla",
+              "2026-12-02",
+              "60.00",
+              "600.00"
+            ],
+            [
+              "3",
+              "Ayla",
+              "2026-12-02",
+              "140.00",
+              "600.00"
+            ],
+            [
+              "4",
+              "Ayla",
+              "2026-12-04",
+              "400.00",
+              "1000.00"
+            ],
+            [
+              "5",
+              "Ayla",
+              "2026-12-05",
+              "900.00",
+              "1900.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/kumulatif-rows": {
+      "sql": "SELECT id, hesap, gun, tutar,\n       sum(tutar) OVER (PARTITION BY hesap ORDER BY gun, id\n                        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS birikimli\nFROM harcamalar\nWHERE hesap = 'Ayla'\nORDER BY gun, id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "id",
+            "hesap",
+            "gun",
+            "tutar",
+            "birikimli"
+          ],
+          "rows": [
+            [
+              "1",
+              "Ayla",
+              "2026-12-01",
+              "400.00",
+              "400.00"
+            ],
+            [
+              "2",
+              "Ayla",
+              "2026-12-02",
+              "60.00",
+              "460.00"
+            ],
+            [
+              "3",
+              "Ayla",
+              "2026-12-02",
+              "140.00",
+              "600.00"
+            ],
+            [
+              "4",
+              "Ayla",
+              "2026-12-04",
+              "400.00",
+              "1000.00"
+            ],
+            [
+              "5",
+              "Ayla",
+              "2026-12-05",
+              "900.00",
+              "1900.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/lag": {
+      "sql": "SELECT hesap, gun, tutar,\n       lag(tutar) OVER (PARTITION BY hesap ORDER BY gun, id)         AS onceki,\n       tutar - lag(tutar) OVER (PARTITION BY hesap ORDER BY gun, id) AS fark,\n       lead(gun)  OVER (PARTITION BY hesap ORDER BY gun, id)         AS sonraki_gun\nFROM harcamalar\nORDER BY hesap, gun, id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 8,
+          "fields": [
+            "hesap",
+            "gun",
+            "tutar",
+            "onceki",
+            "fark",
+            "sonraki_gun"
+          ],
+          "rows": [
+            [
+              "Ayla",
+              "2026-12-01",
+              "400.00",
+              null,
+              null,
+              "2026-12-02"
+            ],
+            [
+              "Ayla",
+              "2026-12-02",
+              "60.00",
+              "400.00",
+              "-340.00",
+              "2026-12-02"
+            ],
+            [
+              "Ayla",
+              "2026-12-02",
+              "140.00",
+              "60.00",
+              "80.00",
+              "2026-12-04"
+            ],
+            [
+              "Ayla",
+              "2026-12-04",
+              "400.00",
+              "140.00",
+              "260.00",
+              "2026-12-05"
+            ],
+            [
+              "Ayla",
+              "2026-12-05",
+              "900.00",
+              "400.00",
+              "500.00",
+              null
+            ],
+            [
+              "Burak",
+              "2026-12-01",
+              "90.00",
+              null,
+              null,
+              "2026-12-03"
+            ],
+            [
+              "Burak",
+              "2026-12-03",
+              "250.00",
+              "90.00",
+              "160.00",
+              "2026-12-05"
+            ],
+            [
+              "Burak",
+              "2026-12-05",
+              "60.00",
+              "250.00",
+              "-190.00",
+              null
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.23/hareketli": {
+      "sql": "SELECT gun, sum(tutar) AS gunluk,\n       round(avg(sum(tutar)) OVER (ORDER BY gun ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS son_3_gun_ort\nFROM harcamalar\nGROUP BY gun\nORDER BY gun;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "gun",
+            "gunluk",
+            "son_3_gun_ort"
+          ],
+          "rows": [
+            [
+              "2026-12-01",
+              "490.00",
+              "490.00"
+            ],
+            [
+              "2026-12-02",
+              "200.00",
+              "345.00"
+            ],
+            [
+              "2026-12-03",
+              "250.00",
+              "313.33"
+            ],
+            [
+              "2026-12-04",
+              "400.00",
+              "283.33"
+            ],
+            [
+              "2026-12-05",
+              "960.00",
+              "536.67"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/kurulum": {
+      "sql": "CREATE TABLE musteriler (id int PRIMARY KEY, ad text NOT NULL);\nINSERT INTO musteriler VALUES (1, 'Deniz'), (2, 'Selin'), (3, 'Murat'), (4, 'Ece');\nCREATE TABLE gonderiler (\n  takip      text PRIMARY KEY,\n  musteri_id int REFERENCES musteriler,   -- NULL: kiosktan, müşterisiz\n  kg         numeric(5,1) NOT NULL\n);\nINSERT INTO gonderiler VALUES\n  ('HK-1', 1,    2.5),\n  ('HK-2', 1,   12.0),\n  ('HK-3', 3,    0.8),\n  ('HK-4', NULL, 5.0);\nSELECT * FROM gonderiler ORDER BY takip;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "takip",
+            "musteri_id",
+            "kg"
+          ],
+          "rows": [
+            [
+              "HK-1",
+              "1",
+              "2.5"
+            ],
+            [
+              "HK-2",
+              "1",
+              "12.0"
+            ],
+            [
+              "HK-3",
+              "3",
+              "0.8"
+            ],
+            [
+              "HK-4",
+              null,
+              "5.0"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/exists": {
+      "sql": "SELECT m.ad\nFROM musteriler AS m\nWHERE EXISTS (SELECT 1 FROM gonderiler AS g WHERE g.musteri_id = m.id)\nORDER BY m.id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "ad"
+          ],
+          "rows": [
+            [
+              "Deniz"
+            ],
+            [
+              "Murat"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/in": {
+      "sql": "SELECT ad\nFROM musteriler\nWHERE id IN (SELECT musteri_id FROM gonderiler)\nORDER BY id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "ad"
+          ],
+          "rows": [
+            [
+              "Deniz"
+            ],
+            [
+              "Murat"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/not-in": {
+      "sql": "SELECT ad\nFROM musteriler\nWHERE id NOT IN (SELECT musteri_id FROM gonderiler)\nORDER BY id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 0,
+          "fields": [
+            "ad"
+          ],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/not-in-neden": {
+      "sql": "SELECT 2 NOT IN (1, 3)       AS null_yok,\n       2 NOT IN (1, 3, NULL) AS null_var;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "null_yok",
+            "null_var"
+          ],
+          "rows": [
+            [
+              "t",
+              null
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/not-exists": {
+      "sql": "SELECT m.ad\nFROM musteriler AS m\nWHERE NOT EXISTS (SELECT 1 FROM gonderiler AS g WHERE g.musteri_id = m.id)\nORDER BY m.id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "ad"
+          ],
+          "rows": [
+            [
+              "Selin"
+            ],
+            [
+              "Ece"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/skaler": {
+      "sql": "SELECT takip, kg,\n       (SELECT round(avg(kg), 2) FROM gonderiler) AS ortalama\nFROM gonderiler\nWHERE kg > (SELECT avg(kg) FROM gonderiler)\nORDER BY takip;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "takip",
+            "kg",
+            "ortalama"
+          ],
+          "rows": [
+            [
+              "HK-2",
+              "12.0",
+              "5.08"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/skaler-hata": {
+      "sql": "SELECT ad, (SELECT takip FROM gonderiler AS g WHERE g.musteri_id = m.id) AS gonderi\nFROM musteriler AS m;",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "more than one row returned by a subquery used as an expression",
+        "code": "21000",
+        "position": null,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.25/iliskili": {
+      "sql": "SELECT m.ad,\n       (SELECT count(*) FROM gonderiler AS g WHERE g.musteri_id = m.id) AS gonderi,\n       (SELECT max(kg)  FROM gonderiler AS g WHERE g.musteri_id = m.id) AS en_agir\nFROM musteriler AS m\nORDER BY m.id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "ad",
+            "gonderi",
+            "en_agir"
+          ],
+          "rows": [
+            [
+              "Deniz",
+              "2",
+              "12.0"
+            ],
+            [
+              "Selin",
+              "0",
+              null
+            ],
+            [
+              "Murat",
+              "1",
+              "0.8"
+            ],
+            [
+              "Ece",
+              "0",
+              null
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.25/any-all": {
+      "sql": "SELECT takip, kg,\n       kg > ANY (SELECT kg FROM gonderiler WHERE musteri_id = 1) AS birinden_agir,\n       kg > ALL (SELECT kg FROM gonderiler WHERE musteri_id = 1) AS hepsinden_agir,\n       kg > ALL (SELECT kg FROM gonderiler WHERE musteri_id = 4) AS bos_kume\nFROM gonderiler\nORDER BY takip;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "takip",
+            "kg",
+            "birinden_agir",
+            "hepsinden_agir",
+            "bos_kume"
+          ],
+          "rows": [
+            [
+              "HK-1",
+              "2.5",
+              "f",
+              "f",
+              "t"
+            ],
+            [
+              "HK-2",
+              "12.0",
+              "t",
+              "f",
+              "t"
+            ],
+            [
+              "HK-3",
+              "0.8",
+              "f",
+              "f",
+              "t"
+            ],
+            [
+              "HK-4",
+              "5.0",
+              "t",
+              "f",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/kurulum": {
+      "sql": "CREATE TABLE rezervasyonlar (\n  id     int PRIMARY KEY,\n  giris  date NOT NULL,\n  oda    int NOT NULL,\n  misafir text NOT NULL\n);\nINSERT INTO rezervasyonlar VALUES\n  (1, '2026-12-10', 101, 'Elif'),\n  (2, '2026-12-11', 205, 'Okan'),\n  (3, '2026-12-12', 312, 'Nur'),\n  (4, '2026-12-10', 101, 'Ali'),\n  (5, '2026-12-10', 207, 'Deniz'),\n  (6, '2026-12-11', 205, 'Selin');\nSELECT * FROM rezervasyonlar ORDER BY giris, id;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 6,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "id",
+            "giris",
+            "oda",
+            "misafir"
+          ],
+          "rows": [
+            [
+              "1",
+              "2026-12-10",
+              "101",
+              "Elif"
+            ],
+            [
+              "4",
+              "2026-12-10",
+              "101",
+              "Ali"
+            ],
+            [
+              "5",
+              "2026-12-10",
+              "207",
+              "Deniz"
+            ],
+            [
+              "2",
+              "2026-12-11",
+              "205",
+              "Okan"
+            ],
+            [
+              "6",
+              "2026-12-11",
+              "205",
+              "Selin"
+            ],
+            [
+              "3",
+              "2026-12-12",
+              "312",
+              "Nur"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/in-liste": {
+      "sql": "SELECT id, oda, misafir\nFROM rezervasyonlar\nWHERE oda IN (101, 205)\nORDER BY id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "id",
+            "oda",
+            "misafir"
+          ],
+          "rows": [
+            [
+              "1",
+              "101",
+              "Elif"
+            ],
+            [
+              "2",
+              "205",
+              "Okan"
+            ],
+            [
+              "4",
+              "101",
+              "Ali"
+            ],
+            [
+              "6",
+              "205",
+              "Selin"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/any-dizi": {
+      "sql": "SELECT id, oda, misafir\nFROM rezervasyonlar\nWHERE oda = ANY ('{101,205}'::int[])\nORDER BY id;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "id",
+            "oda",
+            "misafir"
+          ],
+          "rows": [
+            [
+              "1",
+              "101",
+              "Elif"
+            ],
+            [
+              "2",
+              "205",
+              "Okan"
+            ],
+            [
+              "4",
+              "101",
+              "Ali"
+            ],
+            [
+              "6",
+              "205",
+              "Selin"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/bos-dizi": {
+      "sql": "SELECT count(*) AS bos_dizi_ile\nFROM rezervasyonlar\nWHERE oda = ANY ('{}'::int[]);",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "bos_dizi_ile"
+          ],
+          "rows": [
+            [
+              "0"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/bos-in": {
+      "sql": "SELECT count(*) FROM rezervasyonlar WHERE oda IN ();",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "syntax error at or near \")\"",
+        "code": "42601",
+        "position": 51,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.26/satir": {
+      "sql": "SELECT ('2026-12-10', 3) < ('2026-12-11', 1) AS ilk_alan_karar_verdi,\n       ('2026-12-10', 3) < ('2026-12-10', 5) AS esitse_ikinciye_bakti;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "ilk_alan_karar_verdi",
+            "esitse_ikinciye_bakti"
+          ],
+          "rows": [
+            [
+              "t",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/ilk-sayfa": {
+      "sql": "SELECT id, giris, misafir\nFROM rezervasyonlar\nORDER BY giris, id\nLIMIT 3;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "id",
+            "giris",
+            "misafir"
+          ],
+          "rows": [
+            [
+              "1",
+              "2026-12-10",
+              "Elif"
+            ],
+            [
+              "4",
+              "2026-12-10",
+              "Ali"
+            ],
+            [
+              "5",
+              "2026-12-10",
+              "Deniz"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/sayfa-yanlis": {
+      "sql": "SELECT id, giris, misafir\nFROM rezervasyonlar\nWHERE giris >= '2026-12-10' AND id > 5\nORDER BY giris, id\nLIMIT 3;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "id",
+            "giris",
+            "misafir"
+          ],
+          "rows": [
+            [
+              "6",
+              "2026-12-11",
+              "Selin"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.26/sayfa-dogru": {
+      "sql": "SELECT id, giris, misafir\nFROM rezervasyonlar\nWHERE (giris, id) > ('2026-12-10', 5)\nORDER BY giris, id\nLIMIT 3;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "id",
+            "giris",
+            "misafir"
+          ],
+          "rows": [
+            [
+              "2",
+              "2026-12-11",
+              "Okan"
+            ],
+            [
+              "6",
+              "2026-12-11",
+              "Selin"
+            ],
+            [
+              "3",
+              "2026-12-12",
+              "Nur"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/sayilar": {
+      "sql": "SELECT * FROM generate_series(1, 5) AS n;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "n"
+          ],
+          "rows": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ],
+            [
+              "3"
+            ],
+            [
+              "4"
+            ],
+            [
+              "5"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/adim": {
+      "sql": "SELECT n FROM generate_series(0, 100, 25) AS n;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "n"
+          ],
+          "rows": [
+            [
+              "0"
+            ],
+            [
+              "25"
+            ],
+            [
+              "50"
+            ],
+            [
+              "75"
+            ],
+            [
+              "100"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/tarihler": {
+      "sql": "SELECT g::date AS kampanya_gunu\nFROM generate_series(date '2026-12-01', date '2026-12-31', interval '7 days') AS g;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "kampanya_gunu"
+          ],
+          "rows": [
+            [
+              "2026-12-01"
+            ],
+            [
+              "2026-12-08"
+            ],
+            [
+              "2026-12-15"
+            ],
+            [
+              "2026-12-22"
+            ],
+            [
+              "2026-12-29"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/ay-sonu": {
+      "sql": "SELECT g::date AS odeme\nFROM generate_series(timestamp '2026-01-31', timestamp '2026-05-31', interval '1 month') AS g;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "odeme"
+          ],
+          "rows": [
+            [
+              "2026-01-31"
+            ],
+            [
+              "2026-02-28"
+            ],
+            [
+              "2026-03-28"
+            ],
+            [
+              "2026-04-28"
+            ],
+            [
+              "2026-05-28"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/ay-sonu-dogru": {
+      "sql": "SELECT (date '2026-01-31' + n * interval '1 month')::date AS odeme\nFROM generate_series(0, 4) AS n;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "odeme"
+          ],
+          "rows": [
+            [
+              "2026-01-31"
+            ],
+            [
+              "2026-02-28"
+            ],
+            [
+              "2026-03-31"
+            ],
+            [
+              "2026-04-30"
+            ],
+            [
+              "2026-05-31"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/kurulum": {
+      "sql": "CREATE TABLE kitaplar (\n  ad       text PRIMARY KEY,\n  yazarlar text NOT NULL,\n  etiketler text[] NOT NULL\n);\nINSERT INTO kitaplar VALUES\n  ('Suç ve Ceza',  'Dostoyevski',                    '{roman,klasik,rus}'),\n  ('Sapiens',      'Harari',                         '{tarih,bilim}'),\n  ('Kozmos',       'Carl Sagan',                     '{bilim,klasik}'),\n  ('İyi Alametler', 'Terry Pratchett, Neil Gaiman',  '{roman,mizah}');\nSELECT * FROM kitaplar ORDER BY ad;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "ad",
+            "yazarlar",
+            "etiketler"
+          ],
+          "rows": [
+            [
+              "Kozmos",
+              "Carl Sagan",
+              "{bilim,klasik}"
+            ],
+            [
+              "Sapiens",
+              "Harari",
+              "{tarih,bilim}"
+            ],
+            [
+              "Suç ve Ceza",
+              "Dostoyevski",
+              "{roman,klasik,rus}"
+            ],
+            [
+              "İyi Alametler",
+              "Terry Pratchett, Neil Gaiman",
+              "{roman,mizah}"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/unnest": {
+      "sql": "SELECT etiket, count(*) AS kitap\nFROM kitaplar, unnest(etiketler) AS etiket\nGROUP BY etiket\nORDER BY kitap DESC, etiket;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "etiket",
+            "kitap"
+          ],
+          "rows": [
+            [
+              "bilim",
+              "2"
+            ],
+            [
+              "klasik",
+              "2"
+            ],
+            [
+              "roman",
+              "2"
+            ],
+            [
+              "mizah",
+              "1"
+            ],
+            [
+              "rus",
+              "1"
+            ],
+            [
+              "tarih",
+              "1"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/ordinality": {
+      "sql": "SELECT k.ad, e.etiket, e.sira\nFROM kitaplar AS k,\n     unnest(k.etiketler) WITH ORDINALITY AS e(etiket, sira)\nWHERE k.ad IN ('Suç ve Ceza', 'Sapiens')\nORDER BY k.ad, e.sira;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "ad",
+            "etiket",
+            "sira"
+          ],
+          "rows": [
+            [
+              "Sapiens",
+              "tarih",
+              "1"
+            ],
+            [
+              "Sapiens",
+              "bilim",
+              "2"
+            ],
+            [
+              "Suç ve Ceza",
+              "roman",
+              "1"
+            ],
+            [
+              "Suç ve Ceza",
+              "klasik",
+              "2"
+            ],
+            [
+              "Suç ve Ceza",
+              "rus",
+              "3"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/string-to-table": {
+      "sql": "SELECT k.ad, y AS yazar\nFROM kitaplar AS k, string_to_table(k.yazarlar, ', ') AS y\nORDER BY y;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "ad",
+            "yazar"
+          ],
+          "rows": [
+            [
+              "Kozmos",
+              "Carl Sagan"
+            ],
+            [
+              "Suç ve Ceza",
+              "Dostoyevski"
+            ],
+            [
+              "Sapiens",
+              "Harari"
+            ],
+            [
+              "İyi Alametler",
+              "Neil Gaiman"
+            ],
+            [
+              "İyi Alametler",
+              "Terry Pratchett"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.27/test-verisi": {
+      "sql": "SELECT setseed(0.27);\nCREATE TABLE deneme_kitaplar AS\nSELECT g                              AS id,\n       'Kitap ' || g                  AS ad,\n       random(50, 500)                AS fiyat,\n       date '2020-01-01' + random(0, 2000) AS basim\nFROM generate_series(1, 100000) AS g;\nSELECT count(*), min(fiyat), max(fiyat), min(basim), max(basim)\nFROM deneme_kitaplar;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "setseed"
+          ],
+          "rows": [
+            [
+              ""
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 100000,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "count",
+            "min",
+            "max",
+            "min",
+            "max"
+          ],
+          "rows": [
+            [
+              "100000",
+              "50",
+              "500",
+              "2020-01-01",
+              "2025-06-23"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/nerede": {
+      "sql": "SELECT current_user                          AS kullanici,\n       current_database()                    AS veritabani,\n       current_schema                        AS sema,\n       current_setting('server_version')     AS surum,\n       current_setting('server_version_num') AS surum_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "kullanici",
+            "veritabani",
+            "sema",
+            "surum",
+            "surum_no"
+          ],
+          "rows": [
+            [
+              "postgres",
+              "ex_9_28",
+              "public",
+              "19.0 (Debian 19.0-2.pgdg13+1)",
+              "190000"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/kurulum": {
+      "sql": "CREATE TABLE hastalar (\n  id     int PRIMARY KEY,\n  ad     text NOT NULL,\n  tur    text NOT NULL CHECK (tur IN ('kedi', 'köpek', 'kuş')),\n  sahip_tel text\n);\nCREATE INDEX hastalar_tur_idx ON hastalar (tur) WHERE tur <> 'kedi';\nCREATE VIEW kopekler AS SELECT id, ad FROM hastalar WHERE tur = 'köpek';\nCOMMENT ON TABLE hastalar IS 'Kliniğe kayıtlı hayvanlar';\nCOMMENT ON COLUMN hastalar.sahip_tel IS 'Hayvan sahibinin telefonu; raporlarda gösterilmez';\nCREATE ROLE vet_rapor;\nGRANT SELECT (id, ad, tur) ON hastalar TO vet_rapor;\nGRANT SELECT ON kopekler TO vet_rapor;\nSELECT 'hazır' AS durum;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "COMMENT",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "COMMENT",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "GRANT",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "GRANT",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "durum"
+          ],
+          "rows": [
+            [
+              "hazır"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/yetki": {
+      "sql": "SELECT has_table_privilege('vet_rapor', 'kopekler', 'SELECT')            AS gorunum_okur,\n       has_table_privilege('vet_rapor', 'hastalar', 'SELECT')            AS tablonun_tamami,\n       has_column_privilege('vet_rapor', 'hastalar', 'ad', 'SELECT')      AS ad_kolonu,\n       has_column_privilege('vet_rapor', 'hastalar', 'sahip_tel', 'SELECT') AS telefon_kolonu;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "gorunum_okur",
+            "tablonun_tamami",
+            "ad_kolonu",
+            "telefon_kolonu"
+          ],
+          "rows": [
+            [
+              "t",
+              "f",
+              "t",
+              "f"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/roller": {
+      "sql": "SET ROLE vet_rapor;\nSELECT current_user AS current_user, session_user AS session_user;\nRESET ROLE;",
+      "results": [
+        {
+          "command": "SET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "current_user",
+            "session_user"
+          ],
+          "rows": [
+            [
+              "vet_rapor",
+              "postgres"
+            ]
+          ]
+        },
+        {
+          "command": "RESET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/tanim": {
+      "sql": "SELECT pg_get_indexdef('hastalar_tur_idx'::regclass)              AS indeks,\n       pg_get_viewdef('kopekler'::regclass, true)                 AS gorunum;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "indeks",
+            "gorunum"
+          ],
+          "rows": [
+            [
+              "CREATE INDEX hastalar_tur_idx ON public.hastalar USING btree (tur) WHERE (tur <> 'kedi'::text)",
+              " SELECT id,\n    ad\n   FROM hastalar\n  WHERE tur = 'köpek'::text;"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/kisit": {
+      "sql": "SELECT conname, pg_get_constraintdef(oid) AS tanim\nFROM pg_constraint\nWHERE conrelid = 'hastalar'::regclass\nORDER BY conname;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 5,
+          "fields": [
+            "conname",
+            "tanim"
+          ],
+          "rows": [
+            [
+              "hastalar_ad_not_null",
+              "NOT NULL ad"
+            ],
+            [
+              "hastalar_id_not_null",
+              "NOT NULL id"
+            ],
+            [
+              "hastalar_pkey",
+              "PRIMARY KEY (id)"
+            ],
+            [
+              "hastalar_tur_check",
+              "CHECK ((tur = ANY (ARRAY['kedi'::text, 'köpek'::text, 'kuş'::text])))"
+            ],
+            [
+              "hastalar_tur_not_null",
+              "NOT NULL tur"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/yorum": {
+      "sql": "SELECT obj_description('hastalar'::regclass, 'pg_class') AS tablo,\n       col_description('hastalar'::regclass, 4)           AS sahip_tel;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "tablo",
+            "sahip_tel"
+          ],
+          "rows": [
+            [
+              "Kliniğe kayıtlı hayvanlar",
+              "Hayvan sahibinin telefonu; raporlarda gösterilmez"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/typeof": {
+      "sql": "SELECT pg_typeof(42)            AS tamsayi,\n       pg_typeof(10000000000)   AS buyuk,\n       pg_typeof(1.5)           AS ondalik,\n       pg_typeof('kedi')        AS tirnakli,\n       pg_typeof(now())         AS simdi;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "tamsayi",
+            "buyuk",
+            "ondalik",
+            "tirnakli",
+            "simdi"
+          ],
+          "rows": [
+            [
+              "integer",
+              "bigint",
+              "numeric",
+              "unknown",
+              "timestamp with time zone"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/ayar": {
+      "sql": "SELECT current_setting('TimeZone')              AS saat_dilimi,\n       current_setting('work_mem')              AS work_mem,\n       current_setting('vet.olmayan_ayar', true) AS olmayan;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "saat_dilimi",
+            "work_mem",
+            "olmayan"
+          ],
+          "rows": [
+            [
+              "Etc/UTC",
+              "4MB",
+              null
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/to-regclass": {
+      "sql": "SELECT to_regclass('hastalar')  AS var_olan,\n       to_regclass('asilar')    AS olmayan;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "var_olan",
+            "olmayan"
+          ],
+          "rows": [
+            [
+              "hastalar",
+              null
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.28/regclass-hata": {
+      "sql": "SELECT 'asilar'::regclass;",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "relation \"asilar\" does not exist",
+        "code": "42P01",
+        "position": 8,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.29/kurulum": {
+      "sql": "CREATE EXTENSION dblink;\nCREATE TABLE hesaplar (id int PRIMARY KEY, sahip text NOT NULL, bakiye numeric(12,2) NOT NULL);\nINSERT INTO hesaplar\nSELECT g, 'Müşteri ' || g, 1000\nFROM generate_series(1, 100000) AS g;\nSELECT count(*) AS hesap FROM hesaplar;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 100000,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "hesap"
+          ],
+          "rows": [
+            [
+              "100000"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/rapor": {
+      "sql": "SELECT dblink_connect('rapor',\n         format('dbname=%s application_name=gece_raporu', current_database()));\nSELECT dblink_exec('rapor', 'BEGIN');\nSELECT dblink_exec('rapor', 'LOCK TABLE hesaplar IN SHARE MODE');\nSELECT 'rapor oturumu tabloyu kilitledi' AS durum;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "dblink_connect"
+          ],
+          "rows": [
+            [
+              "OK"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "dblink_exec"
+          ],
+          "rows": [
+            [
+              "BEGIN"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "dblink_exec"
+          ],
+          "rows": [
+            [
+              "LOCK TABLE"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "durum"
+          ],
+          "rows": [
+            [
+              "rapor oturumu tabloyu kilitledi"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/bekleme": {
+      "sql": "SET lock_timeout = '1s';\nUPDATE hesaplar SET bakiye = bakiye - 250 WHERE id = 42;",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "canceling statement due to lock timeout",
+        "code": "55P03",
+        "position": 33,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.29/kim": {
+      "sql": "SELECT application_name, state, query,\n       now() - xact_start > interval '0' AS islem_acik\nFROM pg_stat_activity\nWHERE application_name = 'gece_raporu';",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "application_name",
+            "state",
+            "query",
+            "islem_acik"
+          ],
+          "rows": [
+            [
+              "gece_raporu",
+              "idle in transaction",
+              "LOCK TABLE hesaplar IN SHARE MODE",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/kilitler": {
+      "sql": "SELECT a.application_name, l.mode, l.granted\nFROM pg_locks AS l\nJOIN pg_stat_activity AS a USING (pid)\nWHERE l.relation = 'hesaplar'::regclass;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "application_name",
+            "mode",
+            "granted"
+          ],
+          "rows": [
+            [
+              "gece_raporu",
+              "ShareLock",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/kendi-iptal": {
+      "sql": "SELECT pg_cancel_backend(pg_backend_pid()), pg_sleep(5);",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "canceling statement due to user request",
+        "code": "57014",
+        "position": null,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.29/sonlandir": {
+      "sql": "SELECT pg_terminate_backend(pid, 5000) AS sonlandirildi\nFROM pg_stat_activity\nWHERE application_name = 'gece_raporu';",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "sonlandirildi"
+          ],
+          "rows": [
+            [
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/sonra": {
+      "sql": "RESET lock_timeout;\nUPDATE hesaplar SET bakiye = bakiye - 250 WHERE id = 42 RETURNING id, bakiye;",
+      "results": [
+        {
+          "command": "RESET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "UPDATE",
+          "rowCount": 1,
+          "fields": [
+            "id",
+            "bakiye"
+          ],
+          "rows": [
+            [
+              "42",
+              "750.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/boyut": {
+      "sql": "CREATE INDEX hesaplar_sahip_idx ON hesaplar (sahip);\nSELECT pg_size_pretty(pg_relation_size('hesaplar'))       AS tablo,\n       pg_size_pretty(pg_indexes_size('hesaplar'))        AS indeksler,\n       pg_size_pretty(pg_total_relation_size('hesaplar')) AS toplam;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "tablo",
+            "indeksler",
+            "toplam"
+          ],
+          "rows": [
+            [
+              "5808 kB",
+              "5312 kB",
+              "11 MB"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/en-buyuk": {
+      "sql": "SELECT c.relname, c.relkind,\n       pg_size_pretty(pg_total_relation_size(c.oid)) AS boyut\nFROM pg_class AS c\nJOIN pg_namespace AS n ON n.oid = c.relnamespace\nWHERE n.nspname = 'public' AND c.relkind IN ('r', 'i')\nORDER BY pg_total_relation_size(c.oid) DESC\nLIMIT 5;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "relname",
+            "relkind",
+            "boyut"
+          ],
+          "rows": [
+            [
+              "hesaplar",
+              "r",
+              "11 MB"
+            ],
+            [
+              "hesaplar_sahip_idx",
+              "i",
+              "3104 kB"
+            ],
+            [
+              "hesaplar_pkey",
+              "i",
+              "2208 kB"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/ayar": {
+      "sql": "SELECT set_config('work_mem', '64MB', false) AS yeni,\n       current_setting('work_mem')            AS simdi;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "yeni",
+            "simdi"
+          ],
+          "rows": [
+            [
+              "64MB",
+              "64MB"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.29/danisma-kilidi": {
+      "sql": "SELECT dblink_connect('faiz2', format('dbname=%s', current_database()));\nSELECT pg_try_advisory_lock(2026) AS ilk_is_aldi;\nSELECT * FROM dblink('faiz2', 'SELECT pg_try_advisory_lock(2026)') AS t(ikinci_is_aldi boolean);\nSELECT pg_advisory_unlock(2026) AS birakildi;\nSELECT * FROM dblink('faiz2', 'SELECT pg_try_advisory_lock(2026)') AS t(simdi_aldi boolean);",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "dblink_connect"
+          ],
+          "rows": [
+            [
+              "OK"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "ilk_is_aldi"
+          ],
+          "rows": [
+            [
+              "t"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "ikinci_is_aldi"
+          ],
+          "rows": [
+            [
+              "f"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "birakildi"
+          ],
+          "rows": [
+            [
+              "t"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "simdi_aldi"
+          ],
+          "rows": [
+            [
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.3/kurulum": {
+      "sql": "CREATE TABLE sube_ozet (\n    sube         text PRIMARY KEY,\n    gonderi      integer NOT NULL,\n    teslim       integer NOT NULL\n);\nINSERT INTO sube_ozet VALUES\n    ('Kadıköy',  480, 452),\n    ('Çankaya',  310, 301),\n    ('Konak',      0,   0);",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 3,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.3/tamsayi-bolme": {
+      "sql": "SELECT sube,\n       teslim / gonderi * 100        AS oran_yanlis,\n       round(teslim * 100.0 / gonderi, 1) AS oran\nFROM sube_ozet\nWHERE gonderi > 0\nORDER BY sube;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "sube",
+            "oran_yanlis",
+            "oran"
+          ],
+          "rows": [
+            [
+              "Kadıköy",
+              "0",
+              "94.2"
+            ],
+            [
+              "Çankaya",
+              "0",
+              "97.1"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.3/sifira-bolme": {
+      "sql": "SELECT sube, teslim * 100.0 / gonderi AS oran\nFROM sube_ozet;",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "division by zero",
+        "code": "22012",
+        "position": null,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.3/nullif": {
+      "sql": "SELECT sube, round(teslim * 100.0 / NULLIF(gonderi, 0), 1) AS oran\nFROM sube_ozet\nORDER BY sube;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "sube",
+            "oran"
+          ],
+          "rows": [
+            [
+              "Kadıköy",
+              "94.2"
+            ],
+            [
+              "Konak",
+              null
+            ],
+            [
+              "Çankaya",
+              "97.1"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.3/kutu": {
+      "sql": "SELECT 14 / 6          AS tam_bolum,\n       14 % 6          AS kalan,\n       ceil(14 / 6.0)  AS gereken_kutu,\n       div(14, 6)      AS div_fonksiyonu;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "tam_bolum",
+            "kalan",
+            "gereken_kutu",
+            "div_fonksiyonu"
+          ],
+          "rows": [
+            [
+              "2",
+              "2",
+              "3",
+              "2"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.3/yuvarlama": {
+      "sql": "SELECT round(2.5::numeric) AS numeric_2_5,\n       round(2.5::float8)  AS float_2_5,\n       round(3.5::float8)  AS float_3_5,\n       trunc(-2.7)         AS trunc_eksi,\n       floor(-2.7)         AS floor_eksi,\n       ceil(-2.7)          AS ceil_eksi;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "numeric_2_5",
+            "float_2_5",
+            "float_3_5",
+            "trunc_eksi",
+            "floor_eksi",
+            "ceil_eksi"
+          ],
+          "rows": [
+            [
+              "3",
+              "2",
+              "4",
+              "-2",
+              "-3",
+              "-2"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.3/rastgele": {
+      "sql": "SELECT setseed(0.42);\nSELECT random(1, 6) AS zar, round(random()::numeric, 3) AS sifir_bir_arasi;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "setseed"
+          ],
+          "rows": [
+            [
+              ""
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "zar",
+            "sifir_bir_arasi"
+          ],
+          "rows": [
+            [
+              "6",
+              "0.362"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/kurulum": {
+      "sql": "CREATE TABLE misafir (\n    misafir_no  integer PRIMARY KEY,\n    ad          text NOT NULL,\n    soyad       text,\n    eposta      text NOT NULL,\n    telefon     text\n);\nINSERT INTO misafir VALUES\n    (1, '  ayşe ',  'yılmaz', 'Ayse.Yilmaz@Gmail.com', '05321234567'),\n    (2, 'MEHMET',   'IŞIK',   'mehmet@firma.com.tr',   '05559876543'),\n    (3, 'Zeynep',   NULL,     'zeynep@gmail.com',      NULL),\n    (4, 'can',      'demir',  'CAN.DEMIR@GMAIL.COM',   '05301112233');",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/birlestirme": {
+      "sql": "SELECT misafir_no,\n       ad || ' ' || soyad            AS boru_ile,\n       concat_ws(' ', ad, soyad)     AS concat_ws_ile\nFROM misafir\nWHERE misafir_no IN (3, 4)\nORDER BY misafir_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "misafir_no",
+            "boru_ile",
+            "concat_ws_ile"
+          ],
+          "rows": [
+            [
+              "3",
+              null,
+              "Zeynep"
+            ],
+            [
+              "4",
+              "can demir",
+              "can demir"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/temizle": {
+      "sql": "SELECT misafir_no,\n       initcap(trim(ad))  AS ad,\n       lower(eposta)      AS eposta\nFROM misafir\nORDER BY misafir_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "misafir_no",
+            "ad",
+            "eposta"
+          ],
+          "rows": [
+            [
+              "1",
+              "Ayşe",
+              "ayse.yilmaz@gmail.com"
+            ],
+            [
+              "2",
+              "Mehmet",
+              "mehmet@firma.com.tr"
+            ],
+            [
+              "3",
+              "Zeynep",
+              "zeynep@gmail.com"
+            ],
+            [
+              "4",
+              "Can",
+              "can.demir@gmail.com"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/turkce": {
+      "sql": "SELECT upper('istanbul')                       AS upper_varsayilan,\n       upper('istanbul' COLLATE \"tr-TR-x-icu\") AS upper_turkce,\n       lower('IŞIK')                           AS lower_varsayilan,\n       lower('IŞIK' COLLATE \"tr-TR-x-icu\")     AS lower_turkce,\n       initcap('IŞIK')                         AS initcap_varsayilan,\n       initcap('IŞIK' COLLATE \"tr-TR-x-icu\")   AS initcap_turkce;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "upper_varsayilan",
+            "upper_turkce",
+            "lower_varsayilan",
+            "lower_turkce",
+            "initcap_varsayilan",
+            "initcap_turkce"
+          ],
+          "rows": [
+            [
+              "ISTANBUL",
+              "İSTANBUL",
+              "işik",
+              "ışık",
+              "Işik",
+              "Işık"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/uzunluk": {
+      "sql": "SELECT length('Ayşe')        AS karakter,\n       octet_length('Ayşe')  AS bayt,\n       length('  ayşe ')     AS bosluklu,\n       length(trim('  ayşe ')) AS kirpilmis;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "karakter",
+            "bayt",
+            "bosluklu",
+            "kirpilmis"
+          ],
+          "rows": [
+            [
+              "4",
+              "5",
+              "7",
+              "4"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/alan-adi": {
+      "sql": "SELECT split_part(lower(eposta), '@', 2) AS alan_adi,\n       count(*)                          AS misafir\nFROM misafir\nGROUP BY 1\nORDER BY misafir DESC, alan_adi;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "alan_adi",
+            "misafir"
+          ],
+          "rows": [
+            [
+              "gmail.com",
+              "3"
+            ],
+            [
+              "firma.com.tr",
+              "1"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/maskele": {
+      "sql": "SELECT misafir_no,\n       left(telefon, 4) || repeat('*', length(telefon) - 6) || right(telefon, 2) AS telefon\nFROM misafir\nORDER BY misafir_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "misafir_no",
+            "telefon"
+          ],
+          "rows": [
+            [
+              "1",
+              "0532*****67"
+            ],
+            [
+              "2",
+              "0555*****43"
+            ],
+            [
+              "3",
+              null
+            ],
+            [
+              "4",
+              "0530*****33"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/bicim": {
+      "sql": "SELECT format('%s nolu odada %s gece, %s TL', lpad(oda::text, 4, '0'), gece, tutar) AS mesaj\nFROM (VALUES (12, 3, 4500.00), (105, 1, 1650.00)) AS r(oda, gece, tutar);",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "mesaj"
+          ],
+          "rows": [
+            [
+              "0012 nolu odada 3 gece, 4500.00 TL"
+            ],
+            [
+              "0105 nolu odada 1 gece, 1650.00 TL"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.4/parca": {
+      "sql": "SELECT substring('MRT-2026-000123' FROM 5 FOR 4) AS yil,\n       position('-' IN 'MRT-2026-000123')         AS ilk_tire,\n       replace('MRT-2026-000123', '-', '')        AS tiresiz,\n       ltrim(split_part('MRT-2026-000123', '-', 3), '0') AS sira;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "yil",
+            "ilk_tire",
+            "tiresiz",
+            "sira"
+          ],
+          "rows": [
+            [
+              "2026",
+              "4",
+              "MRT2026000123",
+              "123"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.7/kurulum": {
+      "sql": "CREATE TABLE kitap (\n    kitap_no  integer PRIMARY KEY,\n    baslik    text NOT NULL,\n    isbn      text NOT NULL,\n    etiket    text\n);\nINSERT INTO kitap VALUES\n    (1, 'Suç ve Ceza (1866)',       '978-975-07-0123-4', '%20 indirim'),\n    (2, 'Sefiller (1862)',          '9789750719387',     'yeni baskı'),\n    (3, 'Kürk Mantolu Madonna (1943)', '978-975-08-SAYFA',  NULL),\n    (4, 'Tutunamayanlar (1972)',    '978 975 470 0123',  '%50 indirim');",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 4,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.7/like": {
+      "sql": "SELECT baslik,\n       baslik LIKE 'S%'       AS s_ile_baslar,\n       baslik LIKE '%ceza%'   AS like_ceza,\n       baslik ILIKE '%ceza%'  AS ilike_ceza\nFROM kitap\nORDER BY kitap_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "baslik",
+            "s_ile_baslar",
+            "like_ceza",
+            "ilike_ceza"
+          ],
+          "rows": [
+            [
+              "Suç ve Ceza (1866)",
+              "t",
+              "f",
+              "t"
+            ],
+            [
+              "Sefiller (1862)",
+              "t",
+              "f",
+              "f"
+            ],
+            [
+              "Kürk Mantolu Madonna (1943)",
+              "f",
+              "f",
+              "f"
+            ],
+            [
+              "Tutunamayanlar (1972)",
+              "f",
+              "f",
+              "f"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.7/kacis": {
+      "sql": "SELECT etiket,\n       etiket LIKE '%\\%%'   AS yuzde_iceriyor,\n       etiket LIKE '\\%5_ %' AS yuzde_5x\nFROM kitap\nWHERE etiket IS NOT NULL\nORDER BY kitap_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "etiket",
+            "yuzde_iceriyor",
+            "yuzde_5x"
+          ],
+          "rows": [
+            [
+              "%20 indirim",
+              "t",
+              "f"
+            ],
+            [
+              "yeni baskı",
+              "f",
+              "f"
+            ],
+            [
+              "%50 indirim",
+              "t",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.7/regex-dogrula": {
+      "sql": "SELECT isbn,\n       regexp_replace(isbn, '[^0-9]', '', 'g')                     AS rakamlar,\n       regexp_replace(isbn, '[^0-9]', '', 'g') ~ '^97[89][0-9]{10}$' AS gecerli\nFROM kitap\nORDER BY kitap_no;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "isbn",
+            "rakamlar",
+            "gecerli"
+          ],
+          "rows": [
+            [
+              "978-975-07-0123-4",
+              "9789750701234",
+              "t"
+            ],
+            [
+              "9789750719387",
+              "9789750719387",
+              "t"
+            ],
+            [
+              "978-975-08-SAYFA",
+              "97897508",
+              "f"
+            ],
+            [
+              "978 975 470 0123",
+              "9789754700123",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.7/regex-cikar": {
+      "sql": "SELECT (regexp_match(baslik, '\\((\\d{4})\\)'))[1]::integer AS yil,\n       trim(regexp_replace(baslik, '\\(\\d{4}\\)', ''))     AS sade_baslik\nFROM kitap\nORDER BY yil;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "yil",
+            "sade_baslik"
+          ],
+          "rows": [
+            [
+              "1862",
+              "Sefiller"
+            ],
+            [
+              "1866",
+              "Suç ve Ceza"
+            ],
+            [
+              "1943",
+              "Kürk Mantolu Madonna"
+            ],
+            [
+              "1972",
+              "Tutunamayanlar"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.7/indeks": {
+      "sql": "CREATE INDEX kitap_baslik_desen ON kitap (baslik text_pattern_ops);\nSET enable_seqscan = off;\nEXPLAIN (COSTS OFF) SELECT baslik FROM kitap WHERE baslik LIKE 'Suç%';\nEXPLAIN (COSTS OFF) SELECT baslik FROM kitap WHERE baslik LIKE '%Ceza%';\nRESET enable_seqscan;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "EXPLAIN",
+          "rowCount": null,
+          "fields": [
+            "QUERY PLAN"
+          ],
+          "rows": [
+            [
+              "Index Only Scan using kitap_baslik_desen on kitap"
+            ],
+            [
+              "  Index Cond: ((baslik ~>=~ 'Suç'::text) AND (baslik ~<~ 'Suè'::text))"
+            ],
+            [
+              "  Filter: (baslik ~~ 'Suç%'::text)"
+            ]
+          ]
+        },
+        {
+          "command": "EXPLAIN",
+          "rowCount": null,
+          "fields": [
+            "QUERY PLAN"
+          ],
+          "rows": [
+            [
+              "Index Only Scan using kitap_baslik_desen on kitap"
+            ],
+            [
+              "  Filter: (baslik ~~ '%Ceza%'::text)"
+            ]
+          ]
+        },
+        {
+          "command": "RESET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.8/tarih": {
+      "sql": "SET TIME ZONE 'Europe/Istanbul';\nSELECT to_char(timestamptz '2026-12-07 14:05+03', 'DD.MM.YYYY HH24:MI') AS randevu,\n       to_char(timestamptz '2026-12-07 14:05+03', 'YYYY-\"Q\"Q, \"hafta\" IW')  AS ceyrek_hafta;",
+      "results": [
+        {
+          "command": "SET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "randevu",
+            "ceyrek_hafta"
+          ],
+          "rows": [
+            [
+              "07.12.2026 14:05",
+              "2026-Q4, hafta 50"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.8/mm-mi": {
+      "sql": "SELECT to_char(timestamptz '2026-12-07 14:05+03', 'DD.MM.YYYY HH:MM')   AS yanlis,\n       to_char(timestamptz '2026-12-07 14:05+03', 'DD.MM.YYYY HH24:MI') AS dogru;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "yanlis",
+            "dogru"
+          ],
+          "rows": [
+            [
+              "07.12.2026 02:12",
+              "07.12.2026 14:05"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.8/sayi": {
+      "sql": "SELECT to_char(1234567.5, '9G999G999D00')    AS bosluklu,\n       to_char(1234567.5, 'FM9G999G999D00')  AS fm_ile,\n       to_char(0.5, 'FM0.00')                AS sifirli;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "bosluklu",
+            "fm_ile",
+            "sifirli"
+          ],
+          "rows": [
+            [
+              " 1,234,567.50",
+              "1,234,567.50",
+              "0.50"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.8/turkce-sayi": {
+      "sql": "SHOW lc_numeric;\nSELECT translate(to_char(1234567.5, 'FM9G999G999D00'), ',.', '.,') || ' TL' AS fis_tutari;",
+      "results": [
+        {
+          "command": "SHOW",
+          "rowCount": null,
+          "fields": [
+            "lc_numeric"
+          ],
+          "rows": [
+            [
+              "C.UTF-8"
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "fis_tutari"
+          ],
+          "rows": [
+            [
+              "1.234.567,50 TL"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.8/metinden-tarih": {
+      "sql": "SELECT to_date('07.12.2026', 'DD.MM.YYYY')                       AS tarih,\n       to_timestamp('07.12.2026 14:05', 'DD.MM.YYYY HH24:MI')     AS an;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "tarih",
+            "an"
+          ],
+          "rows": [
+            [
+              "2026-12-07",
+              "2026-12-07 14:05:00+03"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.8/gecersiz-tarih": {
+      "sql": "SELECT to_date('31.02.2026', 'DD.MM.YYYY');",
+      "results": [],
+      "notices": [],
+      "error": {
+        "message": "date/time field value out of range: \"31.02.2026\"",
+        "code": "22008",
+        "position": null,
+        "detail": null,
+        "hint": null
+      }
+    },
+    "9.9/kurulum": {
+      "sql": "SET TIME ZONE 'Europe/Istanbul';\nCREATE TABLE islemler (\n  id     int PRIMARY KEY,\n  hesap  text NOT NULL,\n  tutar  numeric(10,2) NOT NULL,\n  zaman  timestamptz NOT NULL\n);\nINSERT INTO islemler VALUES\n  (1, 'Ayla',  250.00, '2026-11-03 09:15+03'),\n  (2, 'Burak', 120.50, '2026-11-14 18:40+03'),\n  (3, 'Ayla',   80.00, '2026-11-30 23:50+03'),\n  (4, 'Cem',   400.00, '2026-12-01 00:20+03'),\n  (5, 'Burak',  60.00, '2026-12-02 12:00+03'),\n  (6, 'Ayla',  310.00, '2026-12-05 21:05+03');\nSELECT * FROM islemler ORDER BY zaman;",
+      "results": [
+        {
+          "command": "SET",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 6,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "id",
+            "hesap",
+            "tutar",
+            "zaman"
+          ],
+          "rows": [
+            [
+              "1",
+              "Ayla",
+              "250.00",
+              "2026-11-03 09:15:00+03"
+            ],
+            [
+              "2",
+              "Burak",
+              "120.50",
+              "2026-11-14 18:40:00+03"
+            ],
+            [
+              "3",
+              "Ayla",
+              "80.00",
+              "2026-11-30 23:50:00+03"
+            ],
+            [
+              "4",
+              "Cem",
+              "400.00",
+              "2026-12-01 00:20:00+03"
+            ],
+            [
+              "5",
+              "Burak",
+              "60.00",
+              "2026-12-02 12:00:00+03"
+            ],
+            [
+              "6",
+              "Ayla",
+              "310.00",
+              "2026-12-05 21:05:00+03"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/date-trunc": {
+      "sql": "SELECT date_trunc('month', zaman) AS ay, count(*), sum(tutar)\nFROM islemler\nGROUP BY 1\nORDER BY 1;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "ay",
+            "count",
+            "sum"
+          ],
+          "rows": [
+            [
+              "2026-11-01 00:00:00+03",
+              "3",
+              "450.50"
+            ],
+            [
+              "2026-12-01 00:00:00+03",
+              "3",
+              "770.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/saat-dilimi": {
+      "sql": "SELECT id, zaman,\n       date_trunc('month', zaman)                     AS istanbul_ayi,\n       date_trunc('month', zaman AT TIME ZONE 'UTC')  AS utc_ayi\nFROM islemler\nWHERE id IN (3, 4);",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 2,
+          "fields": [
+            "id",
+            "zaman",
+            "istanbul_ayi",
+            "utc_ayi"
+          ],
+          "rows": [
+            [
+              "3",
+              "2026-11-30 23:50:00+03",
+              "2026-11-01 00:00:00+03",
+              "2026-11-01 00:00:00"
+            ],
+            [
+              "4",
+              "2026-12-01 00:20:00+03",
+              "2026-12-01 00:00:00+03",
+              "2026-11-01 00:00:00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/extract": {
+      "sql": "SELECT id, zaman,\n       extract(isodow FROM zaman) AS hafta_gunu,\n       extract(hour   FROM zaman) AS saat\nFROM islemler\nORDER BY zaman;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 6,
+          "fields": [
+            "id",
+            "zaman",
+            "hafta_gunu",
+            "saat"
+          ],
+          "rows": [
+            [
+              "1",
+              "2026-11-03 09:15:00+03",
+              "2",
+              "9"
+            ],
+            [
+              "2",
+              "2026-11-14 18:40:00+03",
+              "6",
+              "18"
+            ],
+            [
+              "3",
+              "2026-11-30 23:50:00+03",
+              "1",
+              "23"
+            ],
+            [
+              "4",
+              "2026-12-01 00:20:00+03",
+              "2",
+              "0"
+            ],
+            [
+              "5",
+              "2026-12-02 12:00:00+03",
+              "3",
+              "12"
+            ],
+            [
+              "6",
+              "2026-12-05 21:05:00+03",
+              "6",
+              "21"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/aritmetik": {
+      "sql": "SELECT date '2026-12-06' + 30                       AS otuz_gun_sonra,\n       date '2026-12-31' - date '2026-12-06'        AS kalan_gun,\n       timestamptz '2026-12-05 21:05+03'\n         - timestamptz '2026-12-01 00:20+03'        AS gecen_sure,\n       timestamptz '2026-12-06 10:00+03' + interval '90 minutes' AS bitis;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "otuz_gun_sonra",
+            "kalan_gun",
+            "gecen_sure",
+            "bitis"
+          ],
+          "rows": [
+            [
+              "2027-01-05",
+              "25",
+              "4 days 20:45:00",
+              "2026-12-06 11:30:00+03"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/ay-sonu": {
+      "sql": "SELECT d                          AS odeme,\n       d + interval '1 month'     AS sonraki,\n       d + interval '2 months'    AS ondan_sonraki,\n       (d + interval '1 month') + interval '1 month' AS zincirleme\nFROM (VALUES (date '2026-01-31')) AS t(d);",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "odeme",
+            "sonraki",
+            "ondan_sonraki",
+            "zincirleme"
+          ],
+          "rows": [
+            [
+              "2026-01-31",
+              "2026-02-28 00:00:00",
+              "2026-03-31 00:00:00",
+              "2026-03-28 00:00:00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/yas": {
+      "sql": "CREATE TABLE hesaplar (ad text PRIMARY KEY, acilis date NOT NULL);\nINSERT INTO hesaplar VALUES\n  ('Ayla',  '2024-03-15'),\n  ('Burak', '2026-02-28'),\n  ('Cem',   '2025-12-07');\nSELECT ad, acilis,\n       age(date '2026-12-06', acilis)             AS hesap_yasi,\n       date '2026-12-06' - acilis                 AS gun,\n       extract(year FROM age(date '2026-12-06', acilis)) AS tam_yil\nFROM hesaplar\nORDER BY acilis;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 3,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 3,
+          "fields": [
+            "ad",
+            "acilis",
+            "hesap_yasi",
+            "gun",
+            "tam_yil"
+          ],
+          "rows": [
+            [
+              "Ayla",
+              "2024-03-15",
+              "2 years 8 mons 22 days",
+              "996",
+              "2"
+            ],
+            [
+              "Cem",
+              "2025-12-07",
+              "11 mons 30 days",
+              "364",
+              "0"
+            ],
+            [
+              "Burak",
+              "2026-02-28",
+              "9 mons 6 days",
+              "281",
+              "0"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/now-clock": {
+      "sql": "CREATE TEMP TABLE an AS SELECT now() AS n, clock_timestamp() AS c;\nSELECT pg_sleep(0.2);\nSELECT now() = n                                     AS now_degismedi,\n       clock_timestamp() - c > interval '0.1 second' AS saat_ilerledi\nFROM an;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "pg_sleep"
+          ],
+          "rows": [
+            [
+              ""
+            ]
+          ]
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 1,
+          "fields": [
+            "now_degismedi",
+            "saat_ilerledi"
+          ],
+          "rows": [
+            [
+              "t",
+              "t"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/bos-gunler": {
+      "sql": "SELECT g::date              AS gun,\n       count(i.id)          AS islem,\n       coalesce(sum(i.tutar), 0) AS toplam\nFROM generate_series(date '2026-11-29', date '2026-12-05', interval '1 day') AS g\nLEFT JOIN islemler AS i\n       ON i.zaman >= g AND i.zaman < g + interval '1 day'\nGROUP BY g\nORDER BY g;",
+      "results": [
+        {
+          "command": "SELECT",
+          "rowCount": 7,
+          "fields": [
+            "gun",
+            "islem",
+            "toplam"
+          ],
+          "rows": [
+            [
+              "2026-11-29",
+              "0",
+              "0"
+            ],
+            [
+              "2026-11-30",
+              "1",
+              "80.00"
+            ],
+            [
+              "2026-12-01",
+              "1",
+              "400.00"
+            ],
+            [
+              "2026-12-02",
+              "1",
+              "60.00"
+            ],
+            [
+              "2026-12-03",
+              "0",
+              "0"
+            ],
+            [
+              "2026-12-04",
+              "0",
+              "0"
+            ],
+            [
+              "2026-12-05",
+              "1",
+              "310.00"
+            ]
+          ]
+        }
+      ],
+      "notices": [],
+      "error": null
+    },
+    "9.9/ardisik": {
+      "sql": "CREATE TABLE girisler (hesap text, gun date, PRIMARY KEY (hesap, gun));\nINSERT INTO girisler VALUES\n  ('Ayla', '2026-12-01'), ('Ayla', '2026-12-02'), ('Ayla', '2026-12-03'),\n  ('Ayla', '2026-12-05'), ('Ayla', '2026-12-06'),\n  ('Cem',  '2026-12-02'), ('Cem',  '2026-12-04');\nSELECT hesap, min(gun) AS baslangic, max(gun) AS bitis, count(*) AS seri\nFROM (SELECT hesap, gun,\n             gun - row_number() OVER (PARTITION BY hesap ORDER BY gun)::int AS grup\n      FROM girisler) AS t\nGROUP BY hesap, grup\nORDER BY hesap, baslangic;",
+      "results": [
+        {
+          "command": "CREATE",
+          "rowCount": null,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "INSERT",
+          "rowCount": 7,
+          "fields": [],
+          "rows": []
+        },
+        {
+          "command": "SELECT",
+          "rowCount": 4,
+          "fields": [
+            "hesap",
+            "baslangic",
+            "bitis",
+            "seri"
+          ],
+          "rows": [
+            [
+              "Ayla",
+              "2026-12-01",
+              "2026-12-03",
+              "3"
+            ],
+            [
+              "Ayla",
+              "2026-12-05",
+              "2026-12-06",
+              "2"
+            ],
+            [
+              "Cem",
+              "2026-12-02",
+              "2026-12-02",
+              "1"
+            ],
+            [
+              "Cem",
+              "2026-12-04",
+              "2026-12-04",
+              "1"
             ]
           ]
         }

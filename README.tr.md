@@ -10,6 +10,8 @@ Muninn, resmi PostgreSQL 19 dokümanının Türkçe anlatımıdır. Dokümanı b
 
 Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı izler ve sunucunun gerçekten ne döndürdüğünü gösterir.
 
+> **Yalnızca bilgisayar için.** Muninn mobil uyumlu değildir. En iyi deneyim için siteyi bilgisayar ekranında açın; sayfa düzeni en az 768px genişliğinde bir pencere ister.
+
 [English](README.md)
 
 ![Muninn ana sayfa](docs/screenshots/ana-sayfa.png)
@@ -35,7 +37,7 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 | | 6 Veri İşleme | 4 / 4 |
 | | 7 Sorgular | 8 / 8 |
 | | 8 Veri Tipleri | 22 / 22 |
-| | 9 Fonksiyonlar ve Operatörler | devam ediyor |
+| | 9 Fonksiyonlar ve Operatörler | 18 / 18 (seçilmiş) |
 | | 10–15 | planlandı |
 | III. Sunucu Yönetimi | 16–31 | planlandı |
 

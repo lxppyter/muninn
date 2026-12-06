@@ -1,0 +1,75 @@
+export const metadata = {
+  title: "9.3 Matematik Fonksiyonları ve Operatörleri",
+  description: "Tamsayı bölmesi tuzağı, sıfıra bölme ve NULLIF, % ve ceil ile kutu hesabı, round'un numeric ile double precision'da farklı yuvarlaması, trunc/floor/ceil ve random.",
+};
+
+<Baslik
+  id="9.3"
+  lead="Matematik operatörleri ve fonksiyonları (/, %, round, ceil, random) basit görünür. Mülakatlarda ve raporlarda en çok iki şey hata yaptırır: tamsayı bölmesi ve sıfıra bölme."
+/>
+
+<Senaryo>
+**Hızlı Kargo** her şube için teslim oranını raporluyor: teslim edilen gönderi / toplam gönderi. Konak şubesi yeni açıldı ve henüz hiç gönderisi yok.
+</Senaryo>
+
+<Sql id="9.3/kurulum" title="Şube özetleri" />
+
+## Tamsayı bölmesi
+
+İki integer'ın bölümü yine integer'dır; ondalık kısım **atılır**:
+
+<Sql id="9.3/tamsayi-bolme" title="Teslim oranı" caption="452 / 480 = 0, 0 × 100 = 0. Bir tarafı numeric yapınca (100.0) doğru oran çıktı. Çankaya'nın sonda olması C sıralamasından (ç, z'den sonra)." />
+
+## Sıfıra bölme
+
+Gönderisi olmayan Konak şubesi bütün sorguyu düşürür:
+
+<Sql id="9.3/sifira-bolme" title="Bütün şubeler" />
+
+`NULLIF(gonderi, 0)`, gonderi 0 ise NULL döner; bir şeyi NULL'a bölmek hata değil, NULL'dur:
+
+<Sql id="9.3/nullif" title="NULLIF ile" caption="Konak'ın oranı NULL: hesaplanamaz. NULLIF ve COALESCE 9.19'da." />
+
+## Bölüm, kalan, yukarı yuvarlama
+
+Bir kutuya 6 ürün sığıyorsa, 14 ürün için kaç kutu gerekir?
+
+<Sql id="9.3/kutu" title="14 ürün, 6'lık kutular" caption="Tam bölüm 2, kalan 2; gereken kutu 3. ceil için bölmeyi numeric yapmak şart: ceil(14 / 6) önce 2'yi hesaplar." />
+
+## Yuvarlama
+
+`round`, `trunc`, `floor` ve `ceil` farklı şeyler yapar; negatif sayılarda fark belirginleşir:
+
+<Sql id="9.3/yuvarlama" title="round, trunc, floor, ceil" caption="numeric 2.5 → 3, ama double precision 2.5 → 2 ve 3.5 → 4: float'ta yarımlar en yakın çift sayıya yuvarlanır. trunc sıfıra doğru, floor aşağı, ceil yukarı yuvarlar." />
+
+Para ve oran gibi değerleri her zaman `numeric` ile yuvarla (8.1).
+
+## Rastgele sayı
+
+`random()` 0 ile 1 arasında, `random(a, b)` iki tamsayı arasında (sınırlar dahil) rastgele bir değer verir. `setseed` ile aynı dizi tekrar üretilebilir; test verisi için kullanışlıdır:
+
+<Sql id="9.3/rastgele" title="Zar ve 0–1 arası" />
+
+<Tuzak>
+**Oranı tamsayı bölmesiyle hesaplamak.** `teslim / gonderi * 100` hata vermez, sessizce 0 döner ve rapor "her şube %0" der. Bölmenin bir tarafını numeric yap (`* 100.0` ya da `::numeric`) ve paydayı `NULLIF(…, 0)` ile koru. Sıra da önemlidir: `teslim / gonderi * 100.0` hâlâ 0'dır, çünkü önce tamsayı bölmesi yapılır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- integer / integer, integer döner; ondalık atılır. Bir tarafı numeric yap.
+- Sıfıra bölme hata verir; paydayı `NULLIF(x, 0)` ile koru.
+- `%` kalan, `ceil(a / b::numeric)` yukarı yuvarlanmış bölüm.
+- `round` numeric'te yarımları yukarı, double precision'da çifte yuvarlar.
+- `trunc` sıfıra doğru, `floor` aşağı, `ceil` yukarı.
+</Ozet>
+
+<Mulakat>
+**"Her kategorinin toplam satışlar içindeki yüzde payını hesapla. Nelere dikkat edersin?"**
+
+"Önce tipler: sayılar integer'sa bölme tamsayı bölmesi olur ve pay 0 çıkar; bu yüzden pay * 100.0 / toplam yazarım ya da birini numeric'e çeviririm. Toplamı genelde pencere fonksiyonuyla alırım: sum(satis) OVER (). Payda sıfır olabiliyorsa NULLIF(toplam, 0) ile korurum; yoksa tek bir boş kategori bütün sorguyu division by zero ile düşürür. Son olarak round(…, 2) ile yuvarlarım; değer numeric olduğu için yarımlar beklenen şekilde yuvarlanır. Yuvarlanmış payların toplamının tam 100 çıkmayabileceğini de raporu okuyana söylerim."
+</Mulakat>
+
+<Kaynak page="functions-math.html" label="9.3 Mathematical Functions and Operators" />
+
+<Gezinti id="9.3" />

@@ -1,0 +1,58 @@
+export const metadata = {
+  title: "9.1 Mantıksal Operatörler",
+  description: "AND, OR ve NOT: üç değerli mantık. NULL ile AND ve OR'un doğruluk tablosu, NULL AND false neden false, NOT (a AND b) neden bilinmeyen satırları kaçırır ve IS NOT TRUE.",
+};
+
+<Baslik
+  id="9.1"
+  lead="SQL'de mantık üç değerlidir: true, false ve bilinmiyor (NULL). AND, OR ve NOT bilinmeyen bir değerle karşılaşınca sonucu, mümkünse yine kesin olarak verir; veremiyorsa sonuç da bilinmiyordur."
+/>
+
+<Senaryo>
+**Patili Veteriner**'de her hastanın iki aşısı takip ediliyor: kuduz ve karma. Bazı kayıtlar henüz girilmedi, yani NULL. Klinik, "iki aşısı birden tamam olmayan" hastaları arayıp çağırmak istiyor.
+</Senaryo>
+
+## Doğruluk tablosu
+
+<Sql id="9.1/dogruluk-tablosu" title="AND, OR, NOT ve NULL" caption="NULL, bilinmiyor demek." />
+
+Kuralı akılda tutmanın yolu: NULL'u "true da olabilir, false da" diye düşün. İki ihtimalde de sonuç aynıysa sonuç kesindir, değilse bilinmiyordur:
+
+- `NULL AND false` her durumda false'tur: biri false ise AND false olur.
+- `NULL OR true` her durumda true'dur: biri true ise OR true olur.
+- `NULL AND true`, `NULL OR false` ve `NOT NULL` ise NULL'dur: sonuç bilinmeyen değere bağlıdır.
+
+## Sorguda
+
+`WHERE` yalnızca sonucu **true** olan satırları tutar; false ve NULL'u atar.
+
+<Sql id="9.1/kurulum" title="Aşı kayıtları" caption="Limon'un karma aşısı, Duman'ın kuduz aşısı bilinmiyor." />
+
+<Tuzak>
+**"Tamam olmayanlar" için NOT kullanmak.** `NOT (kuduz AND karma)` mantıklı görünür, ama bir hastayı kaçırır:
+
+<Sql id="9.1/eksik-not" title="NOT (kuduz AND karma)" caption="Limon gelmedi: true AND NULL = NULL, NOT NULL = NULL. Duman geldi, çünkü NULL AND false = false." />
+
+Bilinmeyenleri de istiyorsan `IS NOT TRUE` kullan; false ve NULL için true döner:
+
+<Sql id="9.1/eksik-is-not-true" title="IS NOT TRUE" caption="Limon da listede. Aynı konu boolean kolonlar için 8.6'da da geçti." />
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- SQL mantığı üç değerlidir: true, false, NULL.
+- `NULL AND false` = false, `NULL OR true` = true; diğer NULL'lu durumlar NULL'dur.
+- `NOT NULL` yine NULL'dur.
+- WHERE yalnızca true'yu tutar; "true olmayan her şey" için `IS NOT TRUE`.
+</Ozet>
+
+<Mulakat>
+**"NULL AND false ve NULL OR true ne döner? WHERE NOT (a AND b) neden bazı satırları getirmez?"**
+
+"NULL bilinmeyen demek; sonucu bilinmeyen değerin her iki ihtimaline göre düşünürüm. NULL AND false her durumda false, NULL OR true her durumda true; ama NULL AND true ya da NULL OR false bilinmeyen değere bağlı olduğu için NULL. NOT NULL da NULL. WHERE yalnızca true olan satırları tuttuğu için, a AND b'nin NULL olduğu satırlarda NOT (a AND b) de NULL olur ve satır elenir. Bunları da istiyorsam (a AND b) IS NOT TRUE yazarım ya da kolonları baştan NOT NULL tasarlarım."
+</Mulakat>
+
+<Kaynak page="functions-logical.html" label="9.1 Logical Operators" />
+
+<Gezinti id="9.1" />

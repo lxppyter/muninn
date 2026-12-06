@@ -1,0 +1,8 @@
+# Keep LF line endings on every platform (no CRLF conversion on Windows).
+* text=auto eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

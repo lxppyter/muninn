@@ -1,0 +1,93 @@
+export const metadata = {
+  title: "9.28 Sistem Bilgi Fonksiyonları",
+  description: "current_user, current_database ve sürüm bilgisi, has_table_privilege ve has_column_privilege ile yetki kontrolü, current_user ile session_user farkı, pg_get_indexdef, pg_get_viewdef ve pg_get_constraintdef ile tanım almak, yorumlar, pg_typeof, current_setting ve to_regclass.",
+};
+
+<Baslik
+  id="9.28"
+  lead="Sistem bilgi fonksiyonları veritabanına kendisi hakkında soru sorar: kimim, hangi veritabanındayım, bu rolün şu tabloya yetkisi var mı, bu indeks nasıl tanımlanmış. Bir DBA'nın günlük işlerinde en sık kullandığı küçük araçlardır."
+/>
+
+<Senaryo>
+**Patili Veteriner**'e yeni bir DBA başladı. İlk gün bağlandığı sunucuyu tanıyacak, raporlama rolünün hayvan sahiplerinin telefonlarını göremediğinden emin olacak ve bir indeksin tanımını başka bir sunucuda yeniden kurmak için alacak.
+</Senaryo>
+
+## Neredeyim?
+
+İlk iş, doğru yere bağlandığından emin olmak:
+
+<Sql id="9.28/nerede" title="Kullanıcı, veritabanı, sürüm" caption="server_version_num karşılaştırmaya uygundur: 190000 = 19.0. Bir betik 'en az PG 17' istiyorsa >= 170000 diye bakar." />
+
+Üretim yerine test sunucusunda olduğunu sanıp komut çalıştırmak, DBA hatalarının en bilinenidir. psql'de istemi (prompt) veritabanı ve sunucu adını gösterecek şekilde ayarlamak da aynı amaca hizmet eder.
+
+## Yetki kontrolü
+
+<Sql id="9.28/kurulum" title="Hastalar, görünüm ve raporlama rolü" caption="vet_rapor rolüne tablonun yalnızca id, ad ve tur kolonları ile kopekler görünümü verildi." />
+
+`has_table_privilege(rol, tablo, yetki)` ve `has_column_privilege(rol, tablo, kolon, yetki)` bir rolün yetkisini, o rolle bağlanmadan sorar:
+
+<Sql id="9.28/yetki" title="vet_rapor neyi okuyabilir" caption="Tablonun tamamını okuyamaz (bütün kolonlara yetkisi yok), ad kolonunu okur, telefon kolonunu okuyamaz." />
+
+Aynı aileden `has_schema_privilege`, `has_database_privilege`, `has_function_privilege` gibi fonksiyonlar da var. Yetkilerin kendisi 5.9'da.
+
+<Tuzak>
+**current_user ile session_user'ı karıştırmak.** `session_user` bağlanan kullanıcıdır. `current_user` ise yetkileri o an kullanılan roldür. `SET ROLE` ile ya da SECURITY DEFINER bir fonksiyonun içinde ikisi ayrılır:
+
+<Sql id="9.28/roller" title="SET ROLE'dan sonra" caption="postgres olarak bağlanıldı, ama yetkiler artık vet_rapor'un." />
+
+Denetim (audit) kayıtlarına "işlemi kim yaptı" yazarken `current_user` kullanılırsa, ortak bir role geçen herkes aynı adla görünür. Kişiyi kaydetmek için `session_user` yaz.
+</Tuzak>
+
+## Tanımı geri almak
+
+Bir nesnenin tanımını SQL olarak geri veren fonksiyonlar, başka bir sunucuda aynısını kurmak ya da değişiklikten önce yedeğini almak için kullanılır:
+
+<Sql id="9.28/tanim" title="İndeks ve görünüm" caption="Tablo adı şema ile (public.hastalar) ve sabitler tipleriyle ('kedi'::text) yazıldı." />
+
+Kısıtlar `pg_constraint` kataloğunda durur; `pg_get_constraintdef` her birinin tanımını verir:
+
+<Sql id="9.28/kisit" title="hastalar tablosunun kısıtları" caption="NOT NULL kolonlar da birer kısıt olarak listelendi. IN listesi = ANY (ARRAY[…]) biçimine çevrilmiş." />
+
+`COMMENT ON` ile yazılmış açıklamalar da fonksiyonlarla okunur. Kolon numara ile verilir (sahip_tel tablonun 4. kolonu):
+
+<Sql id="9.28/yorum" title="Tablo ve kolon yorumları" />
+
+## Bu değerin tipi ne?
+
+`pg_typeof` bir ifadenin tipini söyler. Bir hesabın beklenmedik sonuç verdiği durumlarda ilk bakılacak yerdir (9.3'teki tamsayı bölmesi gibi):
+
+<Sql id="9.28/typeof" title="Sabitlerin tipleri" caption="Büyük sayı bigint, ondalıklı sayı numeric oldu. Tırnaklı sabit 'unknown': tipi kullanıldığı yere göre belirlenir." />
+
+## Ayarlar ve nesne adları
+
+`current_setting(ad)` bir ayarın bu oturumdaki değerini verir. İkinci argüman `true` olursa olmayan bir ayar hata yerine NULL döner:
+
+<Sql id="9.28/ayar" title="Oturum ayarları" />
+
+`to_regclass(ad)` bir tablo adının var olup olmadığını hata vermeden kontrol eder: yoksa NULL döner. `::regclass` dönüşümü ise hata verir:
+
+<Sql id="9.28/to-regclass" title="to_regclass" />
+
+<Sql id="9.28/regclass-hata" title="::regclass" />
+
+Betiklerde "tablo varsa şunu yap" kontrolü için to_regclass kullanılır.
+
+## Akılda kalsın
+
+<Ozet>
+- `current_database()`, `current_user`, `current_setting('server_version_num')`: doğru yerde misin?
+- `has_table_privilege`, `has_column_privilege`: bir rolün yetkisini o rolle bağlanmadan sor.
+- `session_user` bağlanan kişi, `current_user` o anki yetki rolü. Denetim için session_user.
+- `pg_get_indexdef`, `pg_get_viewdef`, `pg_get_constraintdef`: tanımı SQL olarak geri al.
+- `pg_typeof(ifade)` tipi gösterir; `current_setting(ad, true)` ve `to_regclass(ad)` yoksa NULL döner.
+</Ozet>
+
+<Mulakat>
+**"Bir raporlama kullanıcısının müşteri tablosundaki kişisel verileri göremediğini nasıl doğrularsın?"**
+
+"Önce o rolle bağlanmadan kontrol ederim: has_table_privilege('rapor', 'musteriler', 'SELECT') tablonun tamamına yetki olup olmadığını, has_column_privilege ise telefon, e-posta gibi her hassas kolonu tek tek söyler. Yetkinin rolün kendisine mi yoksa üye olduğu bir role mi verildiğine de bakarım; has_*_privilege fonksiyonları üyelik yoluyla gelen yetkileri de hesaba katar. Ardından SET ROLE rapor ile gerçekten bir SELECT deneyip 'permission denied' aldığımı görür, RESET ROLE ile dönerim. PUBLIC'e verilmiş yetkileri ve satır düzeyinde güvenliği (5.10) de kontrol ederim. Kalıcı çözüm olarak raporlama rolüne tablo yerine yalnızca gerekli kolonları içeren bir görünüm veririm."
+</Mulakat>
+
+<Kaynak page="functions-info.html" label="9.28 System Information Functions and Operators" />
+
+<Gezinti id="9.28" />

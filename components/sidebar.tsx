@@ -2,12 +2,66 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { PARTS, sectionHref } from "@/lib/toc";
 
+// "/bolum/9/2/" → 9
+const chapterOf = (path: string) => {
+  const m = path.match(/^\/bolum\/(\d+)\//);
+  return m ? Number(m[1]) : null;
+};
+
+// Scrolls the menu's own scroll box so the current page sits in the middle.
+function centerActive(nav: HTMLElement | null) {
+  const link = nav?.querySelector<HTMLElement>("[data-active]");
+  if (!nav || !link) return;
+  let box: HTMLElement | null = nav.parentElement;
+  while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+  if (!box || box.clientHeight === 0) return;
+  const b = box.getBoundingClientRect();
+  const l = link.getBoundingClientRect();
+  if (l.top >= b.top + 40 && l.bottom <= b.bottom - 40) return; // already in view
+  box.scrollTop += l.top - b.top - (b.height - l.height) / 2;
+}
+
+/**
+ * The chapter menu. Each chapter folds open to show its sections; the
+ * chapter of the current page starts open, and the menu scrolls to the
+ * current page whenever it is shown.
+ */
 export function Sidebar() {
   const path = usePathname();
+  const current = chapterOf(path);
+  const [open, setOpen] = useState<Set<number>>(() => new Set(current ? [current] : []));
+  const nav = useRef<HTMLElement>(null);
+
+  // Moving to a page in another chapter opens that chapter too.
+  useEffect(() => {
+    if (current) setOpen((s) => (s.has(current) ? s : new Set(s).add(current)));
+    setTimeout(() => centerActive(nav.current), 0);
+  }, [current, path]);
+
+  // The wide-screen sidebar is hidden and shown with <html data-sidebar>;
+  // a hidden box loses its scroll position, so center again when it returns.
+  useEffect(() => {
+    const html = document.documentElement;
+    const obs = new MutationObserver(() => {
+      if (html.dataset.sidebar !== "closed") setTimeout(() => centerActive(nav.current), 0);
+    });
+    obs.observe(html, { attributes: true, attributeFilter: ["data-sidebar"] });
+    return () => obs.disconnect();
+  }, []);
+
+  const toggle = (no: number) =>
+    setOpen((s) => {
+      const next = new Set(s);
+      if (next.has(no)) next.delete(no);
+      else next.add(no);
+      return next;
+    });
+
   return (
-    <nav className="space-y-8 text-sm">
+    <nav ref={nav} className="space-y-8 text-sm">
       {PARTS.map((part) => (
         <div key={part.id}>
           <div className="mb-3 font-mono text-[10.5px] tracking-[0.2em] uppercase text-muted">
@@ -16,16 +70,39 @@ export function Sidebar() {
           <ul className="space-y-0.5">
             {part.chapters.map((ch) => {
               const ready = ch.sections?.some((s) => s.ready);
+              const isOpen = open.has(ch.no);
+              const head = (
+                <>
+                  <span className="w-6 shrink-0 text-right font-mono text-[12px] text-signal/80">{ch.no}</span>
+                  <span className="flex-1">{ch.tr}</span>
+                </>
+              );
               return (
                 <li key={ch.no}>
-                  <div
-                    className={`flex gap-2 py-1 ${ready ? "text-pale" : "text-muted/60"}`}
-                    title={ch.title}
-                  >
-                    <span className="w-6 shrink-0 text-right font-mono text-[12px] text-signal/80">{ch.no}</span>
-                    <span>{ch.tr}</span>
-                  </div>
-                  {ready && (
+                  {ready ? (
+                    <button
+                      type="button"
+                      onClick={() => toggle(ch.no)}
+                      aria-expanded={isOpen}
+                      title={ch.title}
+                      className={`flex w-full gap-2 py-1 text-left hover:text-white ${
+                        current === ch.no ? "text-white" : "text-pale"
+                      }`}
+                    >
+                      {head}
+                      <span
+                        aria-hidden
+                        className={`mr-1 font-mono text-[11px] text-muted transition-transform ${isOpen ? "rotate-90" : ""}`}
+                      >
+                        ›
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="flex gap-2 py-1 text-muted/60" title={ch.title}>
+                      {head}
+                    </div>
+                  )}
+                  {ready && isOpen && (
                     <ul className="mb-2 ml-8 border-l border-rule">
                       {ch.sections!.map((s) => {
                         const href = sectionHref(s.id);
@@ -35,6 +112,8 @@ export function Sidebar() {
                             {s.ready ? (
                               <Link
                                 href={href}
+                                data-active={active || undefined}
+                                aria-current={active ? "page" : undefined}
                                 className={`-ml-px block border-l py-1 pl-3 ${
                                   active ? "border-rose text-pale" : "border-transparent text-muted hover:text-pale"
                                 }`}

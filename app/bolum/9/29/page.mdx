@@ -1,0 +1,108 @@
+export const metadata = {
+  title: "9.29 Sistem Yönetimi Fonksiyonları",
+  description: "Kilit bekleyen bir sorgu, pg_stat_activity ve pg_locks ile kilidi tutanı bulmak, pg_cancel_backend ile pg_terminate_backend farkı, tablo ve indeks boyutları, set_config ve danışma kilitleri (advisory lock).",
+};
+
+<Baslik
+  id="9.29"
+  lead="Sistem yönetimi fonksiyonları, sunucuyu SQL ile yönetmeyi sağlar: bir sorguyu durdurmak, bir oturumu kapatmak, bir tablonun diskte ne kadar yer kapladığını görmek, bir ayarı değiştirmek. Bu sayfa bir DBA'nın gerçek bir sorunu çözerken kullandığı sırayla ilerliyor."
+/>
+
+<Senaryo>
+**Cüzdan**'da gece çalışan rapor işi bir hata yüzünden işlemini kapatmadan kaldı ve hesaplar tablosunu kilitli tutuyor. Sabah müşteriler para gönderemiyor: bakiye güncellemesi bekliyor. DBA kilidi tutanı bulup durduracak, sonra tablonun boyutuna bakacak ve faiz hesaplama işinin aynı anda iki kez çalışmasını engelleyecek.
+</Senaryo>
+
+<Sql id="9.29/kurulum" title="Hesaplar" />
+
+İkinci bir oturumu (gece raporunu) göstermek için `dblink` eklentisiyle aynı veritabanına ayrı bir bağlantı açıyoruz. Bu bağlantı bir işlem başlatıp tabloyu kilitliyor ve öylece bekliyor:
+
+<Sql id="9.29/rapor" title="Gece raporu tabloyu kilitliyor" caption="application_name, oturumu pg_stat_activity'de tanımak için verildi." />
+
+## Bekleyen sorgu
+
+Bakiye güncellemesi rapor oturumunun kilidi bırakmasını bekler. `lock_timeout` ayarlanmasaydı sonsuza kadar beklerdi; burada 1 saniye sonra vazgeçiyor:
+
+<Sql id="9.29/bekleme" title="Para gönderme" />
+
+## Kilidi kim tutuyor?
+
+`pg_stat_activity` sunucudaki her oturumu bir satır olarak gösterir: kim, hangi uygulama, ne durumda, son sorgusu ne:
+
+<Sql id="9.29/kim" title="Gece raporu ne yapıyor" caption="'idle in transaction': işlem açık ama hiçbir şey yapmıyor. En son kilit komutunu çalıştırmış." />
+
+`pg_locks` hangi oturumun hangi nesne üzerinde hangi kilidi tuttuğunu gösterir. İkisi `pid` (oturumun işlem numarası) üzerinden birleştirilir:
+
+<Sql id="9.29/kilitler" title="hesaplar tablosundaki kilitler" caption="ShareLock okumaya izin verir ama güncellemeyi engeller." />
+
+Bekleyen bir sorgu varken onu kimin engellediğini doğrudan `pg_blocking_pids(bekleyen_pid)` söyler; bir dizi pid döner.
+
+## Durdurmak: cancel ve terminate
+
+İki fonksiyon var ve farkları önemli:
+
+- `pg_cancel_backend(pid)` oturumun **o an çalışan sorgusunu** iptal eder. Oturum açık kalır. Kibar yol budur.
+- `pg_terminate_backend(pid)` **oturumu tamamen kapatır**. Açık işlem geri alınır, kilitler bırakılır, uygulamanın bağlantısı kopar.
+
+Bir oturumun kendi sorgusunu iptal ettiğinde ne olduğu, iptalin karşı tarafta nasıl göründüğünü gösterir:
+
+<Sql id="9.29/kendi-iptal" title="pg_cancel_backend" caption="Uygulama bu hatayı görür; bağlantısı ise açık kalır." />
+
+<Tuzak>
+**'idle in transaction' oturumu cancel ile durdurmaya çalışmak.** Gece raporu şu an bir sorgu çalıştırmıyor; yalnızca açık bir işlemin içinde bekliyor. İptal edilecek bir sorgu olmadığı için `pg_cancel_backend` hiçbir şeyi değiştirmez ve kilit tutulmaya devam eder. Bu durumda oturumu kapatmak gerekir:
+
+<Sql id="9.29/sonlandir" title="pg_terminate_backend" caption="İkinci argüman: oturum kapanana kadar en fazla 5000 ms bekle." />
+
+Önce pid'in doğru oturum olduğundan emin ol: yanlış bir pid'i sonlandırmak, başka bir uygulamanın işlemini geri alır. Kalıcı çözüm de unutulmamalı: `idle_in_transaction_session_timeout` ayarı, işlemi açık unutulan oturumları belirli bir süre sonra kendisi kapatır.
+</Tuzak>
+
+Kilit kalkınca para gönderme hemen çalışır:
+
+<Sql id="9.29/sonra" title="Yeniden deneme" />
+
+## Disk kullanımı
+
+`pg_relation_size` tablonun kendi verisini, `pg_indexes_size` indekslerini, `pg_total_relation_size` hepsini birlikte ölçer. `pg_size_pretty` baytları okunur hâle getirir:
+
+<Sql id="9.29/boyut" title="hesaplar tablosu" caption="100.000 satırlık tablonun indeksleri neredeyse tablonun kendisi kadar yer kaplıyor." />
+
+En çok yer kaplayan nesneleri listelemek, disk dolmaya başladığında ilk bakılan sorgudur:
+
+<Sql id="9.29/en-buyuk" title="En büyük 5 nesne" caption="relkind: r tablo, i indeks." />
+
+`pg_database_size(current_database())` bütün veritabanının boyutunu verir.
+
+## Ayarları değiştirmek
+
+`set_config(ad, değer, yerel)` bir ayarı SQL içinden değiştirir. Üçüncü argüman `true` ise değişiklik yalnızca o işlem için, `false` ise oturum boyunca geçerlidir (`SET` ile aynı):
+
+<Sql id="9.29/ayar" title="work_mem" />
+
+Yapılandırma dosyası değiştirildikten sonra sunucuyu yeniden başlatmadan okuması için `pg_reload_conf()` çağrılır (19. bölüm).
+
+## Danışma kilitleri
+
+Danışma kilidi (advisory lock) bir tabloya değil, **bir sayıya** konan bir kilittir. Anlamını uygulama belirler. "Faiz hesaplama işi aynı anda yalnızca bir kez çalışsın" gibi kurallar için kullanılır: her iş başlamadan önce aynı numaralı kilidi almayı dener:
+
+<Sql id="9.29/danisma-kilidi" title="Faiz işi: 2026 numaralı kilit" caption="İlk iş kilidi aldı (t); aynı anda başlayan ikinci iş alamadı (f) ve çalışmadan çıkabilir. Kilit bırakılınca ikinci iş aldı." />
+
+`pg_try_advisory_lock` beklemez, hemen doğru ya da yanlış döner. `pg_advisory_lock` ise kilit boşalana kadar bekler. Oturum kapanınca oturumun aldığı danışma kilitleri kendiliğinden bırakılır.
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_stat_activity` oturumları, `pg_locks` kilitleri gösterir; `pg_blocking_pids(pid)` bekleyeni kimin engellediğini söyler.
+- `pg_cancel_backend` sorguyu iptal eder, oturum kalır. `pg_terminate_backend` oturumu kapatır, işlem geri alınır.
+- 'idle in transaction' oturum için cancel işe yaramaz; terminate gerekir. Önlem: `idle_in_transaction_session_timeout`.
+- `pg_relation_size`, `pg_indexes_size`, `pg_total_relation_size` ve `pg_size_pretty` ile disk kullanımı.
+- `set_config`, `pg_reload_conf` ile ayarlar; `pg_try_advisory_lock` ile "aynı anda tek iş".
+</Ozet>
+
+<Mulakat>
+**"Üretimde uygulama donmuş gibi; birçok sorgu bekliyor. Adım adım ne yaparsın?"**
+
+"Önce pg_stat_activity'ye bakarım: state, wait_event_type, wait_event ve now() - query_start ile en uzun bekleyen sorguları sıralarım. wait_event_type 'Lock' olanlar kilit bekliyordur; her biri için pg_blocking_pids(pid) ile engelleyeni bulurum. Engelleyen zincirin başındaki oturuma bakarım: çoğunlukla uzun süredir 'idle in transaction' duran bir oturum ya da uzun bir migration olur. Ne yaptığını ve hangi uygulamaya ait olduğunu (application_name, usename, client_addr) kontrol eder, mümkünse sahibine sorarım. Önce pg_cancel_backend denerim; oturum sorgu çalıştırmıyorsa ya da cancel işe yaramazsa pg_terminate_backend kullanırım. Sonra kalıcı önlem: idle_in_transaction_session_timeout, lock_timeout ve statement_timeout ayarları, uzun işlemleri küçük parçalara bölmek ve bu sorguyu bir izleme panosuna eklemek."
+</Mulakat>
+
+<Kaynak page="functions-admin.html" label="9.29 System Administration Functions" />
+
+<Gezinti id="9.29" />

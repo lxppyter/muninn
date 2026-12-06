@@ -1,0 +1,89 @@
+export const metadata = {
+  title: "9.25 Alt Sorgu İfadeleri",
+  description: "EXISTS ve NOT EXISTS, IN, NOT IN ve NULL tuzağı, tek değer döndüren alt sorgu ve 'more than one row' hatası, satıra bağlı (ilişkili) alt sorgu, ANY ve ALL.",
+};
+
+<Baslik
+  id="9.25"
+  lead="Alt sorgu, bir sorgunun içine yazılmış başka bir sorgudur. Bu sayfadaki ifadeler, alt sorgunun sonucuna bir soru sorar: hiç satır var mı (EXISTS), bu değer listede mi (IN), hepsinden büyük mü (ALL). Cevap doğru, yanlış ya da NULL'dur ve genelde WHERE'de kullanılır."
+/>
+
+<Senaryo>
+**Hızlı Kargo** iki liste istiyor: en az bir gönderisi olan müşteriler ve hiç gönderisi olmayan müşteriler (onlara kampanya gönderilecek). Kiosktan yapılan gönderilerin müşterisi yok; o gönderilerde müşteri kolonu NULL.
+</Senaryo>
+
+<Sql id="9.25/kurulum" title="Müşteriler ve gönderiler" caption="HK-4 kiosktan gönderildi: musteri_id NULL." />
+
+## EXISTS: hiç satır var mı?
+
+`EXISTS (alt sorgu)` alt sorgu **en az bir satır** döndürüyorsa doğrudur. Satırların içeriğine bakmaz; bu yüzden içine genelde `SELECT 1` yazılır. Alt sorgu dıştaki satırın değerini (`m.id`) kullanır, yani her müşteri için ayrı ayrı sorulur:
+
+<Sql id="9.25/exists" title="Gönderisi olan müşteriler" />
+
+## IN: bu değer listede mi?
+
+`IN (alt sorgu)` değerin, alt sorgunun döndürdüğü tek kolonlu listede olup olmadığını sorar. Aynı sonucu verir:
+
+<Sql id="9.25/in" title="IN ile aynı soru" />
+
+<Tuzak>
+**NOT IN ve NULL.** "Hiç gönderisi olmayan müşteriler" için `NOT IN` yazmak doğal görünür. Ama sonuç boş geldi; Selin ve Ece listede yok:
+
+<Sql id="9.25/not-in" title="NOT IN ile gönderisi olmayanlar" caption="Hata yok, sadece boş sonuç." />
+
+Sebep, kiosk gönderisinin NULL müşterisi. `x NOT IN (1, 3, NULL)` şu demektir: x 1 değil **ve** 3 değil **ve** NULL değil. "2, NULL'a eşit değil mi?" sorusunun cevabı bilinmiyor (NULL), bu yüzden bütün ifade de NULL olur ve WHERE satırı almaz:
+
+<Sql id="9.25/not-in-neden" title="Listede bir NULL olunca" caption="Listede NULL yokken doğru; NULL eklenince NULL." />
+
+"Şunda olmayanlar" sorusunu **NOT EXISTS** ile yaz. NOT EXISTS yalnızca satır olup olmadığına baktığı için NULL'dan etkilenmez:
+
+<Sql id="9.25/not-exists" title="NOT EXISTS ile gönderisi olmayanlar" caption="Selin ve Ece geldi." />
+</Tuzak>
+
+## Tek değer döndüren alt sorgu
+
+Bir alt sorgu tek satır ve tek kolon döndürüyorsa, bir değer gibi kullanılabilir: karşılaştırmada ya da SELECT listesinde. Ortalamadan ağır gönderiler:
+
+<Sql id="9.25/skaler" title="Ortalamadan ağır gönderiler" caption="Ortalama 5,08 kg; yalnızca HK-2 bunun üstünde." />
+
+Alt sorgu birden fazla satır döndürürse PostgreSQL hangisini kullanacağını bilemez ve hata verir. Deniz'in iki gönderisi var:
+
+<Sql id="9.25/skaler-hata" title="Müşterinin gönderisi" />
+
+Alt sorgu hiç satır döndürmezse hata olmaz, değer NULL olur.
+
+## Satıra bağlı alt sorgu
+
+Alt sorgu dıştaki satırın bir kolonunu kullanıyorsa, dıştaki her satır için yeniden çalışır. Buna **ilişkili alt sorgu** denir. Toplama fonksiyonu kullanırsan tek değer döneceği için hata riski yoktur:
+
+<Sql id="9.25/iliskili" title="Müşteri başına gönderi sayısı" caption="count hiç satır yoksa 0, max ise NULL döner." />
+
+Aynı sonuç LEFT JOIN ve GROUP BY ile de alınır. Küçük listelerde ilişkili alt sorgu okunaklıdır; büyük tablolarda planlayıcının ne seçtiğini EXPLAIN ile kontrol et (14. bölüm).
+
+## ANY ve ALL
+
+`değer > ANY (alt sorgu)` alt sorgudaki değerlerden **en az birinden** büyükse doğrudur. `değer > ALL (alt sorgu)` **hepsinden** büyükse doğrudur. `= ANY` IN ile aynıdır:
+
+<Sql id="9.25/any-all" title="Deniz'in gönderileriyle (2,5 ve 12 kg) karşılaştırma" caption="Hiçbir gönderi 12 kg'dan ağır değil. Son kolonda alt sorgu boş: ALL boş listede her zaman doğru döner." />
+
+Son kolondaki davranışa dikkat: alt sorgu hiç satır döndürmezse `> ALL` "karşı çıkan değer yok" diye doğru kabul eder.
+
+## Akılda kalsın
+
+<Ozet>
+- `EXISTS` alt sorguda en az bir satır var mı diye bakar; içine `SELECT 1` yeterli.
+- `IN` değer listede mi diye bakar.
+- **NOT IN** listede bir NULL varsa hiçbir satır döndürmez. "Olmayanlar" için `NOT EXISTS` kullan.
+- Değer olarak kullanılan alt sorgu en fazla bir satır döndürmeli; hiç yoksa NULL olur.
+- `ANY` en az biri, `ALL` hepsi. Boş alt sorguda ALL doğru döner.
+</Ozet>
+
+<Mulakat>
+**"Hiç sipariş vermemiş müşterileri bul. Hangi yolu seçersin, neden?"**
+
+"Üç yol var: NOT EXISTS, NOT IN ve LEFT JOIN … WHERE s.musteri_id IS NULL. Ben NOT EXISTS yazarım. NOT IN, siparişlerde musteri_id'si NULL tek bir satır olsa bile boş sonuç döner; kolon bugün NOT NULL olsa bile yarın değişebilir. LEFT JOIN yolu doğru çalışır ama niyet NOT EXISTS'te daha açık okunur. PostgreSQL NOT EXISTS'i bir anti-join olarak planlar; siparişler tablosunda musteri_id üzerinde bir indeks varsa büyük tablolarda da hızlıdır. Kontrol için EXPLAIN'de 'Anti Join' görmeyi beklerim."
+</Mulakat>
+
+<Kaynak page="functions-subquery.html" label="9.25 Subquery Expressions" />
+
+<Gezinti id="9.25" />

@@ -1,0 +1,68 @@
+export const metadata = {
+  title: "9.18 Dizi (Sequence) Fonksiyonları",
+  description: "nextval, currval, lastval ve setval: diziden numara almak, son alınan numarayı öğrenmek, dışarıdan veri aktardıktan sonra diziyi düzeltmek.",
+};
+
+<Baslik
+  id="9.18"
+  lead="Dizi (sequence), her istendiğinde bir sonraki sayıyı veren küçük bir sayaçtır. Kimlik kolonları ve SERIAL arka planda bir dizi kullanır (5.2, 5.3). Bu sayfada sayacı elle kullanan dört fonksiyon var."
+/>
+
+<Senaryo>
+**Martı Otel** rezervasyonlarına numarayı bir diziden veriyor. Eski sistemdeki rezervasyonlar da kendi numaralarıyla aktarılacak.
+</Senaryo>
+
+## nextval: sıradaki numarayı al
+
+`nextval('dizi_adı')` sayacı bir artırır ve yeni sayıyı verir. Bu dizi 1000'den başlıyor:
+
+<Sql id="9.18/kurulum" title="İki numara" />
+
+## currval ve lastval: son aldığım numara
+
+`currval('dizi_adı')` bu bağlantının o diziden **en son aldığı** numarayı verir. `lastval()` dizi adı istemez; bu bağlantıda hangi diziden olursa olsun son alınan numarayı verir:
+
+<Sql id="9.18/currval" title="Son alınan numara" />
+
+"Bu bağlantının" kısmı önemli: başka kullanıcılar aynı anda numara alsa bile currval yalnızca senin aldığını gösterir. Bu yüzden bu bağlantıda henüz numara alınmamışsa cevap yoktur, hata verir:
+
+<Sql id="9.18/currval-hata" title="Hiç numara almadan currval" />
+
+Pratikte yeni satırın numarasını öğrenmenin en kolay yolu `RETURNING`'dir; currval'a gerek kalmaz:
+
+<Sql id="9.18/returning" title="INSERT … RETURNING id" />
+
+## setval: sayacı ayarlamak
+
+<Tuzak>
+**Elle numara verip diziyi unutmak.** Eski rezervasyonlar 2, 3 ve 4 numarasıyla aktarıldı. Dizi bundan habersiz; sayacı 1'de duruyor. Sıradaki normal kayıt 2 numarasını alır ve hata verir:
+
+<Sql id="9.18/ice-aktar-hata" title="Aktarımdan sonraki ilk kayıt" />
+
+Aktarımdan sonra sayacı tablodaki en büyük numaraya ayarla. Kolonun hangi diziyi kullandığını `pg_get_serial_sequence` söyler:
+
+<Sql id="9.18/setval" title="Diziyi en büyük id'ye ayarlamak" caption="Sayaç 4'e ayarlandı; sıradaki kayıt 5 aldı." />
+</Tuzak>
+
+`setval`'ın üçüncü argümanı `false` verilirse, verilen sayı "henüz kullanılmadı" sayılır ve sıradaki nextval tam o sayıyı verir:
+
+<Sql id="9.18/setval-is-called" title="5000'den devam et" caption="setval(…, 5000) olsaydı sıradaki 5001 olurdu." />
+
+## Akılda kalsın
+
+<Ozet>
+- `nextval` sayacı artırır ve yeni sayıyı verir. Geri alınan işlemde bile sayı geri dönmez (5.2).
+- `currval` bu bağlantının o diziden son aldığı sayı; `lastval` herhangi bir diziden son alınan.
+- Yeni satırın numarası için `INSERT … RETURNING id` yeterli.
+- Elle numara verdikten sonra `setval(pg_get_serial_sequence(…), max(id))` ile sayacı düzelt.
+</Ozet>
+
+<Mulakat>
+**"Fatura numaralarında boşluk olmamalı. Bunu bir dizi ile yapabilir misin?"**
+
+"Hayır. Dizi hızlı olmak için boşluğa izin verir: bir işlem numara alıp geri alınırsa o numara geri gelmez, sunucu çökerse önbellekteki numaralar atlanabilir. Dizi yalnızca 'her numara bir kez verilir' garantisi verir. Boşluksuz numara gerekiyorsa küçük bir sayaç tablosu tutar, numarayı faturayla aynı işlemde UPDATE … RETURNING ile alırım. Satır kilitlendiği için aynı anda fatura kesenler sıraya girer; bu daha yavaştır ama işlem geri alınırsa sayaç da geri alınır. Genelde öneririm: iç kimlik için dizi, kullanıcıya görünen fatura numarası için ayrı ve boşluksuz sayaç."
+</Mulakat>
+
+<Kaynak page="functions-sequence.html" label="9.18 Sequence Manipulation Functions" />
+
+<Gezinti id="9.18" />

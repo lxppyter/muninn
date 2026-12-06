@@ -10,6 +10,8 @@ Muninn is a Turkish walkthrough of the official PostgreSQL 19 documentation. It 
 
 Muninn stays with the source: it does not invent its own curriculum, it follows the official documentation and shows what the server really returns.
 
+> **Desktop only.** Muninn is not built for phones. For the best experience, open it on a computer screen; the layout needs a window at least 768px wide.
+
 [Türkçe](README.tr.md)
 
 ![Muninn home page](docs/screenshots/ana-sayfa.png)
@@ -35,7 +37,7 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 | | 6 Data Manipulation | 4 / 4 |
 | | 7 Queries | 8 / 8 |
 | | 8 Data Types | 22 / 22 |
-| | 9 Functions and Operators | in progress |
+| | 9 Functions and Operators | 18 / 18 (curated) |
 | | 10–15 | planned |
 | III. Server Administration | 16–31 | planned |
 

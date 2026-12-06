@@ -36,6 +36,7 @@ html {
   color: var(--color-pale);
   scroll-behavior: smooth;
   scroll-padding-top: 5rem;
+  min-width: 768px; /* desktop-first: no layout below 768px */
 }
 
 body {

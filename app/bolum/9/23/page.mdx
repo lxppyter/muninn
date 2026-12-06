@@ -1,0 +1,96 @@
+export const metadata = {
+  title: "9.23 Pencere Fonksiyonları",
+  description: "OVER ile satırları kaybetmeden grup toplamı, PARTITION BY, row_number, rank ve dense_rank, grup başına ilk N, birikimli toplam ve aynı gündeki satırlar tuzağı, lag ve lead, hareketli ortalama.",
+};
+
+<Baslik
+  id="9.23"
+  lead="Pencere fonksiyonu, bir satırın yanına o satırla ilgili başka satırlardan hesaplanmış bir değer koyar: grubun toplamı, satırın sırası, bir önceki satırın değeri. GROUP BY'dan farkı şu: satırlar birleşmez, her satır yerinde kalır."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasının harcama ekranı her harcamanın yanında birkaç bilgi gösterecek: bu harcama toplamın yüzde kaçı, o güne kadar toplam ne kadar harcandı, bir önceki harcamaya göre fark ne. Bir de her hesabın en büyük iki harcaması listelenecek.
+</Senaryo>
+
+<Sql id="9.23/kurulum" title="Harcamalar" caption="Ayla 2 Aralık'ta iki harcama yaptı." />
+
+## GROUP BY ile OVER farkı
+
+GROUP BY her hesabı **tek bir satıra** indirir; tek tek harcamalar kaybolur:
+
+<Sql id="9.23/group-by" title="GROUP BY ile hesap toplamı" />
+
+Aynı `sum`'ın arkasına `OVER (…)` yazınca bir pencere fonksiyonu olur. `PARTITION BY hesap` "her satır için, aynı hesaptaki satırlara bak" demektir. Satırların hepsi kalır, her birinin yanına kendi hesabının toplamı yazılır:
+
+<Sql id="9.23/over" title="Her harcamanın yanında hesap toplamı" caption="8 satırın hepsi duruyor. Ayla'nın faturası (900) toplamının %47,4'ü." />
+
+"Pencere", bir satır için hesaba katılan satırlar kümesidir. `OVER ()` boş bırakılırsa pencere bütün tablodur.
+
+## Sıra numarası vermek
+
+`row_number`, `rank` ve `dense_rank` her satıra bir sıra verir. Sıra, `OVER` içindeki `ORDER BY`'a göre belirlenir. Üçü yalnızca **eşit değerlerde** ayrılır:
+
+<Sql id="9.23/sirala" title="Ayla'nın harcamaları, büyükten küçüğe" caption="İki market harcaması da 400. row_number yine de 2 ve 3 verdi. rank ikisine 2 verip 3'ü atladı. dense_rank ikisine 2 verdi ve atlamadan 3 ile devam etti." />
+
+`WINDOW w AS (…)` aynı pencereyi bir kez tanımlayıp birkaç fonksiyonda kullanmayı sağlar.
+
+## Grup başına ilk N
+
+"Her hesabın en büyük iki harcaması" gibi bir soru için akla gelen ilk yol WHERE'de sıra numarasına bakmaktır. Ama pencere fonksiyonları WHERE'den **sonra** hesaplanır; WHERE çalışırken henüz sıra numarası yoktur:
+
+<Sql id="9.23/where-hata" title="WHERE içinde row_number" />
+
+Çözüm, sırayı bir alt sorguda hesaplayıp dıştaki sorguda filtrelemek:
+
+<Sql id="9.23/top-n" title="Her hesabın en büyük iki harcaması" caption="ORDER BY'a id eklendi: iki harcama eşitse hangisinin geleceği belli olsun." />
+
+## Birikimli toplam
+
+`OVER` içine `ORDER BY` yazılınca pencere değişir: artık "baştan bu satıra kadar olan satırlar" olur. Böylece `sum` birikimli toplam verir.
+
+<Tuzak>
+**Aynı değerdeki satırlar birlikte sayılır.** `ORDER BY gun` ile sıralanınca, aynı gündeki satırlar birbirinin "eşi" sayılır ve pencereye **birlikte** girer. Ayla'nın 2 Aralık'taki iki harcaması da aynı birikimli toplamı gösterdi:
+
+<Sql id="9.23/kumulatif" title="ORDER BY gun" caption="60 TL'lik harcamanın satırında 460 olmalıydı; 600 yazıyor, çünkü aynı günün 140 TL'si de eklendi." />
+
+Satır satır ilerleyen bir toplam için iki şey yap: sıralamayı benzersiz yap (`ORDER BY gun, id`) ve pencereyi satır olarak tanımla (`ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`):
+
+<Sql id="9.23/kumulatif-rows" title="ORDER BY gun, id ve ROWS" caption="Artık her satır bir öncekinin üzerine ekliyor: 400, 460, 600." />
+</Tuzak>
+
+## Önceki ve sonraki satır: lag ve lead
+
+`lag(kolon)` penceredeki bir **önceki** satırın değerini, `lead(kolon)` bir **sonraki** satırın değerini verir. Önceki ya da sonraki satır yoksa NULL döner:
+
+<Sql id="9.23/lag" title="Bir önceki harcamaya göre fark" caption="Her hesabın ilk harcamasında önceki yok (NULL), son harcamasında sonraki gün yok." />
+
+Günlük ciro değişimi, iki giriş arasındaki süre, bir önceki aya göre büyüme gibi sorular hep lag ile çözülür.
+
+## Hareketli ortalama
+
+`ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` "bu satır ve ondan önceki iki satır" demektir. Önce günlük toplam alınır, sonra son üç günün ortalaması hesaplanır:
+
+<Sql id="9.23/hareketli" title="Son 3 günün ortalaması" caption="İlk gün yalnızca kendisi, ikinci gün iki günün ortalaması; üçüncü günden itibaren tam üç gün." />
+
+Buradaki ortalama son 3 **satıra** bakar. Hiç harcama olmayan günler varsa (satır yoksa) pencere 3 günden geriye uzanır. Bu durumda ya boş günleri önce doldur (9.9) ya da `RANGE BETWEEN interval '2 days' PRECEDING AND CURRENT ROW` kullan.
+
+## Akılda kalsın
+
+<Ozet>
+- `fonksiyon() OVER (PARTITION BY …)`: satırlar kaybolmadan grup değeri.
+- `row_number` hep farklı, `rank` eşitlerde aynı ve atlar, `dense_rank` eşitlerde aynı ve atlamaz.
+- Pencere fonksiyonu WHERE'de kullanılamaz; alt sorguda hesapla, dışarıda filtrele.
+- `OVER (ORDER BY …)` birikimli olur; aynı değerdeki satırlar birlikte girer. Satır satır için benzersiz sıra + `ROWS`.
+- `lag` / `lead`: önceki ve sonraki satır.
+- Hareketli ortalama: `ROWS BETWEEN n PRECEDING AND CURRENT ROW`.
+</Ozet>
+
+<Mulakat>
+**"Çalışanlar tablosunda her departmanın en yüksek ikinci maaşını bul."**
+
+"Departmana göre bölüp maaşa göre azalan sırada dense_rank veririm: dense_rank() OVER (PARTITION BY departman ORDER BY maas DESC). Bunu bir alt sorguda (ya da CTE'de) hesaplayıp dışarıda sira = 2 olanları alırım. dense_rank seçmemin nedeni eşitlikler: en yüksek maaşı iki kişi alıyorsa row_number ikinciyi aynı maaştan seçer, rank ise 2'yi atlar ve sonuç boş gelir. dense_rank 'ikinci en yüksek farklı maaş'ı verir. İkinci maaşı birden fazla kişi alıyorsa hepsi gelir; tek satır isteniyorsa DISTINCT departman, maas seçerim. İkinci bir maaşı olmayan departman sonuçta görünmez; görünmesi gerekiyorsa departmanlar tablosundan LEFT JOIN yaparım."
+</Mulakat>
+
+<Kaynak page="functions-window.html" label="9.23 Window Functions" />
+
+<Gezinti id="9.23" />

@@ -1,0 +1,80 @@
+export const metadata = {
+  title: "9.22 Toplama Fonksiyonları",
+  description: "count(*), count(kolon) ve count(DISTINCT), sum ve avg'nin NULL'ları atlaması, LEFT JOIN'de boş grup, WHERE ile HAVING farkı, string_agg, array_agg, bool_and ve bool_or, medyan için percentile_cont ve mode.",
+};
+
+<Baslik
+  id="9.22"
+  lead="Toplama fonksiyonları (aggregate) birçok satırı alıp tek bir değer verir: kaç tane, toplamı ne, ortalaması ne. GROUP BY ile birlikte her grup için ayrı ayrı çalışırlar. Raporların temeli bunlardır."
+/>
+
+<Senaryo>
+**Patili Veteriner** ay sonunda her veteriner için bir özet çıkarıyor: kaç randevu, ne kadar ciro, ödenmemiş randevu var mı. Bir randevu henüz fiyatlanmadı; yeni başlayan Dr. Nil'in de hiç randevusu yok.
+</Senaryo>
+
+<Sql id="9.22/kurulum" title="Randevular" caption="Tarçın'ın kontrolü henüz fiyatlanmadı: ucret NULL." />
+
+## Saymak: üç çeşit count
+
+`count(*)` satırları sayar. `count(kolon)` yalnızca o kolonu **NULL olmayan** satırları sayar. `count(DISTINCT kolon)` her farklı değeri bir kez sayar:
+
+<Sql id="9.22/count" title="Kaç randevu, kaç hasta" caption="7 randevu var ama 6'sının ücreti belli. Pamuk ve Boncuk ikişer kez geldiği için farklı hasta 5." />
+
+## Toplam, ortalama, en küçük, en büyük
+
+`sum`, `avg`, `min` ve `max` de NULL değerleri **atlar**; NULL'u 0 saymaz:
+
+<Sql id="9.22/sum-avg" title="Veteriner başına ciro" caption="Dr. Kerem'in 4 randevusu var ama ortalaması 7050 / 3 = 2350: fiyatlanmamış randevu hesaba girmedi." />
+
+Bu çoğu zaman istenen davranıştır: "bilinmeyen" bir ücret ortalamayı aşağı çekmemeli. Ama NULL'u gerçekten 0 saymak istiyorsan bunu açıkça yaz: `avg(coalesce(ucret, 0))`.
+
+<Tuzak>
+**Hiç satırı olmayan grupta count(\*) ve sum.** Dr. Nil'in hiç randevusu yok. Veterinerler tablosundan LEFT JOIN yapınca, Nil için randevu kolonları NULL olan **bir satır** oluşur. `count(*)` bu satırı sayar ve 1 der; `sum` ise hiç değer bulamadığı için 0 değil NULL döner:
+
+<Sql id="9.22/bos-grup" title="Bütün veterinerler" caption="count(*) Nil için 1 dedi, count(r.id) doğru cevabı (0) verdi. sum NULL döndü; coalesce ile 0 yapıldı." />
+
+LEFT JOIN'den sonra sayarken sağ tablonun bir kolonunu say (`count(r.id)`), toplamları da `coalesce(sum(…), 0)` ile koru.
+</Tuzak>
+
+## WHERE ile HAVING
+
+İkisi de filtreler, ama farklı zamanda. **WHERE** gruplamadan önce tek tek satırları eler. **HAVING** gruplamadan sonra, toplama sonuçlarına bakarak grupları eler:
+
+<Sql id="9.22/having" title="Aşı dışında en az iki kez gelen hastalar" caption="Önce WHERE aşı randevusunu attı; Pamuk'un tek randevusu kaldı. Sonra HAVING, en az iki randevusu olan Boncuk'u bıraktı." />
+
+Kural: satıra bakan koşul WHERE'e, `count(*)` ya da `sum(…)` gibi bir toplama bakan koşul HAVING'e yazılır.
+
+## Listeye çevirmek ve evet/hayır sorusu
+
+`string_agg` bir grubun değerlerini ayraçla birleştirip tek bir metin yapar; `array_agg` bir dizi yapar. İçlerine `ORDER BY` ya da `DISTINCT` yazılabilir. `bool_and` "hepsi doğru mu", `bool_or` "en az biri doğru mu" sorusunu cevaplar:
+
+<Sql id="9.22/liste" title="Veteriner başına hastalar ve ödeme durumu" caption="İki veterinerin de en az bir ödenmemiş randevusu var." />
+
+## Ortalama mı, medyan mı?
+
+Medyan, değerler sıralandığında tam ortada kalan değerdir. Çok büyük ya da çok küçük tek bir değer ortalamayı kaydırır ama medyanı pek etkilemez. `percentile_cont(0.5) WITHIN GROUP (ORDER BY …)` medyanı verir; `mode()` en sık görülen değeri:
+
+<Sql id="9.22/medyan" title="Tipik bir randevu ne kadar" caption="Tek bir 6500 TL'lik ameliyat ortalamayı 1350'ye çıkardı. Medyan 300: randevuların çoğu 300 TL civarında." />
+
+`WITHIN GROUP` "bu fonksiyon değerlerin sırasına göre çalışır, sırayı şöyle kur" demektir. 0.9 verilirse değerlerin yüzde 90'ının altında kaldığı nokta bulunur.
+
+## Akılda kalsın
+
+<Ozet>
+- `count(*)` satırları, `count(kolon)` NULL olmayan değerleri, `count(DISTINCT kolon)` farklı değerleri sayar.
+- `sum`, `avg`, `min`, `max` NULL'ları atlar. Hiç değer yoksa sum NULL döner: `coalesce(sum(…), 0)`.
+- LEFT JOIN'den sonra `count(*)` değil `count(sağ_tablo.id)`.
+- WHERE satırları gruplamadan önce, HAVING grupları sonra eler.
+- `string_agg`, `array_agg` listeler; `bool_and`, `bool_or` evet/hayır.
+- Uç değerler varsa ortalamanın yanında medyana bak: `percentile_cont(0.5) WITHIN GROUP (ORDER BY …)`.
+</Ozet>
+
+<Mulakat>
+**"Kullanıcıların sipariş tutarlarının ortalaması 1.200 TL görünüyor ama ürün ekibi 'çoğu kullanıcı bu kadar harcamıyor' diyor. Nasıl incelersin?"**
+
+"Önce dağılıma bakarım: ortalama tek başına yanıltıcı olabilir. Aynı sorguda avg, percentile_cont(0.5) ile medyan, percentile_cont(0.9) ve max'ı birlikte çıkarırım. Medyan ortalamadan çok düşükse birkaç büyük sipariş ortalamayı yukarı çekiyor demektir; tipik kullanıcıyı anlatmak için medyanı raporlarım. Sonra NULL'ları kontrol ederim: tutarı NULL olan siparişler avg'ye girmez, sayıları count(*) - count(tutar) ile görünür. İptal edilen ya da test siparişlerini WHERE ile çıkarırım. Gerekirse siparişleri tutar aralıklarına bölüp her aralıkta kaç sipariş olduğunu sayarak basit bir dağılım tablosu çıkarırım."
+</Mulakat>
+
+<Kaynak page="functions-aggregate.html" label="9.22 Aggregate Functions" />
+
+<Gezinti id="9.22" />

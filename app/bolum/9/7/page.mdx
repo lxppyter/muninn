@@ -1,0 +1,66 @@
+export const metadata = {
+  title: "9.7 Desen Eşleme",
+  description: "LIKE ve ILIKE ile % ve _ jokerleri, % karakterini kaçırmak, düzenli ifadelerle (~, regexp_replace, regexp_match) doğrulama ve parça çıkarma, LIKE'ın indeksi ne zaman kullanabildiği.",
+};
+
+<Baslik
+  id="9.7"
+  lead="Desen eşleme, bir metnin belirli bir kalıba uyup uymadığını sorar. Basit aramalar için LIKE ve ILIKE, doğrulama ve parça çıkarma için düzenli ifadeler (regex) kullanılır."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nda üç iş var: başlıklarda arama yapmak, etiketinde "%" geçen kampanyalı kitapları bulmak ve elle girilmiş ISBN numaralarını kontrol etmek.
+</Senaryo>
+
+<Sql id="9.7/kurulum" title="Kitaplar" caption="ISBN'ler üç farklı biçimde girilmiş; biri bozuk." />
+
+## LIKE ve ILIKE
+
+`%` herhangi sayıda karakter (sıfır dahil), `_` tam olarak bir karakter demektir. LIKE büyük-küçük harfe duyarlıdır; ILIKE değildir:
+
+<Sql id="9.7/like" title="LIKE ve ILIKE" caption="'%ceza%' LIKE ile bulunamadı, çünkü başlıkta Ceza büyük harfle yazılmış." />
+
+`%` ya da `_` karakterinin kendisini aramak için önüne `\` konur:
+
+<Sql id="9.7/kacis" title="Yüzde işaretini aramak" caption="'%\%%' içinde % geçenler; '\%5_ %' ise %5 ile başlayıp tek karakter ve boşlukla devam edenler." />
+
+## Düzenli ifadeler
+
+`~` bir metnin regex'e uyup uymadığını sorar (`~*` büyük-küçük harfe duyarsız). `regexp_replace` eşleşen kısımları değiştirir; `'g'` bayrağı bütün eşleşmeler demektir:
+
+<Sql id="9.7/regex-dogrula" title="ISBN kontrolü" caption="Önce rakam olmayan her şey atıldı, sonra 978 ya da 979 ile başlayan 13 rakam arandı. SAYFA yazılmış ISBN geçersiz çıktı." />
+
+`regexp_match` ilk eşleşmeyi bir dizi olarak döner; parantez içindeki gruplar dizinin elemanlarıdır:
+
+<Sql id="9.7/regex-cikar" title="Başlıktaki yılı ayırmak" caption="\d{4} dört rakam; dış parantezler kaçırılmış (\( \)), iç parantezler yakalanan grup." />
+
+## İndeks
+
+LIKE, desen bir **sabit önekle** başlıyorsa B-tree indeksini kullanabilir. Collation'dan bağımsız çalışması için indeks `text_pattern_ops` ile kurulur:
+
+<Sql id="9.7/indeks" title="'Suç%' ve '%Ceza%'" caption="İlkinde Index Cond var: yalnızca 'Suç' ile başlayan aralık okundu. İkincisinde Index Cond yok: indeksin tamamı okunup filtrelendi (sıralı tarama kapatıldığı için)." />
+
+Baştaki `%` ile arama (`'%ceza%'`) normal bir B-tree indeksini kullanamaz. Bu tür aramalar için `pg_trgm` eklentisinin trigram GIN indeksi ya da tam metin arama (8.11, 12. bölüm) kullanılır.
+
+<Tuzak>
+**Kullanıcının yazdığını LIKE desenine doğrudan koymak.** Kullanıcı "%50" ararsa, `%` bir joker olarak yorumlanır ve "50" geçen her şey gelir; "_" yazan her karakteri eşler. Aranan metni desene koymadan önce `%`, `_` ve `\` karakterlerini kaçır (`replace(…, '%', '\%')` gibi) ya da tam eşleşme için LIKE yerine `=` kullan. Aynı şey regex için de geçerlidir: kullanıcı girdisini regex olarak çalıştırma.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- LIKE: `%` herhangi sayıda, `_` tek karakter. ILIKE büyük-küçük harfe duyarsız.
+- Joker karakterin kendisi için `\%` ve `\_`.
+- `~` regex eşleşmesi; `regexp_replace(…, 'g')` değiştirme; `regexp_match` grup çıkarma.
+- Sabit önekli LIKE B-tree indeksini (`text_pattern_ops`) kullanabilir; baştaki `%` kullanamaz.
+</Ozet>
+
+<Mulakat>
+**"WHERE name LIKE '%son' sorgusu büyük bir tabloda yavaş. Neden ve ne yaparsın?"**
+
+"Desen % ile başladığı için B-tree indeksi kullanılamaz: B-tree sıralı bir yapıdır ve yalnızca önekle arama yapabilir. Seçeneklerim: pg_trgm eklentisini kurup name üzerine gin (name gin_trgm_ops) indeksi oluşturmak; bu indeks hem '%son' hem '%son%' gibi aramaları destekler. Arama hep sondan yapılıyorsa reverse(name) üzerine bir ifade indeksi kurup WHERE reverse(name) LIKE 'nos%' yazmak da bir yol. Kelime bazlı arama gerekiyorsa tam metin araması daha doğru. Bir de collation'a dikkat ederim: önek aramasının normal indeksi kullanması için ya C collation ya da text_pattern_ops gerekir."
+</Mulakat>
+
+<Kaynak page="functions-matching.html" label="9.7 Pattern Matching" />
+
+<Gezinti id="9.7" />

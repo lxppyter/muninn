@@ -1,0 +1,74 @@
+export const metadata = {
+  title: "9.26 Satır ve Dizi Karşılaştırmaları",
+  description: "IN listesi, = ANY ile bir diziyle karşılaştırmak ve boş liste, (a, b) > (x, y) satır karşılaştırması ve onunla sayfa sayfa listeleme (keyset pagination).",
+};
+
+<Baslik
+  id="9.26"
+  lead="9.25'teki IN ve ANY, alt sorgu yerine bir değer listesiyle ya da bir diziyle de çalışır. Bu sayfada bir de iki kolonu birlikte karşılaştırmanın yolu var: (a, b) > (x, y). Uzun listeleri sayfa sayfa göstermenin en sağlam yolu bu karşılaştırmadır."
+/>
+
+<Senaryo>
+**Martı Otel**'in resepsiyon ekranında görevli birkaç oda seçip o odaların rezervasyonlarını görüyor. Rezervasyon listesi de giriş tarihine göre, 3'erli sayfalar hâlinde gösteriliyor.
+</Senaryo>
+
+<Sql id="9.26/kurulum" title="Rezervasyonlar" caption="Giriş tarihine göre sıralı. id'ler tarih sırasında değil: rezervasyonlar farklı zamanlarda alınmış." />
+
+## Bir listeyle karşılaştırmak
+
+`oda IN (101, 205)` odanın listedeki değerlerden biri olup olmadığını sorar:
+
+<Sql id="9.26/in-liste" title="101 ve 205 numaralı odalar" />
+
+Uygulama seçilen odaları genelde tek bir **dizi** olarak gönderir. Bir diziyle aynı soru `= ANY (dizi)` ile sorulur:
+
+<Sql id="9.26/any-dizi" title="= ANY ile" caption="Sonuç IN ile aynı." />
+
+Fark, hiç oda seçilmediğinde ortaya çıkar. Boş bir dizi sorun değildir, sonuç sadece boştur. Ama `IN ()` yazılamaz:
+
+<Sql id="9.26/bos-dizi" title="Boş dizi" />
+
+<Sql id="9.26/bos-in" title="Boş IN listesi" />
+
+Bu yüzden uygulamadan gelen listeler için `= ANY ($1)` daha güvenlidir: tek parametre, liste ne kadar uzun ya da kısa olursa olsun aynı sorgu. NOT IN'deki NULL tuzağı (9.25) burada da geçerlidir.
+
+## İki kolonu birlikte karşılaştırmak
+
+`(a, b) < (x, y)` iki değeri sözlükteki gibi karşılaştırır: önce ilk alanlara bakar; ilk alanlar eşitse ikinci alanlara geçer:
+
+<Sql id="9.26/satir" title="Satır karşılaştırması" caption="İlkinde tarih farklı olduğu için id'ye bakılmadı. İkincisinde tarihler eşit; 3 < 5 karar verdi." />
+
+<Tuzak>
+**Sayfalamayı iki ayrı koşulla yazmak.** İlk sayfa üç rezervasyon gösterdi; son satır (10 Aralık, id 5):
+
+<Sql id="9.26/ilk-sayfa" title="İlk sayfa" />
+
+Sonraki sayfa için akla ilk gelen "tarih en az bu, id bundan büyük" koşulu. Ama Okan (id 2) ve Nur (id 3) daha sonraki tarihlerde olmalarına rağmen id'leri küçük olduğu için atlandı:
+
+<Sql id="9.26/sayfa-yanlis" title="giris >= … AND id > 5" caption="İkinci sayfada yalnızca Selin var; iki rezervasyon hiçbir sayfada görünmeyecek." />
+
+Doğrusu, sıralamayla aynı kolonları satır olarak karşılaştırmak. "(tarih, id) sırasında son gördüğümden sonra gelenler" demektir:
+
+<Sql id="9.26/sayfa-dogru" title="(giris, id) > ('2026-12-10', 5)" caption="Okan, Selin ve Nur: sıra hiç kaymadan devam etti." />
+</Tuzak>
+
+Bu yönteme **keyset sayfalama** denir. `OFFSET 1000` gibi bir sayfalama baştaki 1000 satırı okuyup atar; sayfa ilerledikçe yavaşlar. Keyset sayfalama ise `(giris, id)` üzerinde bir indeks varsa doğrudan kaldığı yerden devam eder.
+
+## Akılda kalsın
+
+<Ozet>
+- `x IN (1, 2)` sabit liste; `x = ANY (dizi)` bir dizi ile aynı iş.
+- `IN ()` yazılamaz; boş dizi ile `= ANY` sorunsuz çalışır. Uygulamadan gelen listeler için `= ANY ($1)`.
+- `(a, b) > (x, y)` önce a'ya, eşitse b'ye bakar.
+- Sayfalama: `WHERE (sıra_kolonları) > (son_görülen) ORDER BY sıra_kolonları LIMIT n`.
+</Ozet>
+
+<Mulakat>
+**"Bir API milyonlarca satırı sayfa sayfa döndürüyor ve ileri sayfalarda çok yavaşlıyor. Ne yaparsın?"**
+
+"Büyük ihtimalle LIMIT/OFFSET kullanılıyor. OFFSET atlanan satırları da okur; sayfa başına 50 satırla 10.000. sayfada veritabanı önce yarım milyon satırı okuyup atar. Keyset sayfalamaya geçerim: istemci son gördüğü satırın sıralama değerlerini (örneğin created_at ve id) geri gönderir, ben de WHERE (created_at, id) > ($1, $2) ORDER BY created_at, id LIMIT 50 yazarım. Sıralamaya id'yi eklerim ki sıra benzersiz olsun. (created_at, id) üzerinde bir indeks kurarım; her sayfa aynı hızda gelir. Eksisi, 'doğrudan 500. sayfaya git' yapılamaz; ama sonsuz kaydırma ve 'sonraki sayfa' için idealdir. Ayrıca araya yeni satır eklendiğinde OFFSET'teki gibi satır kayması ya da tekrar görünme olmaz."
+</Mulakat>
+
+<Kaynak page="functions-comparisons.html" label="9.26 Row and Array Comparisons" />
+
+<Gezinti id="9.26" />

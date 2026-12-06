@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
 import "./globals.css";
@@ -14,6 +14,9 @@ export const metadata: Metadata = {
   description:
     "PostgreSQL 19 resmi dokümanını görsellerle, senaryolarla ve gerçek sorgu çıktılarıyla anlatan Türkçe rehber.",
 };
+
+// The site is built for screens at least 768px wide; phones get a scaled-down 768px page.
+export const viewport: Viewport = { width: 768, initialScale: undefined };
 
 const SIDEBAR_INIT = `try{if(localStorage.getItem("sidebar")==="closed")document.documentElement.dataset.sidebar="closed"}catch(e){}`;
 

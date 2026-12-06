@@ -1,0 +1,67 @@
+export const metadata = {
+  title: "9.8 Biçimlendirme Fonksiyonları",
+  description: "to_char ile tarih ve sayıları biçimlendirmek, MM ile MI ve HH ile HH24 karışıklığı, FM, G ve D ile binlik ayracı, Türkçe sayı biçimi, to_date ve to_timestamp ile metinden tarih okumak.",
+};
+
+<Baslik
+  id="9.8"
+  lead="to_char bir tarihi ya da sayıyı istenen biçimde metne çevirir; to_date, to_timestamp ve to_number ise tersini yapar: belirli bir biçimdeki metni okur. Şablondaki harfler küçük ama önemli farklar taşır."
+/>
+
+<Senaryo>
+**Patili Veteriner** müşterilerine randevu hatırlatması ve fiş gönderiyor. Tarihler gg.aa.yyyy, tutarlar Türkiye'de okunduğu gibi yazılmalı. Eski sistemden gelen dosyalarda da tarihler gg.aa.yyyy metni olarak duruyor.
+</Senaryo>
+
+## Tarihi metne çevirmek
+
+`to_char(değer, şablon)`: şablondaki `DD`, `MM`, `YYYY`, `HH24`, `MI` gibi kalıplar değerin parçalarıyla değiştirilir, geri kalanı aynen yazılır. Çift tırnak içindeki metin olduğu gibi kalır:
+
+<Sql id="9.8/tarih" title="Randevu saati" caption="Q çeyrek, IW ISO hafta numarası. &quot;hafta&quot; çift tırnakta olduğu için kalıp olarak okunmadı." />
+
+<Tuzak>
+**MM ile MI'yı, HH ile HH24'ü karıştırmak.** `MM` ay, `MI` dakikadır; `HH` 12 saatlik, `HH24` 24 saatlik saattir. Yanlış harf hata vermez, sessizce yanlış saat yazar:
+
+<Sql id="9.8/mm-mi" title="HH:MM ile HH24:MI" caption="14:05'teki randevu 02:12 olarak yazıldı: 12 saatlik saat ve dakika yerine ay." />
+</Tuzak>
+
+## Sayıyı metne çevirmek
+
+Sayı şablonlarında `9` bir rakam, `0` her zaman yazılan bir rakam, `G` binlik ayracı, `D` ondalık ayracıdır. `FM` baştaki boşlukları atar:
+
+<Sql id="9.8/sayi" title="9, 0, G, D ve FM" caption="FM'siz sonuçta baştaki boşluk, işaret için ayrılmış yer." />
+
+`G` ve `D`'nin hangi karakter olacağı `lc_numeric` ayarından gelir. Örnek sunucuda bu ayar C.UTF-8; binlik virgül, ondalık noktadır. Türkiye'deki biçim için iki karakter yer değiştirilebilir:
+
+<Sql id="9.8/turkce-sayi" title="1.234.567,50 TL" caption="translate, virgülü noktaya ve noktayı virgüle aynı anda çevirir." />
+
+Biçimlendirme bir **gösterim** işidir: sonuç metindir, üzerinde hesap yapılamaz ve sayı gibi sıralanmaz. Mümkünse uygulamada, son adımda yap.
+
+## Metinden tarih okumak
+
+`to_date` ve `to_timestamp`, metni verilen şablona göre okur. `'07.12.2026'::date` gibi bir dönüşüm DateStyle ayarına göre ayı ve günü karıştırabilir (8.5); şablon ise ne okunacağını açıkça söyler:
+
+<Sql id="9.8/metinden-tarih" title="gg.aa.yyyy metni" />
+
+Var olmayan bir tarih reddedilir:
+
+<Sql id="9.8/gecersiz-tarih" title="31 Şubat" />
+
+## Akılda kalsın
+
+<Ozet>
+- `to_char(tarih, 'DD.MM.YYYY HH24:MI')`: MM ay, MI dakika; HH24 24 saatlik.
+- Sayılarda `9` rakam, `0` zorunlu rakam, `G` binlik, `D` ondalık, `FM` boşluksuz.
+- G ve D karakterleri `lc_numeric`'ten gelir.
+- `to_date` ve `to_timestamp` metni şablona göre okur; DateStyle'a bağlı değildir.
+- to_char'ın sonucu metindir; yalnızca gösterim için kullan.
+</Ozet>
+
+<Mulakat>
+**"Aylık satış raporu için GROUP BY to_char(tarih, 'YYYY-MM') mi, GROUP BY date_trunc('month', tarih) mi?"**
+
+"date_trunc. Sonuç hâlâ bir tarih olduğu için doğru sıralanır, tarih aritmetiği yapılabilir ve başka bir tabloyla tarih olarak birleştirilebilir. to_char metin döner; 'YYYY-MM' biçimi tesadüfen doğru sıralanır ama 'MM.YYYY' gibi bir biçimde sıralama bozulur. Ayrıca to_char, oturum ayarlarına bağlı olduğu için ifade indeksinde kullanılamaz. Ben gruplamayı date_trunc ile yapar, to_char'ı en sonda yalnızca gösterim için SELECT listesinde kullanırım."
+</Mulakat>
+
+<Kaynak page="functions-formatting.html" label="9.8 Data Type Formatting Functions" />
+
+<Gezinti id="9.8" />

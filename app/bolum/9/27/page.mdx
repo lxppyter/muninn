@@ -1,0 +1,90 @@
+export const metadata = {
+  title: "9.27 Küme Döndüren Fonksiyonlar",
+  description: "generate_series ile sayı ve tarih dizileri, ay sonu tuzağı, unnest ile diziyi satırlara açmak, WITH ORDINALITY, string_to_table ve generate_series ile test verisi üretmek.",
+};
+
+<Baslik
+  id="9.27"
+  lead="Çoğu fonksiyon tek bir değer döner. Küme döndüren fonksiyonlar (set returning functions) ise birden çok satır döner; bu yüzden FROM'da bir tablo gibi kullanılırlar. En çok kullanılan ikisi generate_series ve unnest."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı** kitapların etiketlerini bir dizi kolonunda tutuyor (8.15), ortak yazarları ise virgülle ayrılmış bir metinde. Etiket istatistiği çıkarılacak, aralık ayı kampanya günleri listelenecek ve performans testleri için 100.000 kitaplık bir deneme tablosu doldurulacak.
+</Senaryo>
+
+## generate_series: sayı üretmek
+
+`generate_series(başlangıç, bitiş)` aradaki bütün tamsayıları birer satır olarak verir:
+
+<Sql id="9.27/sayilar" title="1'den 5'e" />
+
+Üçüncü argüman adım büyüklüğüdür:
+
+<Sql id="9.27/adim" title="25'er artarak" />
+
+## generate_series: tarih üretmek
+
+Başlangıç ve bitiş tarih, adım `interval` olunca tarih dizisi çıkar. 9.9'da boş günleri doldurmak için böyle kullandık:
+
+<Sql id="9.27/tarihler" title="Aralık'ta her hafta salı" caption="1 Aralık 2026 salı; 7 günlük adımlarla bütün salılar." />
+
+<Tuzak>
+**Ay adımıyla ay sonu tarihleri.** Her ayın son günü için 31 Ocak'tan başlayıp `interval '1 month'` adımı kullanılırsa, Şubat'ta 28'e düşen gün sonraki aylarda 28 olarak kalır. Çünkü her adım bir **önceki** değerin üzerine eklenir:
+
+<Sql id="9.27/ay-sonu" title="31 Ocak'tan aylık" caption="Mart, Nisan, Mayıs hep 28 oldu." />
+
+Ay adımı için tarihleri hep **başlangıçtan** hesapla: generate_series ile 0, 1, 2… sayıları üret ve başlangıca o kadar ay ekle:
+
+<Sql id="9.27/ay-sonu-dogru" title="Başlangıca n ay ekleyerek" caption="31, 28, 31, 30, 31: her ay doğru son gün." />
+</Tuzak>
+
+## unnest: diziyi satırlara açmak
+
+`unnest(dizi)` dizinin her elemanını ayrı bir satır yapar:
+
+<Sql id="9.27/kurulum" title="Kitaplar" />
+
+`FROM kitaplar, unnest(etiketler)` her kitabı kendi etiketleriyle eşleştirir. Bu satırlar gruplanınca her etiketin kaç kitapta geçtiği çıkar:
+
+<Sql id="9.27/unnest" title="Etiket başına kitap sayısı" />
+
+`WITH ORDINALITY` her satırın yanına elemanın dizideki sırasını ekler. Etiketlerin girildiği sıra önemliyse (örneğin ilk etiket ana kategori) bu numarayla seçilir:
+
+<Sql id="9.27/ordinality" title="Etiket ve sırası" />
+
+## string_to_table: metni satırlara bölmek
+
+`string_to_table(metin, ayraç)` metni ayraçtan böler ve her parçayı bir satır yapar. Bir alana virgülle yazılmış birden fazla değer varsa onları ayırmak için kullanılır:
+
+<Sql id="9.27/string-to-table" title="Yazarlar" caption="İyi Alametler iki satır oldu: her yazar bir satır." />
+
+Böyle bir alan çoğu zaman tasarımın düzeltilmesi gerektiğini gösterir: yazarlar ayrı bir tabloda tutulmalı. string_to_table geçiş sırasında veriyi taşımak için işe yarar.
+
+## Test verisi üretmek
+
+generate_series, istenen sayıda satır üretmenin en kısa yoludur. Her satırda `random` ile farklı değerler oluşturulur (9.3):
+
+<Sql id="9.27/test-verisi" title="100.000 deneme kitabı" caption="setseed ile her çalıştırmada aynı veri üretilir." />
+
+İndeks ya da sorgu performansını denemek için gerçekçi büyüklükte bir tablo saniyeler içinde hazırlanır.
+
+## Akılda kalsın
+
+<Ozet>
+- Küme döndüren fonksiyonlar FROM'da bir tablo gibi kullanılır.
+- `generate_series(a, b[, adım])` sayı ya da tarih dizisi üretir.
+- Ay adımında her değer bir öncekinin üzerine eklenir; ay sonları için `başlangıç + n * interval '1 month'`.
+- `unnest(dizi)` diziyi satırlara açar; `WITH ORDINALITY` sıra numarası ekler.
+- `string_to_table(metin, ayraç)` metni satırlara böler.
+- Test verisi: `INSERT … SELECT … FROM generate_series(1, n)`.
+</Ozet>
+
+<Mulakat>
+**"Kitapların etiketleri bir text[] kolonunda. En çok kullanılan 3 etiketi bul. 'klasik' etiketli kitapları hızlı bulmak için ne yaparsın?"**
+
+"İlk soru için diziyi satırlara açarım: SELECT etiket, count(*) FROM kitaplar, unnest(etiketler) AS etiket GROUP BY etiket ORDER BY count(*) DESC LIMIT 3. Aynı kitapta bir etiket iki kez yazılmış olabilirse count(DISTINCT kitap_id) kullanırım. İkinci soru için WHERE etiketler @> ARRAY['klasik'] yazarım ve etiketler kolonuna bir GIN indeksi kurarım; GIN dizinin her elemanını ayrı ayrı indeksler. WHERE 'klasik' = ANY(etiketler) doğru sonuç verir ama GIN indeksini kullanamaz, bu yüzden @> tercih ederim. Etiketler sık değişiyor ya da etiketlere başka bilgiler eklenecekse ayrı bir etiketler tablosu ve bağlantı tablosu kurmayı da önerebilirim."
+</Mulakat>
+
+<Kaynak page="functions-srf.html" label="9.27 Set Returning Functions" />
+
+<Gezinti id="9.27" />

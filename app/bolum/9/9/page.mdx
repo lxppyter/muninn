@@ -1,0 +1,98 @@
+export const metadata = {
+  title: "9.9 Tarih ve Saat Fonksiyonları",
+  description: "date_trunc ile aylık rapor ve saat dilimi, extract, tarih ve interval aritmetiği, ay sonu tuzağı, age ile hesap yaşı, now ile clock_timestamp farkı, boş günleri generate_series ile doldurmak ve ardışık gün serileri.",
+};
+
+<Baslik
+  id="9.9"
+  lead="Raporların çoğu bir zaman aralığı üzerinden yazılır: aylık toplam, son 30 gün, hesabın yaşı, art arda giriş yapılan günler. Bu sayfa en sık kullanılan tarih fonksiyonlarını ve sessizce yanlış sonuç veren noktalarını gösteriyor."
+/>
+
+<Senaryo>
+**Cüzdan** uygulaması aylık harcama raporu, hesap yaşı ve "üst üste kaç gün giriş yaptın" rozeti hazırlıyor. Uygulama İstanbul saatini gösteriyor; işlem zamanları `timestamptz` olarak saklanıyor (8.5).
+</Senaryo>
+
+<Sql id="9.9/kurulum" title="İşlemler" caption="Oturumun saat dilimi Europe/Istanbul. 3 numaralı işlem 30 Kasım gece yarısından 10 dakika önce, 4 numaralı 1 Aralık gece yarısından 20 dakika sonra." />
+
+## Aylık rapor: date_trunc
+
+`date_trunc('month', zaman)` zamanı ayın başına indirir. Sonuç hâlâ bir zaman değeridir; doğru sıralanır ve gruplanabilir:
+
+<Sql id="9.9/date-trunc" title="Aylık toplam" />
+
+`'year'`, `'week'` (pazartesi başlar), `'day'`, `'hour'` gibi birimler de aynı şekilde çalışır.
+
+<Tuzak>
+**Ayın sınırını yanlış saat diliminde çizmek.** `timestamptz` değerinde date_trunc, oturumun saat dilimine göre keser. Aynı işlem UTC'ye göre başka bir aya düşebilir:
+
+<Sql id="9.9/saat-dilimi" title="Gece yarısına yakın iki işlem" caption="İstanbul'a göre 4 numaralı işlem Aralık'ta; UTC'ye göre (30 Kasım 21:20) Kasım'da. Rapor sunucunun ya da uygulamanın saat dilimine bırakılmamalı." />
+
+Raporun hangi saat dilimine göre olduğunu açıkça yaz: oturumda `SET TIME ZONE`, ya da sorguda `date_trunc('month', zaman, 'Europe/Istanbul')`.
+</Tuzak>
+
+## Bir parçayı almak: extract
+
+`extract(alan FROM değer)` bir tarihin tek bir parçasını sayı olarak verir. `isodow` pazartesiyi 1, pazarı 7 sayar (`dow` ise pazarı 0 sayar):
+
+<Sql id="9.9/extract" title="Hafta günü ve saat" caption="Hafta sonu işlemleri (6 ve 7) ya da gece işlemleri bu kolonlarla filtrelenebilir." />
+
+`extract(epoch FROM …)` bir zamanı ya da süreyi saniyeye çevirir; iki an arasındaki farkı saniye olarak almak için kullanışlıdır.
+
+## Tarih aritmetiği
+
+`date + integer` gün ekler; `date - date` aradaki gün sayısını (integer) verir; iki `timestamptz` arasındaki fark ise bir `interval`'dır:
+
+<Sql id="9.9/aritmetik" title="Ekleme ve çıkarma" />
+
+<Tuzak>
+**Ay eklemek her zaman geri alınabilir değildir.** 31 Ocak'a bir ay eklenince Şubat'ın son günü olan 28'i çıkar. Ondan sonra bir ay daha eklemek 28 Mart'ı verir, 31 Mart'ı değil:
+
+<Sql id="9.9/ay-sonu" title="Her ayın 31'inde ödeme" caption="d + 2 ay ile (d + 1 ay) + 1 ay farklı sonuç verdi." />
+
+Tekrarlayan ödemeleri bir önceki ödemenin üzerine ekleyerek değil, her seferinde **ilk tarihten** hesapla: `ilk_tarih + n * interval '1 month'`.
+</Tuzak>
+
+## Hesabın yaşı: age
+
+`age(bitiş, başlangıç)` farkı yıl, ay ve gün olarak verir. Gün sayısı gerekiyorsa iki `date` birbirinden çıkarılır:
+
+<Sql id="9.9/yas" title="Hesap ne zamandır açık" caption="Cem'in hesabı 364 günlük ama tam yılı 0: age takvime göre sayar, 365 güne bölmez." />
+
+## now ile clock_timestamp
+
+`now()` (ve `current_timestamp`) **işlemin başladığı anı** verir; aynı işlem içinde kaç kez çağrılırsa çağrılsın değişmez. Gerçek saati veren `clock_timestamp()`'tır:
+
+<Sql id="9.9/now-clock" title="0,2 saniye bekledikten sonra" caption="Örnek tek bir işlem içinde çalıştı. now() değişmedi, clock_timestamp() ilerledi." />
+
+Bu bir özelliktir: aynı işlemde eklenen bütün satırlar aynı zamanı alır. Uzun bir işlemin içinde süre ölçmek ya da satır başına gerçek zaman yazmak için `clock_timestamp()` kullan.
+
+## Boş günleri göstermek
+
+Hiç işlem olmayan günler `GROUP BY` sonucunda görünmez; grafik bu günleri atlar. Günleri `generate_series` ile üretip işlemlere LEFT JOIN yapmak gerekir:
+
+<Sql id="9.9/bos-gunler" title="Günlük toplam, boş günlerle" caption="29 Kasım, 3 ve 4 Aralık sıfırla geldi. Gün aralığı yarı açık yazıldı (>= gün ve < ertesi gün), 9.2'deki gibi." />
+
+`generate_series` ve diğer küme döndüren fonksiyonlar 9.27'de.
+
+## Akılda kalsın
+
+<Ozet>
+- `date_trunc('month', zaman)` gruplama içindir; timestamptz'de oturumun saat dilimine göre keser.
+- `extract(isodow | hour | epoch FROM …)` tek bir parçayı sayı olarak verir.
+- `date - date` gün sayısı, `timestamptz - timestamptz` interval verir.
+- Ay eklemek ay sonunda kısaltır; tekrarlayan tarihleri ilk tarihten hesapla.
+- `now()` işlem boyunca sabittir; gerçek saat `clock_timestamp()`.
+- Boş günler için `generate_series` + LEFT JOIN.
+</Ozet>
+
+<Mulakat>
+**"Her kullanıcının art arda giriş yaptığı en uzun gün serisini bul."**
+
+"Bu bir 'gaps and islands' sorusu. Her kullanıcının giriş günlerini sıralayıp row_number veririm ve günden bu sırayı çıkarırım. Art arda günlerde gün ve sıra birlikte birer artar, yani fark sabit kalır; seri kırıldığında fark değişir. Bu farkı grup anahtarı yapıp min, max ve count alırım; en uzun seri için kullanıcı başına count'un en büyüğünü seçerim. Aynı gün birden fazla giriş varsa önce DISTINCT ile günleri tekilleştiririm, yoksa sıra bozulur. Girişler timestamptz ise günü de hangi saat diliminde aldığıma dikkat ederim."
+
+<Sql id="9.9/ardisik" title="Ardışık giriş serileri" caption="Ayla'nın 1–3 Aralık serisi 3, 5–6 Aralık serisi 2 gün. Pencere fonksiyonları 9.23'te." />
+</Mulakat>
+
+<Kaynak page="functions-datetime.html" label="9.9 Date/Time Functions and Operators" />
+
+<Gezinti id="9.9" />

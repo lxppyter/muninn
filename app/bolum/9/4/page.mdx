@@ -1,0 +1,83 @@
+export const metadata = {
+  title: "9.4 Metin Fonksiyonları ve Operatörleri",
+  description: "|| ile concat_ws ve NULL, trim/initcap/lower ile veri temizleme, Türkçe İ/ı ve ICU collation, length ile octet_length, split_part ile alan adı, telefon maskeleme, format/lpad ve substring/position/replace.",
+};
+
+<Baslik
+  id="9.4"
+  lead="Metin fonksiyonları, en çok veri temizlerken ve rapor hazırlarken kullanılır: birleştirmek, kırpmak, büyük-küçük harf düzeltmek, bir parçasını almak. Türkçe metinde ve NULL değerlerde dikkat isteyen birkaç nokta var."
+/>
+
+<Senaryo>
+**Martı Otel**'in misafir kayıtları üç farklı rezervasyon kanalından geliyor. Biri adları büyük harfle yazıyor, biri başına boşluk bırakıyor, biri e-postayı olduğu gibi aktarıyor. Bir misafirin soyadı yok. Listenin temizlenmesi ve raporlanması gerekiyor.
+</Senaryo>
+
+<Sql id="9.4/kurulum" title="Misafirler" />
+
+## Birleştirmek: || ve concat_ws
+
+`||` iki metni birleştirir, ama bir taraf NULL ise sonuç da NULL'dur. `concat` ve `concat_ws` NULL'ları atlar; `concat_ws` ilk argümanı ayraç olarak kullanır:
+
+<Sql id="9.4/birlestirme" title="Ad soyad" caption="Zeynep'in soyadı NULL: || bütün sonucu NULL yaptı, concat_ws yalnızca adı yazdı." />
+
+## Temizlemek
+
+`trim` baştaki ve sondaki boşlukları, `initcap` her kelimenin ilk harfini büyük yapar, `lower` hepsini küçültür:
+
+<Sql id="9.4/temizle" title="trim, initcap, lower" caption="E-postayı lower ile saklamak (ya da karşılaştırmak) aynı adresin iki farklı yazımla iki kez kaydedilmesini önler." />
+
+## Türkçe harfler
+
+Büyük-küçük harf dönüşümü kolonun collation'ına göre yapılır. Örnek veritabanı C.UTF-8 kullanıyor; orada i'nin büyüğü I, I'nın küçüğü i'dir. Türkçe kurallar için ICU'nun Türkçe collation'ı belirtilir:
+
+<Sql id="9.4/turkce" title="İ, ı ve collation" caption="Varsayılanda 'istanbul' → ISTANBUL ve IŞIK → işik. Türkçe collation ile İSTANBUL, ışık ve Işık." />
+
+Kolonu baştan `text COLLATE "tr-TR-x-icu"` ile tanımlarsan her sorguda yazman gerekmez. Collation 23. bölümün konusu.
+
+## Uzunluk
+
+`length` karakter, `octet_length` bayt sayar. UTF-8'de Türkçe harfler 2 bayttır:
+
+<Sql id="9.4/uzunluk" title="Karakter ve bayt" caption="Ayşe 4 karakter, 5 bayt. Kırpılmamış hâli 7 karakter." />
+
+## Parçalamak ve raporlamak
+
+`split_part(metin, ayraç, n)` metni ayraçtan böler ve n'inci parçayı verir. E-postalardan alan adı çıkarmak için:
+
+<Sql id="9.4/alan-adi" title="Alan adına göre misafir sayısı" caption="lower olmadan Gmail.com, gmail.com ve GMAIL.COM üç ayrı satır olurdu." />
+
+`left`, `right` ve `repeat` ile bir değerin bir kısmını gizlemek:
+
+<Sql id="9.4/maskele" title="Telefon maskeleme" caption="İlk 4 ve son 2 hane görünüyor. Telefonu olmayan misafirde sonuç NULL." />
+
+`format`, değerleri bir şablona yerleştirir; `lpad` bir metni soldan belirli uzunluğa tamamlar:
+
+<Sql id="9.4/bicim" title="format ve lpad" />
+
+`substring`, `position`, `replace` ve `ltrim` bir kodun parçalarıyla çalışmak için:
+
+<Sql id="9.4/parca" title="Rezervasyon kodu MRT-2026-000123" caption="ltrim'in ikinci argümanı kırpılacak karakterlerdir: baştaki sıfırlar atıldı." />
+
+<Tuzak>
+**`||` ile birleştirip NULL'u unutmak.** Ad, ikinci ad, soyad, adres satırları gibi isteğe bağlı alanları `||` ile birleştirirsen, tek bir NULL bütün sonucu NULL yapar ve raporda o satır boş görünür. İsteğe bağlı parçaları `concat_ws` ile birleştir ya da her birini `coalesce(…, '')` ile koru. İkinci tuzak Türkçe harflerde: varsayılan collation ile `upper('istanbul')` "ISTANBUL" olur; Türkçe metni dönüştürürken ICU'nun Türkçe collation'ını kullan.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `||` NULL görünce NULL döner; `concat_ws(' ', …)` NULL'ları atlar.
+- `trim`, `initcap`, `lower`, `upper` temizlik içindir; Türkçe için `COLLATE "tr-TR-x-icu"`.
+- `length` karakter, `octet_length` bayt sayar.
+- `split_part`, `left`, `right`, `substring`, `position`, `replace` parça işleri içindir.
+- `format('%s …', …)` ve `lpad` ile çıktı biçimlenir.
+</Ozet>
+
+<Mulakat>
+**"Kullanıcıların e-posta adreslerinden alan adlarını çıkar ve en çok kullanıcısı olan 3 alan adını listele."**
+
+"SELECT split_part(lower(email), '@', 2) AS domain, count(*) FROM users GROUP BY 1 ORDER BY count(*) DESC LIMIT 3. lower şart, çünkü aynı alan adı farklı büyük-küçük harfle yazılmış olabilir; olmazsa sayılar bölünür. E-postada @ yoksa split_part boş metin döner; veri kirliyse WHERE email LIKE '%@%' ile filtrelerim. Beraberlik varsa LIMIT 3 hangisinin geleceğini garanti etmez; ya ikinci bir sıralama kolonu eklerim ya da dense_rank ile 'ilk 3 sıradakilerin hepsi'ni alırım. Bu sorgu sık çalışacaksa alan adını bir üretilen kolonda tutup indekslemeyi düşünürüm."
+</Mulakat>
+
+<Kaynak page="functions-string.html" label="9.4 String Functions and Operators" />
+
+<Gezinti id="9.4" />
