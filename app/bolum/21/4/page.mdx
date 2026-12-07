@@ -1,0 +1,92 @@
+export const metadata = {
+  title: "21.4 Rolleri Silmek",
+  description: "Nesnesi olan bir rolü silmek: DROP ROLE'ün bağımlılık hatası ve DETAIL listesi, REASSIGN OWNED ile sahipliği devretmek, DROP OWNED ile yetkileri kaldırmak, bu ikisinin her veritabanında ayrı çalıştırılması gerektiği ve paylaşılan nesnelerin (veritabanları) bir kez devredilmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="21.4"
+  lead="Roller kümeye aittir (21.1), ama sahip oldukları nesneler ve aldıkları yetkiler tek tek veritabanlarının içindedir. PostgreSQL, sahibi olmayan bir nesne bırakmamak için nesnesi ya da yetkisi kalan bir rolü silmez. Bu bölüm bir çalışan ayrıldığında rolünün nasıl temizleneceğini gösteriyor."
+/>
+
+<Senaryo>
+**Usta Makas** terzi atölyesinde çalışan Derya işten ayrılıyor. Derya atölye veritabanında müşteri ölçülerini tutan bir tablo ve bir görünüm, muhasebe veritabanında kumaş alımlarını tutan bir tablo oluşturmuştu; bir de kampanya veritabanının sahibi. Atölyenin sahibi Rıza Usta'nın rolü `usta`; Derya'nın bıraktığı her şey ona geçecek.
+</Senaryo>
+
+## Derya'nın bıraktıkları
+
+<Komut id="21.4/kur" title="İki veritabanında Derya'nın nesneleri" caption="Parantez içinde nesnenin sahibi." />
+
+## DROP ROLE reddediyor
+
+<Komut id="21.4/drop" title="DROP ROLE derya" caption="Bulunulan veritabanındaki bağımlılıklar tek tek, diğer veritabanlarındakiler yalnızca sayı olarak." />
+
+DETAIL listesi iki tür bağımlılık gösteriyor:
+
+- **Sahiplik:** olculer tablosu, buyuk_beden görünümü, kampanya veritabanı. Bunlar silinmemeli; başka birine devredilmeli.
+- **Yetkiler:** musteriler tablosunda SELECT, public şemasında CREATE. Bunlar kaldırılmalı.
+
+Rol silinirken nesnelerin sahibi olmadan kalamayacağı için PostgreSQL ikisini de sana bırakır.
+
+## REASSIGN OWNED ve DROP OWNED
+
+İki komut birlikte kullanılır:
+
+- **`REASSIGN OWNED BY derya TO usta`:** Derya'nın sahibi olduğu her şeyin sahibini usta yapar.
+- **`DROP OWNED BY derya`:** Derya'ya verilen bütün yetkileri kaldırır ve hâlâ Derya'ya ait nesne kaldıysa onları **siler**.
+
+Sıra önemlidir: önce REASSIGN, sonra DROP. Tersi, Derya'nın tablolarını silmek demektir.
+
+<Tuzak>
+**Bu iki komut yalnızca bulunulan veritabanında çalışır.** Atölye veritabanında ikisini de çalıştırıp rolü silmeyi deneyelim:
+
+<Komut id="21.4/tek-db" title="Yalnızca atolye'de" caption="Atölye temizlendi; muhasebe'deki 2 nesne yerinde duruyor." />
+
+Atölyede gerçekten temizlendi; yetkiler gitti, sahiplik usta'ya geçti. Kampanya veritabanının sahipliği de değişti, çünkü veritabanları bütün kümeye ait **paylaşılan** nesnelerdir ve hangi veritabanından çalıştırılırsa çalıştırılsın bir kez devredilir:
+
+<Komut id="21.4/atolye-sonra" title="Atölyede durum" />
+
+Ama muhasebe'deki tablo ve şema yetkisi yerinde. Rolün nesnesi ya da yetkisi olabilecek **her veritabanına** ayrı ayrı bağlanıp iki komutu çalıştırmak gerekir:
+
+<Komut id="21.4/her-db" title="Her veritabanında, sonra DROP ROLE" caption="Rol silindi; muhasebe'deki tablo artık usta'nın." />
+
+Rolün hangi veritabanlarında izi olduğunu bilmiyorsan hepsinde çalıştır; izi olmayan bir veritabanında iki komut da sessizce hiçbir şey yapmaz. `template1` gibi şablon veritabanlarını da unutma.
+</Tuzak>
+
+## Ayrılmadan önce
+
+- Önce rolün girişini kapat ve açık oturumlarını sonlandır (21.2): `ALTER ROLE derya NOLOGIN`, ardından `pg_terminate_backend`.
+- Rolü silmek yerine bir süre NOLOGIN tutmak da bir seçenektir; log'larda adı geçen kişinin kim olduğu anlaşılır kalır.
+- Nesneleri en başta kişilerin değil grup rollerinin sahibi yapmak (`SET ROLE`, 21.3) bu işi neredeyse sıfıra indirir: kişinin sahibi olduğu bir şey yoksa yalnızca üyelikleri ve yetkileri kaldırılır.
+- `REASSIGN OWNED` süper kullanıcı nesnelerini (initdb'nin oluşturduğu sistem nesneleri) devredemez; `postgres` gibi bir rolü bu yolla silemezsin.
+
+## Akılda kalsın
+
+<Ozet>
+- Nesnesi ya da yetkisi olan bir rol silinemez; DETAIL, bulunulan veritabanındaki bağımlılıkları tek tek, diğerlerini sayı olarak listeler.
+- Sıra: `REASSIGN OWNED BY eski TO yeni`, sonra `DROP OWNED BY eski`. Tersi, nesneleri silmek demektir.
+- İki komut yalnızca bağlı olunan veritabanında çalışır; rolün izi olabilecek her veritabanında tekrarla. Veritabanları gibi paylaşılan nesneler bir kez devredilir.
+- Rolü silmeden önce girişini kapat ve açık oturumlarını sonlandır.
+- Nesnelerin sahibi grup rolleri olursa kişi ayrılırken devredilecek bir şey kalmaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"DROP ROLE 'some objects depend on it' hatası veriyor. Ne yaparsın?"**
+
+"Rolün hâlâ sahibi olduğu nesneler ya da aldığı yetkiler vardır. Önce REASSIGN OWNED BY eski_rol TO yeni_rol ile sahip olduğu her şeyi başka bir role devrederim, sonra DROP OWNED BY eski_rol ile kalan yetkilerini kaldırırım. Bu ikisini rolün nesnesi olan her veritabanında ayrı ayrı çalıştırırım, çünkü yalnızca bağlı olunan veritabanında etki ederler. Sonra DROP ROLE çalışır. Sırayı karıştırmam: önce DROP OWNED çalıştırırsam rolün tabloları silinir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"REASSIGN OWNED ve DROP OWNED çalıştırdın, DROP ROLE hâlâ '2 objects in database muhasebe' diyor. Neden?"**
+
+"Bu iki komut yalnızca bağlı olduğum veritabanındaki nesnelere ve yetkilere dokunur. Mesaj, muhasebe veritabanında rolün hâlâ iki bağımlılığı olduğunu söylüyor; bir tablo ve şemada bir yetki gibi. muhasebe'ye bağlanıp aynı iki komutu orada da çalıştırırım. Hangi veritabanlarında iz olduğunu DETAIL satırı söyler; emin olmak için bütün veritabanlarında, şablonlar dahil, bir döngüyle çalıştırırım. Veritabanı sahipliği gibi paylaşılan nesneler ilk REASSIGN'da devredilmiş olur. Sonra DROP ROLE'ü tekrar denerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok sayıda veritabanı olan bir kümede çalışan çıkışlarını nasıl güvenli ve tekrarlanabilir hâle getirirsin?"**
+
+"Önce yapıyı düzeltirim: nesnelerin sahibi kişiler değil, giriş yapamayan sahip rolleri olur; kişiler bu rollere SET ile geçerek DDL çalıştırır. Böylece ayrılan bir kişinin genellikle yalnızca üyelikleri kalır. Çıkış işi bir betiktir: rolü NOLOGIN yapar, oturumlarını sonlandırır, pg_database'deki her veritabanına bağlanıp REASSIGN OWNED ile ekibin sahip rolüne devreder, DROP OWNED ile yetkileri kaldırır, en sonda DROP ROLE çalıştırır. Betik her adımın çıktısını log'a yazar ve DROP ROLE başarısız olursa DETAIL'ı raporlar. Silmeden önce, devredilen nesnelerin listesini ekibe gönderip kontrol ettiririm; bir kişinin kişisel tabloları ekibe ait olmamalıysa onları ayrıca arşivlerim. Denetim gerekiyorsa rolü hemen silmez, bir süre NOLOGIN tutarım."
+</Mulakat>
+
+<Kaynak page="role-removal.html" label="21.4 Dropping Roles" />
+
+<Gezinti id="21.4" />

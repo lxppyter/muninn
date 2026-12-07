@@ -1,0 +1,95 @@
+export const metadata = {
+  title: "19.12 Kilit Yönetimi",
+  description: "deadlock_timeout ve max_locks_per_transaction: paylaşılan kilit tablosunun boyutu, bölümlenmiş bir tabloda her bölümün ayrı kilit alması, 'out of shared memory' hatası gerçek bir sunucuda, bölüm budamanın etkisi ve hızlı yol (fastpath) kilitleri.",
+};
+
+<Baslik
+  id="19.12"
+  lead="Her sorgu, dokunduğu her tablo ve indeks için bir kilit alır (13.3). Bu kilitler paylaşılan bellekte, boyutu sunucu açılırken belirlenen bir tabloda tutulur. Tablo dolarsa sorgu 'out of shared memory' hatasıyla düşer. Bu bölüm iki ayarı gösteriyor: kilit tablosunun boyutunu belirleyen max_locks_per_transaction ve kilitlenme kontrolünü belirleyen deadlock_timeout."
+/>
+
+<Senaryo>
+**Hızlı Kargo** gönderileri günlük bölümlere ayırıyor (5.13). İlk aylarda her şey yolundaydı. İkinci yılın sonunda tablonun tamamını tarayan aylık rapor "out of shared memory" hatası vermeye başladı. Sunucunun belleği ise boş görünüyor.
+</Senaryo>
+
+<Sql id="19.12/ayarlar" title="Kilit ayarları" caption="max_locks_per_transaction PostgreSQL 19'da 128; önceki sürümlerde 64'tü." />
+
+## deadlock_timeout
+
+Bir oturum bir kilidi beklemeye başlayınca PostgreSQL hemen kilitlenme (deadlock) aramaz; bu arama pahalıdır. Önce **deadlock_timeout** (1 saniye) kadar bekler, kilit hâlâ gelmediyse arar. Kilitlenme varsa işlemlerden biri hata alır (13.3).
+
+- Çok düşürmek, her kısa beklemede pahalı aramayı başlatır.
+- Çok yükseltmek, gerçek kilitlenmelerin geç çözülmesi demektir.
+- Aynı süre, log_lock_waits'in "still waiting" satırını yazma eşiğidir (19.8).
+
+Varsayılan çoğu sistem için doğrudur; değiştirmek için iyi bir sebep gerekir.
+
+## max_locks_per_transaction
+
+Adı yanıltıcıdır: bir işlemin alabileceği kilit sayısını **sınırlamaz**. Paylaşılan kilit tablosunun boyutunu belirler: yaklaşık **max_locks_per_transaction × (max_connections + max_prepared_transactions + arka plan süreçleri)**. Tablo bütün oturumlarındır; tek bir işlem, yer olduğu sürece bu sayıdan çok daha fazla kilit alabilir. Değiştirmek **yeniden başlatma** ister.
+
+Deneme sunucusunu küçük bir kilit tablosuyla kuralım: 5 bağlantı ve izin verilen en küçük değer, 10. Gönderiler 100 günlük bölümle başlıyor:
+
+<Komut id="19.12/kur" title="Küçük kilit tablolu bir sunucu" caption="Bölümler \gexec ile oluşturuldu: SELECT'in ürettiği her satır ayrı bir komut olarak çalıştı." />
+
+Tablonun tamamını sayan bir işlemin aldığı kilitler:
+
+<Komut id="19.12/kilitler" title="Bir sorgu, 103 kilit" caption="100 bölüm, ana tablo, pg_locks'un kendisi ve işlemin kendi kilidi." />
+
+Sorgu, bölümlerin hepsini taradığı için her birini ayrı kilitledi. Kilitlerin ilk 16'sı kadarı **hızlı yoldan** (`fastpath`) alındı: oturumun kendi belleğinde, paylaşılan tabloya hiç uğramadan. Gerisi paylaşılan tabloya yazıldı. PostgreSQL 18'den beri hızlı yol yuvalarının sayısı max_locks_per_transaction ile birlikte büyür.
+
+İki yıl geçti; 730 günlük bölüm var:
+
+<Komut id="19.12/buyut" title="İki yıllık bölümler" />
+
+<Komut id="19.12/hata" title="Aylık rapor" caption="Kilit tablosu doldu." />
+
+Yalnızca bir günü okuyan sorgu ise çalışıyor:
+
+<Komut id="19.12/budama" title="Tek bir gün" caption="Planlayıcı diğer 729 bölümü budadı; onları kilitlemesi de gerekmedi." />
+
+Kalıcı çözüm, kilit tablosunu büyütmektir. Sunucuyu varsayılana, 128'e döndürüp yeniden başlatalım:
+
+<Komut id="19.12/duzelt" title="max_locks_per_transaction = 128" />
+
+<Tuzak>
+**"out of shared memory" RAM'in bittiği anlamına gelmez.** Hata mesajı belleği söyler ama dolan, kilit tablosudur; ipucu HINT satırındadır. shared_buffers'ı büyütmek ya da sunucuya RAM eklemek bir şey değiştirmez.
+
+Bu hatayı en sık gören araçlardan biri **pg_dump**'tır: yedeklediği her tabloyu tek bir işlemde kilitler. Binlerce tablolu ya da bölümlü bir veritabanında, uygulama sorunsuz çalışırken gece yedeği bu hatayla düşebilir. Bölüm ya da tablo sayısı büyüyen sistemlerde max_locks_per_transaction'ı, en çok nesneye dokunan işlemin (yedek, tam tarama raporu) aynı anda çalışan diğer işlerle birlikte sığacağı kadar büyük tut. Her yuva az bir bellek kaplar; büyütmenin bedeli küçüktür, ama yeniden başlatma ister, yani önceden planlanmalıdır.
+</Tuzak>
+
+## Seri hâle getirilebilir işlemlerin kilitleri
+
+**max_pred_locks_per_transaction** (64), **max_pred_locks_per_relation** ve **max_pred_locks_per_page:** Serializable izolasyonun (13.2) okuduğu satırları izlemek için tuttuğu "yüklem kilitleri"nin tablosu. Tablo dolmaya yaklaşınca PostgreSQL satır kilitlerini sayfa, sayfa kilitlerini tablo kilidine yükseltir; bu, gereksiz serileştirme hatalarını (40001) artırır. Serializable'ı yoğun kullanan sistemde bu hatalar beklenenden sıksa bu ayarlara bak.
+
+## Akılda kalsın
+
+<Ozet>
+- max_locks_per_transaction bir işlemin sınırı değil, **bütün sunucunun** paylaşılan kilit tablosunun boyutudur. Yeniden başlatma ister; PostgreSQL 19'da varsayılan 128.
+- Budanmayan bir sorgu her bölümü ve her indeksi ayrı kilitler. Bölüm sayısı büyüdükçe kilit ihtiyacı da büyür; bölüm budamayı sağlayan sorgular hem hızlıdır hem az kilit alır.
+- "out of shared memory" ve HINT'te max_locks_per_transaction görürsen sorun RAM değil, kilit tablosudur. En sık pg_dump ve tam tarama raporlarında çıkar.
+- Kilitlerin ilk birkaç düzinesi hızlı yoldan, paylaşılan tabloya uğramadan alınır; `pg_locks.fastpath` bunu gösterir.
+- deadlock_timeout hem kilitlenme kontrolünün hem log_lock_waits'in eşiğidir; varsayılan 1 saniyeye iyi bir sebep olmadan dokunma.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"max_locks_per_transaction ne işe yarar? Adı neden yanıltıcı?"**
+
+"Paylaşılan kilit tablosunun boyutunu belirler: kabaca max_locks_per_transaction çarpı bağlantı ve arka plan süreçlerinin sayısı kadar yuva ayrılır. Adı bir işlemin alabileceği kilitleri sınırlıyor gibi görünse de öyle değildir; tablo bütün oturumlarındır ve tek bir işlem yer olduğu sürece çok daha fazla kilit alabilir. Tablo dolarsa sorgu 'out of shared memory' hatası ve max_locks_per_transaction'ı artırmanı öneren bir HINT alır. Değiştirmek yeniden başlatma ister; PostgreSQL 19'da varsayılan 128'dir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Gece pg_dump 'out of shared memory' hatasıyla düşüyor, sunucuda bol RAM var. Ne yaparsın?"**
+
+"HINT satırına bakarım; max_locks_per_transaction'ı öneriyorsa dolan RAM değil, paylaşılan kilit tablosudur. pg_dump yedeklediği her tabloyu tek işlemde kilitler; veritabanındaki tablo, bölüm ve indeks sayısı arttıkça ihtiyaç büyür. pg_class'tan nesne sayısına ve o sırada çalışan diğer işlere bakarak yeni değeri hesaplarım; aynı anda çalışan bir tam tarama raporu da yer kaplar. max_locks_per_transaction'ı ALTER SYSTEM ile büyütür, bir bakım penceresinde yeniden başlatırım. O zamana kadar geçici çözüm olarak pg_dump'ı şema ya da tablo gruplarına bölerek, her biri daha az nesne kilitleyen birkaç çalıştırmaya ayırabilirim. Yedeğin başarısını izleyen bir alarm olduğundan da emin olurum."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Binlerce bölümlü bir tablo tasarlanıyor. Kilit yönetimi açısından nelere dikkat edersin?"**
+
+"Budanmayan her sorgu her bölümü ve her indeksini kilitler; binlerce bölümde bu, sorgu başına binlerce kilit demektir. Önce bölüm sayısını sorgulamaya göre seçerim: sorguların neredeyse hepsi bölüm anahtarıyla filtreliyorsa günlük bölüm mantıklıdır, değilse aylık bölüm hem planlamayı hem kilitlemeyi ucuzlatır. Uygulama sorgularının bölüm budamaya izin verdiğini EXPLAIN ile doğrularım; parametreli sorgularda budamanın çalışma anında yapıldığını ve genel planların planlama sırasında daha çok bölümü kilitleyebileceğini hesaba katarım. Hızlı yol yuvalarını aşan kilitler paylaşılan tabloya gider ve yoğun sistemde LockManager üzerinde beklemeye yol açar; pg_stat_activity'deki wait_event'lerde bunu izlerim. max_locks_per_transaction'ı pg_dump'ın, bakım işlerinin ve en geniş raporun aynı anda sığacağı kadar büyük, en baştan ayarlarım, çünkü sonradan değiştirmek yeniden başlatma ister. Eski bölümleri ayırıp arşivleyerek bölüm sayısını sınırlı tutarım."
+</Mulakat>
+
+<Kaynak page="runtime-config-locks.html" label="19.12 Lock Management" />
+
+<Gezinti id="19.12" />

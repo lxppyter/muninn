@@ -1,0 +1,95 @@
+export const metadata = {
+  title: "19.7 Sorgu Planlama",
+  description: "Planlayıcı ayarlarının özeti: random_page_cost'u SSD'ye göre ayarlamanın planı nasıl değiştirdiği, effective_cache_size, enable_* ayarlarının yalnızca teşhis için olduğu, plan_cache_mode ile hazır sorgularda genel (generic) ve özel (custom) plan; çarpık veride genel planın tuzağı gerçek çıktılarla.",
+};
+
+<Baslik
+  id="19.7"
+  lead="Planlayıcı bir sorgu için olası planların maliyetini hesaplar ve en ucuzunu seçer (14. bölüm). Bu maliyetler birkaç ayara dayanır: diskten bir sayfa okumanın, bir satırı işlemenin ne kadar 'pahalı' sayıldığı. Ayarlar donanıma uymazsa planlayıcı yanlış planı seçer. Bu bölüm en çok etki eden iki ayarı ve hazır sorgulardaki plan önbelleğini gösteriyor."
+/>
+
+<Senaryo>
+**Patili Veteriner** veritabanını eski bir sunucudan SSD diskli yeni bir sunucuya taşıdı. Ayar dosyası aynen kopyalandı. Bazı raporlar beklenenden yavaş; bir de uygulamanın hazır sorgularından biri, nadir hayvan türleri için hızlıyken kediler için yavaşlıyor.
+</Senaryo>
+
+<Sql id="19.7/ayarlar" title="Planlayıcı ayarları" caption="Örnek sunucunun varsayılanları. effective_cache_size 524288 × 8 kB = 4 GB." />
+
+## Maliyet ayarları
+
+Maliyetler birimsizdir; hepsi **seq_page_cost**'a (1) göre ölçülür:
+
+- **random_page_cost** (4): diskte rastgele bir sayfa okumak, sıralı okumanın 4 katı pahalı sayılır. Bu, dönen diskler (HDD) için konmuş bir değerdir. SSD'de rastgele okuma neredeyse sıralı kadar hızlıdır; genellikle **1.1** önerilir.
+- **cpu_tuple_cost**, **cpu_index_tuple_cost**, **cpu_operator_cost:** bir satırı, bir indeks girdisini ve bir işlemi işlemenin maliyeti. Bunlara nadiren dokunulur.
+- **effective_cache_size** (4 GB): planlayıcıya "verinin ne kadarı bellekte olabilir" diye verilen bir **tahmindir**; bellek ayırmaz. shared_buffers ile işletim sisteminin dosya önbelleğinin toplamına yakın tutulur, genellikle RAM'in yarısı ile dörtte üçü arası. Küçük kalırsa planlayıcı indeks okumalarını gereğinden pahalı sanar.
+
+### random_page_cost planı değiştirir
+
+500.000 ziyaretlik tabloda, ilk 15.000 hastanın ziyaret ücretlerini toplayalım. hasta_id üzerinde indeks var.
+
+<Sql id="19.7/kurulum" title="Ziyaret tablosu" caption="500.000 ziyaret; türler çarpık: 495.000 kedi, 5.000 kuş." />
+
+<Sql id="19.7/rpc-varsayilan" title="random_page_cost = 4 (HDD varsayılanı)" caption="Bitmap Heap Scan: önce indeksten sayfa listesi, sonra sayfalar sırayla." />
+
+<Sql id="19.7/rpc-ssd" title="random_page_cost = 1.1 (SSD)" caption="Aynı sorgu, düz Index Scan." />
+
+Rastgele okuma ucuzlayınca planlayıcı, indeksten satırlara doğrudan gitmeyi tercih etti. Hangisinin gerçekten hızlı olduğu diske bağlıdır; ayar, diskin gerçeğini anlatmalıdır. Ayar `ALTER SYSTEM` ile sunucuya, `ALTER TABLESPACE ... SET (random_page_cost = ...)` ile tek bir tablespace'e verilebilir; yeniden başlatma gerekmez.
+
+## enable_* ayarları: yalnızca teşhis için
+
+`enable_seqscan`, `enable_hashjoin`, `enable_nestloop` gibi ayarlar bir plan türünü "çok pahalı" sayarak planlayıcıyı başka bir plana iter. 11.12'de olduğu gibi **teşhis** içindir: "indeksli plan gerçekten daha mı hızlı?" sorusunu cevaplar. Sunucu genelinde kapatmak, o plan türünün doğru olduğu bütün sorguları bozar. Asıl sebep çoğu zaman eski istatistiktir (14.2) ya da yukarıdaki gibi donanıma uymayan maliyet ayarlarıdır.
+
+## Hazır sorgular ve plan_cache_mode
+
+Uygulamalar sorguları çoğu zaman bir kez hazırlar (`PREPARE`, ya da sürücülerin kullandığı parametreli sorgular) ve farklı değerlerle defalarca çalıştırır. PostgreSQL ilk 5 çalıştırmada her değer için **özel (custom) plan** yapar. Sonra, değerden bağımsız bir **genel (generic) plan** yapar; ortalamada özel planlardan çok pahalı değilse ondan sonra hep onu kullanır ve planlama maliyetinden kurtulur.
+
+Özel planlar değeri görür; kuş nadir, kedi çok yaygın:
+
+<Sql id="19.7/prepare" title="Özel planlar" caption="Kuş için indeks, kedi için tablonun tamamı: ikisi de doğru." />
+
+<Tuzak>
+**Çarpık veride genel plan.** Genel plan değeri görmez. Planı zorla genel yapalım (`plan_cache_mode = force_generic_plan`) ve kedi için çalıştıralım:
+
+<Sql id="19.7/generic" title="Genel plan, kedi için" caption="Index Cond: (tur = $1). 495.000 satır için indeks: değer bilinmeden seçilmiş plan." />
+
+Tablonun %99'u için indeks yolu seçildi. Gerçek hayatta bunu `auto` modu da yapabilir: ilk çalıştırmalar hep nadir değerlerle gelirse genel plan onlara göre ucuz görünür ve yerleşir; sonra yaygın değerler o planla yavaş çalışır. Belirtisi: aynı sorgu psql'de hızlı, uygulamada yavaştır, çünkü psql'de değer sorguya gömülüdür, uygulamada parametredir.
+
+Çözüm: sorunlu sorgu için oturumda ya da rol düzeyinde `plan_cache_mode = force_custom_plan`. Her çalıştırmada yeniden planlama bedeli vardır; bu yüzden sunucu genelinde değil, ihtiyacı olan yerde aç. Teşhiste `EXPLAIN EXECUTE` çıktısındaki `$1`, planın genel olduğunu gösterir.
+</Tuzak>
+
+## Değinmeler
+
+- **default_statistics_target** (100): ANALYZE'ın her kolon için topladığı örnek büyüklüğü; çarpık kolonlarda kolon bazında artırmak 14.2'de.
+- **join_collapse_limit** (8) ve **geqo:** çok tablolu birleştirmelerde planlayıcının kaç tabloyu birlikte sıraya koyacağı. Bu kadar büyük sorgular nadirdir; ayrıntı 14.3'te, burada atlandı.
+- **jit:** bu sunucuda kapalı. Uzun analitik sorgularda ifadeleri derleyerek hızlandırır, kısa sorgularda derleme süresi kazançtan büyük olabilir. 30. bölümde.
+
+## Akılda kalsın
+
+<Ozet>
+- Maliyet ayarları donanımı anlatır. random_page_cost'un varsayılanı 4 dönen diskler içindir; SSD'de 1.1 gibi bir değer planları gerçekten değiştirir.
+- effective_cache_size bellek ayırmaz, yalnızca planlayıcıya bir tahmindir; RAM'in yarısı ile dörtte üçü arasında tut.
+- enable_* ayarları teşhis aracıdır; sunucu genelinde kapatma. Yanlış planın asıl sebebi çoğu zaman istatistik ya da maliyet ayarlarıdır.
+- Hazır sorgular 5 çalıştırmadan sonra genel plana geçebilir. Çarpık veride genel plan, yaygın değerler için yanlış olabilir.
+- "psql'de hızlı, uygulamada yavaş" görünce plan önbelleğini düşün: `EXPLAIN EXECUTE`'ta `$1` genel planı gösterir; çözüm sorguya özel `force_custom_plan`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"random_page_cost nedir? SSD'de neden düşürülür?"**
+
+"Planlayıcının diskte rastgele bir sayfa okumayı, sıralı okumaya göre ne kadar pahalı saydığıdır; seq_page_cost 1 iken varsayılanı 4'tür. Bu değer dönen diskler için konmuştur. SSD'de rastgele okuma neredeyse sıralı kadar hızlı olduğu için 1.1 gibi bir değer verilir. Düşük değer indeksli planları ucuzlatır: örneğin bir aralık sorgusu Bitmap Heap Scan yerine düz Index Scan ile çalışabilir. Ayar yeniden başlatma istemez; tek bir tablespace için de verilebilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir sorgu psql'de 20 ms, uygulamada 3 saniye sürüyor. Ne bakarsın?"**
+
+"En olası sebeplerden biri plan önbelleğidir. Uygulama sorguyu parametreyle gönderir; birkaç çalıştırmadan sonra PostgreSQL değerden bağımsız genel plana geçebilir. Psql'de ise değeri sorguya yazdığım için hep özel plan alırım. Bunu görmek için sorguyu PREPARE ile hazırlayıp EXPLAIN EXECUTE ile birkaç kez çalıştırırım; planda değer yerine $1 görüyorsam plan geneldir. Veri çarpıksa, örneğin bir türün satırların yüzde 99'u olduğu bir kolonda, genel plan yaygın değer için de indeksi seçebilir. Çözüm olarak o rol ya da oturum için plan_cache_mode'u force_custom_plan yaparım; sunucu genelinde açmam çünkü her çalıştırmada yeniden planlama maliyeti getirir. auto_explain ile uygulamanın gerçekten aldığı planı loglamak da doğrulamaya yardım eder."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Veritabanı HDD'li bir sunucudan SSD'li ve iki kat RAM'li bir sunucuya taşınıyor. Planlayıcı tarafında neyi değiştirir, riski nasıl yönetirsin?"**
+
+"Maliyet ayarlarını yeni donanıma göre düzenlerim: random_page_cost'u 1.1 civarına, effective_cache_size'ı yeni RAM'in yarısı ile dörtte üçü arasına çekerim; effective_io_concurrency'yi de SSD'ye uygun büyütürüm. Bu değişiklikler planları gerçekten değiştirir; aralık sorguları bitmap taramadan düz indeks taramaya geçebilir. Çoğu sorgu bundan kazanır ama bazıları kaybedebilir. Bu yüzden taşımadan önce pg_stat_statements'tan en çok süre harcayan sorguları alır, eski ve yeni ayarlarla EXPLAIN ANALYZE çıktılarını karşılaştırırım. Taşımadan sonra mutlaka ANALYZE çalıştırırım. Değişiklikleri bir anda değil, önce ALTER SYSTEM ile ve reload ile uygulayıp pg_stat_statements'ta ortalama süreleri izlerim; bir sorgu kötüleşirse tüm sunucuyu geri almak yerine o sorgunun sebebini, istatistik mi plan önbelleği mi, ayrı ele alırım. enable_* ayarlarını kalıcı çözüm olarak kullanmam."
+</Mulakat>
+
+<Kaynak page="runtime-config-query.html" label="19.7 Query Planning" />
+
+<Gezinti id="19.7" />

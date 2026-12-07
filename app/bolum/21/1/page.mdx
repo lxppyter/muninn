@@ -1,0 +1,95 @@
+export const metadata = {
+  title: "21.1 Veritabanı Rolleri",
+  description: "PostgreSQL'de kullanıcı ve grup yerine tek kavram: rol. İlk süper kullanıcı, CREATE ROLE ile CREATE USER farkı, createuser komutu, psql'de \\du, rollerin veritabanına değil bütün sunucuya ait olması ve büyük harfli rol adı tuzağı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="21.1"
+  lead="PostgreSQL'de kullanıcılar ve gruplar ayrı şeyler değildir; ikisi de roldür. Bir rol giriş yapabiliyorsa kullanıcı gibi, başka rollere yetki topluyorsa grup gibi davranır. Bu bölüm rollerin nerede durduğunu ve nasıl oluşturulduğunu gösteriyor; sonraki bölümler özelliklerini (21.2), üyeliği (21.3), silmeyi (21.4), hazır rolleri (21.5) ve fonksiyon güvenliğini (21.6) anlatıyor."
+/>
+
+<Senaryo>
+**Kare Mimarlık** ofisi proje ve muhasebe verisini yeni bir PostgreSQL sunucusuna taşıyor. Mimar Zeynep, stajyer Kerem ve muhasebeci Selin için hesap açılacak. Ofisin BT işlerine bakan Mert, hesapların hangi veritabanında açılacağını soruyor.
+</Senaryo>
+
+## İlk rol
+
+initdb yeni bir küme kurarken tek bir giriş yapabilen rol oluşturur: initdb'yi çalıştıran işletim sistemi kullanıcısının adını taşıyan bir **süper kullanıcı**, genellikle `postgres`:
+
+<Komut id="21.1/kur" title="Yeni kümedeki roller" caption="pg_ ile başlayan 16 rol de var; bunlar ön tanımlı rollerdir (21.5)." />
+
+Süper kullanıcı her yetki kontrolünü atlar. Günlük iş için kullanılmamalı; ilk iş, gerçek kişiler ve uygulamalar için sıradan roller açmaktır.
+
+## CREATE ROLE ve CREATE USER
+
+<Komut id="21.1/olustur" title="CREATE ROLE zeynep, CREATE USER kerem" caption="İkisi de rol oluşturdu; yalnızca kerem giriş yapabiliyor." />
+
+`CREATE USER`, `CREATE ROLE ... LOGIN`'in kısaltmasıdır; tek farkı budur. `CREATE ROLE` varsayılan olarak giriş hakkı vermez:
+
+<Komut id="21.1/zeynep" title="zeynep giriş yapıyor" caption="Rol var, ama LOGIN özelliği yok (20.15)." />
+
+Giriş yapmayan roller boşuna değildir: yetkileri toplayan **grup rolleri** böyledir (21.3).
+
+Komut satırında `createuser` aynı işi yapar. `--echo`, sunucuya gönderdiği SQL'i gösterir:
+
+<Komut id="21.1/createuser" title="createuser --echo --login selin" caption="Arka planda yine CREATE ROLE çalışıyor; bütün özellikler açıkça yazılmış." />
+
+psql'de `\du` rolleri ve özelliklerini listeler:
+
+<Komut id="21.1/du" title="\du" caption="Özellikler (Superuser, Create DB, Cannot login...) 21.2'de." />
+
+## Roller bütün sunucuya aittir
+
+Mert'in sorusunun cevabı: hiçbirinde. Tablolar bir veritabanına aittir ama roller **kümeye**, yani sunucudaki bütün veritabanlarına aittir. İki veritabanı açalım:
+
+<Komut id="21.1/kume" title="Aynı roller iki veritabanında" />
+
+Bir rol bir kez oluşturulur; hangi veritabanına bağlanılarak oluşturulduğunun önemi yoktur:
+
+<Komut id="21.1/tekrar" title="muhasebe'de CREATE ROLE kerem" />
+
+Sebebi, rollerin tutulduğu katalog tablosunun paylaşılan bir tablo olmasıdır:
+
+<Komut id="21.1/paylasilan" title="Paylaşılan kataloglar" caption="pg_authid ve pg_database bütün veritabanlarında aynı tablodur; pg_class her veritabanının kendisinindir." />
+
+Bir rolün hangi veritabanına bağlanabileceğini rolün kendisi değil, pg_hba.conf (20.1) ve CONNECT yetkisi (20.15) belirler. Veritabanı içinde neye dokunabileceğini de yetkiler (5.9) belirler.
+
+<Tuzak>
+**Rol adları da küçük harfe çevrilir.** SQL'de tırnaksız yazılan her ad küçük harfe çevrilir (4.1); rol adları da. Mert kendi hesabını büyük harfle açıp aynı adla bağlanmayı deniyor:
+
+<Komut id="21.1/buyuk-harf" title="CREATE ROLE Mert" caption="Rolün adı mert oldu; psql -U Mert ise adı olduğu gibi gönderdi." />
+
+Bağlantıda verilen ad (`psql -U`, bağlantı dizesi, `.pgpass`) SQL değildir; küçük harfe çevrilmez. Rol adlarını küçük harfle ver. Büyük harf gerçekten gerekiyorsa SQL'de her yerde tırnakla yaz: `CREATE ROLE "Mert"`.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL'de kullanıcı ve grup ayrı değildir; ikisi de roldür. Giriş yapabilen rol kullanıcı gibi, yetki toplayan rol grup gibi kullanılır.
+- `CREATE USER` = `CREATE ROLE ... LOGIN`. `CREATE ROLE` tek başına giriş hakkı vermez.
+- Roller veritabanına değil kümeye aittir: bir kez oluşturulur, bütün veritabanlarında görünür. Hangi veritabanına girebileceğini pg_hba.conf ve CONNECT yetkisi belirler.
+- initdb'nin oluşturduğu süper kullanıcı günlük iş için değildir; kişiler ve uygulamalar için ayrı roller aç.
+- Tırnaksız rol adları küçük harfe çevrilir ama bağlantıda verilen ad çevrilmez. Rol adlarını küçük harfle ver.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de kullanıcı ile rol arasındaki fark nedir?"**
+
+"Ayrı kavramlar yoktur; hepsi roldür. LOGIN özelliği olan bir rol giriş yapabilir ve kullanıcı gibi davranır; CREATE USER aslında CREATE ROLE ... LOGIN'dir. LOGIN'i olmayan roller genellikle grup olarak kullanılır: yetkiler onlara verilir, kişiler onların üyesi olur. Roller tek bir veritabanına değil bütün kümeye aittir; bir kez oluşturulur ve her veritabanında görünür. psql'de \du ile listelenir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yeni açılan bir hesap 'role does not exist' hatası alıyor ama \du'da rol görünüyor. Ne olabilir?"**
+
+"Önce bağlantıdaki adla \du'daki adı harf harf karşılaştırırım. Rol CREATE ROLE Ahmet gibi tırnaksız oluşturulduysa adı ahmet olmuştur; istemci ise psql -U Ahmet ya da bağlantı dizesinde Ahmet gönderiyordur ve bağlantıdaki ad küçük harfe çevrilmez. Çözüm istemcide küçük harf kullanmak ya da rolü ALTER ROLE ile yeniden adlandırmaktır. Ad doğruysa bağlantının doğru sunucuya, doğru porta gittiğini kontrol ederim; roller kümeye aittir, başka bir kümede o rol gerçekten olmayabilir. Hata 'not permitted to log in' olsaydı rol vardır ama LOGIN özelliği yoktur."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yeni bir sunucuda rol yapısını nasıl kurarsın?"**
+
+"initdb'nin süper kullanıcısını yalnızca yönetim için, yerel soketten peer ile kullanılabilir bırakırım. Yetkileri kişilere değil, giriş yapamayan grup rollerine veririm: okuma, yazma, şema sahibi gibi. Her kişi ve her uygulama için ayrı, giriş yapabilen bir rol açar ve uygun gruplara üye yaparım; paylaşılan hesap kullanmam, çünkü log'da kimin ne yaptığı görünmez. Nesnelerin sahibi kişiler değil, giriş yapamayan bir sahip rolü olur; kişi ayrılınca rolünü silmek kolaylaşır. Rol adlarını küçük harfle ve bir adlandırma kuralıyla veririm. Roller kümeye ait olduğu için aynı kümede birden çok uygulama varsa rol adlarına uygulamanın adını eklerim ve hangi rolün hangi veritabanına girebileceğini pg_hba.conf ve CONNECT yetkisiyle sınırlarım. Bütün bunları elle değil, sürüm kontrolündeki betiklerle yaparım."
+</Mulakat>
+
+<Kaynak page="database-roles.html" label="21.1 Database Roles" />
+
+<Gezinti id="21.1" />

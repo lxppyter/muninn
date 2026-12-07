@@ -1,0 +1,95 @@
+export const metadata = {
+  title: "21.6 Fonksiyon Güvenliği",
+  description: "SECURITY INVOKER ve SECURITY DEFINER: fonksiyonun kimin yetkileriyle çalıştığı, tablo yetkisi vermeden yalnızca bir işi yaptırmak, search_path sabitlenmemiş bir SECURITY DEFINER fonksiyonunun geçici tabloyla kandırılması ve SET search_path ile düzeltilmesi, EXECUTE yetkisinin varsayılan olarak herkese verilmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="21.6"
+  lead="Bir fonksiyon varsayılan olarak onu çağıranın yetkileriyle çalışır. SECURITY DEFINER ile yazılan bir fonksiyon ise sahibinin yetkileriyle çalışır. Bu, bir role tablo yetkisi vermeden yalnızca belirli bir işi yaptırmanın güçlü bir yoludur. Ama dikkatsiz yazılırsa sahibinin bütün yetkilerini çağırana açan bir kapıya dönüşür."
+/>
+
+<Senaryo>
+**Ayna Berber** salonunun girişinde bir randevu kiosku var. Kiosk tablolara doğrudan erişmemeli; yalnızca randevu alabilmeli ve müşterinin PIN'ini doğrulayabilmeli. Bunun için iki SECURITY DEFINER fonksiyon yazılıyor. Kiosk yazılımı ele geçirilirse ne olur?
+</Senaryo>
+
+<Sql id="21.6/kurulum" title="Tablolar ve kiosk rolü" caption="Kioska hiçbir tablo yetkisi verilmedi." />
+
+## INVOKER ve DEFINER
+
+<Sql id="21.6/fonksiyonlar" title="Üç fonksiyon" caption="randevu_say varsayılan (SECURITY INVOKER); diğer ikisi SECURITY DEFINER, sahibi postgres." />
+
+**SECURITY INVOKER** (varsayılan): fonksiyonun içindeki her işlem, çağıranın yetkileriyle kontrol edilir. Fonksiyon yeni bir yetki vermez:
+
+<Sql id="21.6/invoker" title="Kiosk randevu_say() çağırıyor" caption="Kioskun tabloda yetkisi yok; fonksiyonun içinden de okuyamadı." />
+
+**SECURITY DEFINER**: fonksiyon, çalıştığı sürece sahibinin kimliğine geçer. Kiosk tabloya yazamıyor ama fonksiyon yazabiliyor:
+
+<Sql id="21.6/definer" title="Kiosk randevu_al() çağırıyor" caption="Fonksiyonun içinde current_user postgres oldu; fonksiyondan çıkınca yine ayna_kiosk." />
+
+Kiosk hâlâ tabloyu doğrudan okuyamıyor:
+
+<Sql id="21.6/tablo-yok" title="Kiosk tabloyu okumayı deniyor" />
+
+Bu, SECURITY DEFINER'ın asıl kullanımıdır: tabloya yetki vermek yerine, yalnızca izin verilen işi yapan dar bir kapı açmak. PIN doğrulama da böyle çalışıyor; kiosk PIN'leri göremiyor, yalnızca doğru mu diye sorabiliyor:
+
+<Sql id="21.6/pin" title="pin_dogru" />
+
+<Tuzak>
+**search_path sabitlenmemiş bir SECURITY DEFINER fonksiyon, sahibinin yetkileriyle çağıranın nesnelerini kullanabilir.** pin_dogru, tabloyu şema adı olmadan yazıyor: `FROM musteri_pinleri`. PostgreSQL bu adı search_path'e göre çözer ve geçici tabloların şeması (`pg_temp`), özellikle başka bir yere konmadıysa **ilk sırada** aranır. Kiosk ele geçirildi; saldırgan aynı adla kendi geçici tablosunu oluşturup içine istediği PIN'i yazıyor:
+
+<Sql id="21.6/saldiri" title="Geçici tabloyla sahte PIN" caption="Müşterinin gerçek PIN'i 4826. Fonksiyon saldırganın tablosunu okudu ve 0000'ı kabul etti." />
+
+Burada yalnızca bir PIN kontrolü atlandı. Fonksiyon bir tabloyu güncelleseydi, çağıranın oluşturduğu bir fonksiyon ya da operatörü çağırsaydı, saldırgan kendi kodunu fonksiyonun sahibinin, burada süper kullanıcının yetkileriyle çalıştırabilirdi.
+
+**Çözüm:** her SECURITY DEFINER fonksiyonuna sabit bir search_path ver ve `pg_temp`'i **en sona** koy:
+
+<Sql id="21.6/duzelt" title="ALTER FUNCTION ... SET search_path = public, pg_temp" caption="Aynı saldırı artık işe yaramıyor; gerçek PIN hâlâ çalışıyor." />
+
+Daha da güvenlisi, fonksiyonun içinde nesneleri şema adıyla yazmaktır: `FROM public.musteri_pinleri`. İkisini birlikte kullan.
+</Tuzak>
+
+## EXECUTE yetkisi herkese açıktır
+
+Bir fonksiyon oluşturulduğunda **EXECUTE yetkisi PUBLIC'e**, yani bütün rollere verilir. Kiosk için yazılan randevu_al'ı, kiosk olmayan bir rol de çağırabiliyor:
+
+<Sql id="21.6/public" title="Kim randevu alabilir?" caption="ayna_misafir'e hiçbir şey verilmedi; yine de çağırabiliyor." />
+
+SECURITY DEFINER bir fonksiyonda bu, fonksiyonun yaptığı işin herkese açık olması demektir. PUBLIC'ten geri al, yalnızca gerekene ver:
+
+<Sql id="21.6/revoke" title="REVOKE FROM PUBLIC, GRANT TO ayna_kiosk" />
+
+Yeni fonksiyonların hiç PUBLIC'e açılmaması için `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` kullanılabilir (5.9). Tek bir fonksiyonda ise REVOKE'u, fonksiyonu oluşturan işlemle aynı işlemde (`BEGIN ... COMMIT`) yap; yoksa aradaki sürede fonksiyon herkese açık kalır.
+
+<Sql id="21.6/temizle" title="Temizlik" caption="Rolü silmeden önce fonksiyon yetkisini DROP OWNED kaldırdı (21.4)." />
+
+## Akılda kalsın
+
+<Ozet>
+- Fonksiyonlar varsayılan olarak çağıranın yetkileriyle (SECURITY INVOKER) çalışır. SECURITY DEFINER, fonksiyonu sahibinin yetkileriyle çalıştırır; tablo yetkisi vermeden dar bir işi devretmenin yoludur.
+- Her SECURITY DEFINER fonksiyonuna `SET search_path = ..., pg_temp` ver; pg_temp en sonda olsun. Yoksa çağıran, aynı adlı geçici bir tabloyla ya da kendi şemasına koyduğu bir fonksiyonla onu kandırabilir.
+- Fonksiyon içinde nesneleri şema adıyla yaz (`public.tablo`); search_path'e güvenme.
+- Yeni fonksiyonlarda EXECUTE yetkisi PUBLIC'e verilir. SECURITY DEFINER fonksiyonlarda `REVOKE EXECUTE ... FROM PUBLIC` yap, yalnızca gereken role GRANT et.
+- SECURITY DEFINER fonksiyonun sahibi, işi yapacak en az yetkili rol olsun; süper kullanıcı değil.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"SECURITY DEFINER ile SECURITY INVOKER arasındaki fark nedir?"**
+
+"SECURITY INVOKER varsayılandır: fonksiyonun içindeki her işlem, fonksiyonu çağıranın yetkileriyle kontrol edilir; fonksiyon ek bir yetki vermez. SECURITY DEFINER'da fonksiyon çalıştığı sürece sahibinin yetkileriyle çalışır; fonksiyonun içinde current_user sahibi gösterir. Böylece bir role tabloda yetki vermeden yalnızca belirli bir işi, örneğin randevu eklemeyi, fonksiyon üzerinden yaptırabilirim. SECURITY DEFINER kullanırken search_path'i sabitler ve EXECUTE yetkisini PUBLIC'ten geri alırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir SECURITY DEFINER fonksiyonunu güvenlik açısından incelemen istendi. Neye bakarsın?"**
+
+"Önce fonksiyonun sahibine bakarım; süper kullanıcıysa gerçekten gerekip gerekmediğini sorarım, en az yetkili bir sahip rolü tercih ederim. Sonra proconfig'te search_path'in sabitlenip sabitlenmediğine ve pg_temp'in en sonda olup olmadığına bakarım; sabitlenmemişse çağıran aynı adlı geçici tabloyla ya da kendi şemasındaki bir fonksiyon veya operatörle fonksiyonu kandırabilir. Fonksiyon gövdesinde nesnelerin şema adıyla yazılıp yazılmadığını, dinamik SQL varsa format ile %I ve %L kullanılıp kullanılmadığını kontrol ederim. Son olarak EXECUTE yetkisine bakarım: PUBLIC'e açıksa geri alır, yalnızca gereken role veririm. pg_proc'ta prosecdef = true olan bütün fonksiyonları bu listeyle düzenli olarak denetlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Uygulama hesaplarının tablolara doğrudan erişmediği, yalnızca fonksiyonlar üzerinden çalıştığı bir mimari kurarken nelere dikkat edersin?"**
+
+"Tabloların ve fonksiyonların sahibi giriş yapamayan, ayrı bir şema sahibi rolü olur; uygulama rolünün tablolarda hiçbir yetkisi olmaz, yalnızca belirli fonksiyonlarda EXECUTE'u olur. Fonksiyonları SECURITY DEFINER yazar, her birine SET search_path = şema, pg_temp verir ve gövdede nesneleri şema adıyla yazarım. Varsayılan yetkilerle yeni fonksiyonların PUBLIC'e açılmasını engellerim. Uygulama rolünün kendi şemasında nesne oluşturamaması için CREATE yetkisi vermem, public şemada da CREATE'i kapatırım. Fonksiyonlar girdiyi doğrular, dinamik SQL'den kaçınır ya da yalnızca güvenli biçimde kullanır. Denetim için fonksiyon çağrılarını log'lar ya da işlem tablosuna yazarım; SECURITY DEFINER fonksiyonların listesini, sahiplerini, search_path ayarlarını ve EXECUTE yetkilerini sürüm kontrolünde tutup her dağıtımda karşılaştırırım."
+</Mulakat>
+
+<Kaynak page="perm-functions.html" label="21.6 Function Security" />
+
+<Gezinti id="21.6" />

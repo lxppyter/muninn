@@ -1,0 +1,126 @@
+export const metadata = {
+  title: "19.4 Kaynak Tüketimi",
+  description: "Bellek ayarları gerçek planlarla: shared_buffers ve huge_pages, work_mem'in sorgu başına değil işlem başına olması, hash_mem_multiplier, sıralamanın diske taşması, temp_file_limit hatası, maintenance_work_mem ve autovacuum_work_mem, io_method.",
+};
+
+<Baslik
+  id="19.4"
+  lead="PostgreSQL'in belleği iki türlüdür: bütün süreçlerin paylaştığı önbellek (shared_buffers) ve her sorgunun kendi işi için ayırdığı çalışma belleği (work_mem). Birincisi çok küçük bırakılır, ikincisi çok büyütülür; ikisi de yaygın hatadır. Bu bölüm, bir sorgunun belleği gerçekte nasıl kullandığını planlarla gösteriyor."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun 1 milyon gönderisi var. Gece raporları sıralama ve gruplama yapıyor ve yavaş. Ekipten biri "work_mem'i büyütelim" diyor. Önce bellek ayarlarının ne yaptığına bakacağız.
+</Senaryo>
+
+<Sql id="19.4/ayarlar" title="Kaynak ayarları" caption="Örnek sunucunun varsayılanları." />
+
+## shared_buffers: paylaşılan önbellek
+
+PostgreSQL tablo ve indeks sayfalarını okurken önce **shared_buffers**'a bakar; sayfa oradaysa diske gitmez. Bütün bağlantılar bu önbelleği paylaşır. Varsayılan 128 MB (16384 × 8 kB), bugünkü sunucular için çok küçüktür.
+
+- Doküman, yalnızca veritabanına ayrılmış bir sunucuda başlangıç değeri olarak belleğin **%25**'ini önerir; %40'ın üstünün pek fayda getirmesi beklenmez. Çünkü işletim sistemi de dosyaları kendi önbelleğinde tutar ve PostgreSQL ona da güvenir.
+- Değiştirmek **yeniden başlatma** ister (19.1).
+
+**huge_pages:** büyük bir shared_buffers'ı işletim sistemi küçük (4 kB) sayfalar yerine büyük sayfalarla (genellikle 2 MB) yönetirse, bellek yönetiminin kendi yükü azalır. Varsayılan `try`: büyük sayfa varsa kullan, yoksa sessizce normal sayfalarla devam et. Örnek sunucuda `huge_pages_status = off`, yani büyük sayfa kullanılmıyor. `on` yapıp büyük sayfa ayrılmamış bir makinede başlatmak:
+
+<Komut id="19.4/huge-pages" title="huge_pages = on" />
+
+<Komut id="19.4/huge-pages-log" title="Log" caption="128 MB'lık shared_buffers için yaklaşık 154 MB paylaşılan bellek istendi; büyük sayfa yok." />
+
+`on`, büyük sayfa kullanılmadığını fark etmeyi garantiler: ya kullanılır ya sunucu açılmaz. Büyük shared_buffers kullanan sunucularda işletim sisteminde büyük sayfalar ayrılır ve `huge_pages_status` ile kontrol edilir.
+
+## work_mem: her işlem kendi payını alır
+
+**work_mem**, bir sıralama ya da hash işleminin diske yazmadan önce kullanabileceği bellek. Gönderileri ağırlığa göre sıralayalım:
+
+<Sql id="19.4/kurulum" title="1 milyon gönderi" caption="Tablo 50 MB." />
+
+<Sql id="19.4/sort-disk" title="work_mem = 4MB (varsayılan)" caption="external merge, Disk: 25 MB. Sıralama diske taştı." />
+
+<Sql id="19.4/sort-bellek" title="SET LOCAL work_mem = '128MB'" caption="quicksort, Memory: 55 MB. Sıralama bellekte yapıldı." />
+
+Diske taşan sıralama 25 MB geçici dosya yazdı; bellekte aynı iş 55 MB yer tuttu. Bellekteki gösterim daha büyüktür; bu yüzden diskteki boyuta bakarak "work_mem'i 25 MB yaparım" demek yetmez.
+
+Şimdi asıl önemli nokta. Tek bir sorguda birden çok işlem:
+
+<Sql id="19.4/coklu" title="work_mem = 64MB, birleştirme + gruplama + sıralama" />
+
+Planda üç düğüm bellek kullanıyor:
+
+| Düğüm | Kullanılan |
+|---|---|
+| Sort | 14 MB |
+| HashAggregate | 78 MB |
+| Hash | 19 kB |
+
+work_mem 64 MB, ama tek sorgu yaklaşık **92 MB** kullandı:
+
+- **work_mem sorgu başına değil, düğüm (işlem) başınadır.** Her Sort ve her hash işlemi ayrı ayrı work_mem kadar kullanabilir.
+- **Hash işlemleri daha fazlasını kullanabilir:** sınır `work_mem × hash_mem_multiplier` (varsayılan 2). HashAggregate'in 78 MB'ı 64 MB'ı aştı ama 128 MB'ın altında kaldı.
+- Paralel sorgularda her işçi de kendi payını alır (15.1).
+
+<Tuzak>
+**"Sıralamalar diske yazmasın, work_mem'i 1 GB yapalım."** Sunucu genelinde work_mem'i büyütmek, en kötü durumda şu kadar bellek demektir:
+
+aynı anda çalışan sorgu sayısı × sorgu başına bellek kullanan düğüm sayısı × work_mem (hash'lerde × 2)
+
+100 bağlantıda, her biri üç düğümlü bir sorgu çalıştırırsa 1 GB'lık work_mem yüzlerce GB istemek demektir. Bellek bittiğinde Linux, en çok bellek kullanan süreci öldürür (OOM killer). Ölen bir PostgreSQL süreci olduğunda sunucu, paylaşılan belleğin bozulmuş olabileceğini varsayıp **bütün bağlantıları keser ve kurtarma yapar**: bir raporun belleği bütün sistemi durdurur.
+
+Doğrusu: sunucu genelinde work_mem'i düşük tut (birkaç MB ile birkaç on MB arası). Büyük belleği yalnızca ihtiyacı olan yere ver:
+
+- tek bir ağır sorgu için `SET LOCAL work_mem` (19.1),
+- rapor rolü için `ALTER ROLE rapor SET work_mem = '256MB'`.
+
+Hangi sorguların diske taştığını görmek için `log_temp_files` ile geçici dosyaları logla (19.8).
+</Tuzak>
+
+## temp_file_limit: diske taşmanın sınırı
+
+Diske taşan bir sorgu, kontrolsüz bir birleştirme hatasıyla diski doldurabilir; disk dolunca sunucu yazamaz ve durur. **temp_file_limit**, bir sürecin kullanabileceği geçici dosya alanını sınırlar. Varsayılan -1, yani sınırsız:
+
+<Sql id="19.4/temp-limit" title="SET LOCAL temp_file_limit = '5MB'" caption="Sıralama 25 MB'lık geçici dosya istedi; sorgu iptal edildi, disk korundu." />
+
+Sunucu genelinde makul bir sınır (örneğin geçici dosyaların bulunduğu diskin bir kısmı) koy; böylece hatalı bir sorgu yalnızca kendisini durdurur.
+
+## Bakım belleği
+
+- **maintenance_work_mem** (64 MB): CREATE INDEX, VACUUM, ALTER TABLE ADD FOREIGN KEY gibi bakım işlerinin belleği. Aynı anda az sayıda çalıştıkları için work_mem'den çok daha büyük olabilir; büyük indeks kurarken oturumda artırmak işi hızlandırır (14.4).
+- **autovacuum_work_mem** (-1): -1, maintenance_work_mem'in kullanılacağı anlamına gelir. Dikkat: her autovacuum işçisi bu kadar bellek kullanabilir. maintenance_work_mem'i 2 GB yaparsan ve 3 autovacuum işçisi aynı anda çalışırsa 6 GB eder. Bu yüzden autovacuum için ayrı, daha küçük bir değer vermek iyi bir alışkanlıktır (24. bölüm).
+
+## G/Ç
+
+- **io_method** (worker): PostgreSQL 18'den beri okumalar arka planda, eşzamansız yapılabilir. `worker`, bu işi io worker süreçleriyle yapar (18.3'te gördük); Linux'ta `io_uring` de seçilebilir.
+- **effective_io_concurrency** (16): aynı anda kaç okuma isteğinin yolda olabileceği. SSD'ler ve ağ depolaması çok sayıda eşzamanlı isteği iyi karşılar.
+
+## Akılda kalsın
+
+<Ozet>
+- shared_buffers'ın varsayılanı (128 MB) küçüktür; ayrılmış bir sunucuda belleğin yaklaşık %25'iyle başla. Değiştirmek yeniden başlatma ister.
+- work_mem sorgu başına değil, **her sıralama ve hash düğümü başınadır**; hash işlemleri `× hash_mem_multiplier` kadarını kullanabilir, paralel işçiler de ayrıca alır.
+- Sunucu genelinde work_mem'i düşük tut; büyük belleği `SET LOCAL` ya da `ALTER ROLE … SET` ile yalnızca ağır sorgulara ver. Bellek biterse OOM killer bütün sunucuyu kurtarmaya sokar.
+- `temp_file_limit` ile geçici dosyaları sınırla; kontrolden çıkan bir sorgu diski doldurmasın.
+- autovacuum_work_mem -1 ise her autovacuum işçisi maintenance_work_mem kadar kullanabilir; ikisini ayrı ayarla.
+- `huge_pages = on` büyük sayfa yoksa sunucuyu açtırmaz; `try` sessizce vazgeçer, `huge_pages_status`'a bak.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"shared_buffers ile work_mem arasındaki fark nedir?"**
+
+"shared_buffers, bütün bağlantıların paylaştığı önbellektir: tablo ve indeks sayfaları orada tutulur, sayfa oradaysa diske gidilmez. Sunucu açılırken bir kez ayrılır ve değiştirmek yeniden başlatma ister; ayrılmış bir sunucuda belleğin yaklaşık yüzde 25'iyle başlanır. work_mem ise her sıralama ya da hash işleminin kendi kullanımı için ayırabileceği bellektir; aşılırsa işlem diske taşar ve EXPLAIN ANALYZE'da 'external merge Disk' görünür. work_mem oturumda SET ile değiştirilebilir ve bir sorguda birden çok kez kullanılabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir rapor sorgusunun EXPLAIN ANALYZE çıktısında 'Sort Method: external merge Disk: 2 GB' görüyorsun. Ne yaparsın?"**
+
+"Sıralama work_mem'e sığmamış ve 2 GB geçici dosya yazmış. Önce sorgunun gerçekten bu kadar satırı sıralaması gerekip gerekmediğine bakarım: uygun bir indeks sıralamayı tamamen ortadan kaldırabilir, LIMIT varsa top-N sıralama çok az bellek ister, gereksiz kolonları çıkarmak da sıralanan veriyi küçültür. Sıralama gerçekten gerekiyorsa work_mem'i sunucu genelinde değil, yalnızca bu rapor için artırırım: rapor işi içinde SET LOCAL work_mem ya da rapor rolüne ALTER ROLE SET. Bellekte sıralamanın diskteki boyuttan daha fazla yer tuttuğunu bildiğim için değeri ölçerek seçer, EXPLAIN ANALYZE'da Sort Method'un quicksort'a döndüğünü doğrularım. Bu sorgunun aynı anda kaç kopya çalışabileceğini de hesaba katarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"64 GB belleği olan, yalnızca PostgreSQL çalışan bir sunucuda bellek ayarlarını nasıl belirlersin?"**
+
+"shared_buffers'ı belleğin dörtte biri civarında, 16 GB ile başlatırım; bu boyutta işletim sisteminde büyük sayfaları ayırıp huge_pages'ı on yaparım ki kullanılmadığında sunucu sessizce devam etmesin. Kalan belleğin büyük kısmı işletim sisteminin dosya önbelleğine kalır; effective_cache_size'ı buna göre, belleğin yüzde 60-75'i civarında veririm, o yalnızca planlayıcıya bir bilgidir. work_mem için en kötü durumu hesaplarım: bağlantı havuzunun gerçek aktif bağlantı sayısı çarpı sorgu başına birkaç düğüm, hash'lerde iki katı, paralel işçiler de dahil. Bu hesapla sunucu genelinde work_mem'i düşük tutar, raporlara ayrı rolle daha yüksek değer veririm. maintenance_work_mem'i 1-2 GB yapar, autovacuum_work_mem'i ayrıca daha küçük verip autovacuum işçi sayısıyla çarpımını kontrol ederim. temp_file_limit ile kontrolden çıkan sorgulara sınır koyarım. Sonra log_temp_files ve pg_stat_statements ile hangi sorguların diske taştığını izler, değerleri ölçerek ayarlarım; ilk değerler bir başlangıçtır, son söz yük altındaki ölçümündür."
+</Mulakat>
+
+<Kaynak page="runtime-config-resource.html" label="19.4 Resource Consumption" />
+
+<Gezinti id="19.4" />

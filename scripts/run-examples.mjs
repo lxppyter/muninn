@@ -14,6 +14,15 @@
 // The run fails if an example errors without the mark, or succeeds with it.
 // It also fails if a page uses <Sql id="..."> that no example defines.
 //
+// An example is sent to the server as one message, like running a whole
+// query window in pgAdmin: PostgreSQL runs its statements as one implicit
+// transaction, and an error rolls all of them back. Mark it "tek-tek" to send
+// its statements one by one instead, like pasting them into psql: each one
+// commits on its own, an error does not stop the rest, and commands that
+// cannot run in a transaction (CREATE DATABASE) work. ("error" then means
+// that at least one statement fails.)
+//   -- @example <id> tek-tek error
+//
 // A "-- @setup" block runs once before the file's examples and is not shown
 // anywhere. Use it for cluster-wide leftovers, such as roles from an earlier run.
 //
@@ -109,6 +118,9 @@ function runInContainer(script, user = "postgres") {
 
 const RESET_SRV = `pkill -9 -f '^/usr/lib/postgresql/[0-9]+/bin/postgres -D /srv/'
 sleep 1
+# A server killed with -9 leaves its dynamic shared memory behind; without this
+# the container's 64 MB /dev/shm fills up after a few hundred lab servers.
+rm -f /dev/shm/PostgreSQL.*
 rm -rf /srv/* && chown postgres:postgres /srv`;
 
 function parseShell(text) {
@@ -136,9 +148,10 @@ function parseFile(text) {
       examples.push(cur);
       continue;
     }
-    const m = /^--\s*@example\s+(\S+)(\s+error)?/.exec(line);
+    const m = /^--\s*@example\s+(\S+)((?:\s+(?:error|tek-tek))*)\s*$/.exec(line);
     if (m) {
-      cur = { id: m[1], expectError: !!m[2], lines: [] };
+      const flags = m[2].trim().split(/\s+/);
+      cur = { id: m[1], expectError: flags.includes("error"), oneByOne: flags.includes("tek-tek"), lines: [] };
       examples.push(cur);
     } else if (cur) cur.lines.push(line);
   }
@@ -147,7 +160,62 @@ function parseFile(text) {
   for (const e of examples) {
     while (e.lines.length && /^\s*(--.*)?$/.test(e.lines[e.lines.length - 1])) e.lines.pop();
   }
-  return examples.map((e) => ({ id: e.id, expectError: e.expectError, sql: e.lines.join("\n").trim() }));
+  return examples.map((e) => ({ id: e.id, expectError: e.expectError, oneByOne: !!e.oneByOne, sql: e.lines.join("\n").trim() }));
+}
+
+// Split a script into statements at top-level semicolons, skipping quoted
+// text, dollar-quoted bodies and comments. Each statement keeps its ";".
+function splitStatements(sql) {
+  const out = [];
+  let start = 0;
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i];
+    if (c === "-" && sql[i + 1] === "-") {
+      const nl = sql.indexOf("\n", i);
+      i = nl === -1 ? sql.length : nl;
+    } else if (c === "'" || c === '"') {
+      i++;
+      while (i < sql.length && sql[i] !== c) i++;
+    } else if (c === "$") {
+      const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
+      if (tag) {
+        const end = sql.indexOf(tag[0], i + tag[0].length);
+        i = end === -1 ? sql.length : end + tag[0].length - 1;
+      }
+    } else if (c === ";") {
+      out.push(sql.slice(start, i + 1).trim());
+      start = i + 1;
+    }
+  }
+  const rest = sql.slice(start).trim();
+  if (rest && !/^(--[^\n]*\s*)*$/.test(rest)) out.push(rest);
+  return out;
+}
+
+// Send one message and describe what came back: its results or its error.
+async function runOne(client, sql) {
+  const result = { results: [], error: null };
+  try {
+    const res = await client.query({ text: sql, rowMode: "array", types: rawText });
+    for (const r of Array.isArray(res) ? res : [res]) {
+      result.results.push({
+        command: r.command,
+        rowCount: r.rowCount,
+        fields: (r.fields ?? []).map((f) => f.name),
+        rows: r.rows ?? [],
+      });
+    }
+  } catch (e) {
+    // A failed multi-statement query is rolled back as a whole by the server.
+    result.error = {
+      message: e.message,
+      code: e.code ?? null,
+      position: e.position ? Number(e.position) : null,
+      detail: e.detail ?? null,
+      hint: e.hint ?? null,
+    };
+  }
+  return result;
 }
 
 // Return every value as PostgreSQL's own text output.
@@ -219,31 +287,26 @@ async function main() {
       }
       notices = [];
       const key = `${name}/${ex.id}`;
-      const result = { sql: ex.sql, results: [], notices: [], error: null };
-      try {
-        const res = await client.query({ text: ex.sql, rowMode: "array", types: rawText });
-        for (const r of Array.isArray(res) ? res : [res]) {
-          result.results.push({
-            command: r.command,
-            rowCount: r.rowCount,
-            fields: (r.fields ?? []).map((f) => f.name),
-            rows: r.rows ?? [],
-          });
+      let result;
+      if (ex.oneByOne) {
+        result = { sql: ex.sql, steps: [], results: [], notices: [], error: null };
+        for (const st of splitStatements(ex.sql)) {
+          notices = [];
+          const r = await runOne(client, st);
+          result.steps.push({ sql: st, ...r, notices });
         }
-      } catch (e) {
-        // A failed multi-statement query is rolled back as a whole by the server.
-        result.error = {
-          message: e.message,
-          code: e.code ?? null,
-          position: e.position ? Number(e.position) : null,
-          detail: e.detail ?? null,
-          hint: e.hint ?? null,
-        };
+      } else {
+        result = { sql: ex.sql, ...(await runOne(client, ex.sql)), notices: [] };
+        result.notices = notices;
       }
-      result.notices = notices;
       out.examples[key] = result;
-      const status = result.error ? `ERROR ${result.error.message}` : `${result.results.length} result(s)`;
-      const ok = !!result.error === ex.expectError;
+      const failed = result.steps ? result.steps.filter((st) => st.error) : result.error ? [result] : [];
+      const status = failed.length
+        ? `ERROR ${failed.map((f) => f.error.message).join(" | ")}`
+        : result.steps
+          ? `${result.steps.length} statement(s) one by one`
+          : `${result.results.length} result(s)`;
+      const ok = failed.length > 0 === ex.expectError;
       if (!ok) problems.push(`${key}: ${ex.expectError ? "expected an error, but it succeeded" : "unexpected " + status}`);
       console.log(`${ok ? "ok  " : "FAIL"} ${key}: ${status}`);
     }

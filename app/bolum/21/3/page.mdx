@@ -1,0 +1,115 @@
+export const metadata = {
+  title: "21.3 Rol Üyeliği",
+  description: "Grup rolleri ve üyelik: GRANT rol TO rol, INHERIT, SET ve ADMIN seçenekleri (PostgreSQL 16), SET ROLE ile oluşturulan nesnenin sahibi, session_user ve current_user, psql'de \\drg, rol özelliklerinin miras alınmaması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="21.3"
+  lead="Yetkileri kişilere tek tek vermek, ekip büyüdükçe yönetilemez hâle gelir. Bunun yerine yetkiler giriş yapamayan bir grup rolüne verilir, kişiler o grubun üyesi yapılır. Bir kişi ekibe girince tek bir GRANT, ayrılınca tek bir REVOKE yeter. PostgreSQL 16'dan beri her üyelik üç ayrı seçenek taşır: yetkileri miras almak, gruba geçebilmek ve grubu başkalarına verebilmek."
+/>
+
+<Senaryo>
+**Şifa Aile Sağlığı Merkezi**'nde doktorlar reçete yazar, hemşireler yalnızca hasta listesini görür. Merkeze bir stajyer hemşire geliyor, bir denetçi reçeteleri inceleyecek, başhekim ise yeni doktorların hesaplarını kendisi açmak istiyor ama reçeteleri okumamalı.
+</Senaryo>
+
+## Grup rolleri
+
+Grup rolleri `NOLOGIN`'dir; yalnızca yetki toplarlar. Kişiler `GRANT grup TO kişi` ile üye olur. psql'de `\drg` üyelikleri ve seçeneklerini listeler:
+
+<Komut id="21.3/kur" title="doktorlar, hemsireler ve üyeleri" caption="Varsayılan seçenekler: INHERIT ve SET. ADMIN yok." />
+
+Dr. Elif'e reçete tablosunda hiçbir yetki doğrudan verilmedi; doktorlar grubundan miras alıyor:
+
+<Komut id="21.3/doktor" title="dr_elif reçete yazıyor" />
+
+Hemşire Can hasta listesini görüyor, reçeteleri görmüyor:
+
+<Komut id="21.3/hemsire" title="hem_can" caption="hemsireler grubunda receteler yetkisi yok." />
+
+## SET ROLE
+
+Üye, `SET ROLE grup` ile oturumun geri kalanında grubun kimliğine geçebilir. Bu sırada oluşturduğu nesnelerin sahibi kendisi değil, grup olur:
+
+<Komut id="21.3/set-role" title="SET ROLE doktorlar" caption="session_user girişi yapan kişi, current_user yetkilerin kontrol edildiği rol." />
+
+Bu fark önemlidir: kisisel_not'un sahibi dr_elif olduğu için Elif ayrılıp rolü silinmek istendiğinde sorun çıkarır (21.4). vardiya_notu grubun nesnesidir; Elif'ten sonra gelen doktorlar da onu yönetebilir. Ortak nesneleri grup kimliğiyle oluştur.
+
+Üye olmayan biri gruba geçemez:
+
+<Komut id="21.3/set-yok" title="hem_can, SET ROLE doktorlar" />
+
+## Üyelik seçenekleri
+
+PostgreSQL 16'dan beri her üyelik üç ayrı seçenek taşır:
+
+- **INHERIT:** grubun yetkileri üyeye kendiliğinden geçer.
+- **SET:** üye, `SET ROLE` ile gruba geçebilir.
+- **ADMIN:** üye, grubu başkalarına verebilir ve geri alabilir.
+
+Stajyer hemşire için `INHERIT FALSE`: yetkiler kendiliğinden gelmez, ancak bilerek gruba geçince kullanılır:
+
+<Komut id="21.3/inherit-false" title="WITH INHERIT FALSE" caption="Önce reddedildi; SET ROLE'den sonra okuyabildi." />
+
+Denetçi için `SET FALSE`: reçeteleri okuyabilir ama grubun kimliğine geçip onun adına tablo oluşturamaz, nesnelerinin sahibi gibi davranamaz:
+
+<Komut id="21.3/set-false" title="WITH SET FALSE" />
+
+Şimdiki üyelikler:
+
+<Komut id="21.3/drg" title="\drg" />
+
+## ADMIN: grubu başkasına vermek
+
+Elif, yeni gelen Dr. Onur'u gruba eklemeye çalışıyor:
+
+<Komut id="21.3/admin-yok" title="dr_elif, GRANT doktorlar TO dr_onur" />
+
+Başhekim hesapları yönetecek ama reçeteleri okumayacak: yalnızca ADMIN.
+
+<Komut id="21.3/admin" title="WITH ADMIN TRUE, INHERIT FALSE, SET FALSE" caption="Dr. Onur'u gruba ekledi; reçeteleri kendisi okuyamıyor." />
+
+Üç seçeneğin birbirinden ayrı olması, "hesap yöneten" ile "veriyi gören" kişiyi ayırmayı sağlar. PostgreSQL 15 ve öncesinde SET seçeneği yoktu, miras da üyelik başına değil rol başına (`NOINHERIT` özelliğiyle) ayarlanıyordu; bu ayrım bu kadar ince yapılamıyordu.
+
+<Tuzak>
+**Rol özellikleri miras alınmaz.** Yalnızca nesne yetkileri (SELECT, INSERT...) miras alınır. LOGIN, SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS gibi özellikler (21.2) üyeye geçmez. Elif'i CREATEDB özellikli yonetim grubuna ekleyelim:
+
+<Komut id="21.3/ozellik" title="yonetim CREATEDB, dr_elif üye" caption="pg_has_role üyeliği doğruluyor; veritabanı yine de oluşturulamıyor." />
+
+Özellik ancak gruba geçince kullanılır:
+
+<Komut id="21.3/ozellik-set" title="SET ROLE yonetim" caption="Veritabanının sahibi de grup oldu." />
+
+Bu bilerek böyledir: güçlü özellikler yalnızca açıkça o role geçildiğinde kullanılsın diye. Süper kullanıcı grubu yaratıp birini ona üye yapmak, o kişiyi her an süper kullanıcı olabilecek hâle getirir; SET seçeneğini bu gözle düşün.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Yetkileri NOLOGIN grup rollerine ver, kişileri `GRANT grup TO kişi` ile üye yap. Ekibe giriş ve çıkış tek komuttur.
+- Her üyelikte üç ayrı seçenek var (PostgreSQL 16+): INHERIT yetkileri kendiliğinden verir, SET gruba geçmeye izin verir, ADMIN grubu başkasına vermeye izin verir. Varsayılan INHERIT ve SET.
+- `SET ROLE grup` sonrasında oluşturulan nesnenin sahibi gruptur; ortak nesneleri böyle oluştur. session_user giriş yapan kişiyi, current_user yetkisi kontrol edilen rolü gösterir.
+- ADMIN, INHERIT ve SET olmadan verilirse kişi grubu yönetir ama grubun verisini göremez.
+- Rol özellikleri (CREATEDB, SUPERUSER...) miras alınmaz; yalnızca SET ROLE ile kullanılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Grup rolü nedir, neden kullanılır?"**
+
+"PostgreSQL'de grup ayrı bir kavram değildir; giriş yapamayan (NOLOGIN) bir roldür. Yetkiler bu role verilir, kişiler GRANT grup TO kişi ile üye yapılır ve varsayılan olarak grubun yetkilerini miras alır. Yeni gelen biri için yetkileri tek tek vermek yerine tek bir GRANT, ayrılan biri için tek bir REVOKE yeter; kimin neye erişebildiği de grup üzerinden okunur. psql'de \drg üyelikleri gösterir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir kullanıcı grubun üyesi ama tabloya 'permission denied' alıyor. Neye bakarsın?"**
+
+"\drg ile üyeliğin seçeneklerine bakarım. INHERIT yoksa yetkiler kendiliğinden gelmez; kullanıcı SET ROLE ile gruba geçmelidir ya da üyelik INHERIT TRUE ile yeniden verilmelidir. Üyelik dolaylıysa zincirdeki her halkada INHERIT olduğunu kontrol ederim. pg_has_role(kullanıcı, grup, 'USAGE') miras alınan yetkiyi, 'MEMBER' ise yalnızca üyeliği doğrular. Sonra yetkinin gerçekten gruba verildiğini \dp ile kontrol ederim; şemada USAGE yetkisi eksikse tablo yetkisi tek başına yetmez. Kullanıcının istediği şey CREATE DATABASE gibi bir rol özelliğiyse bilirim ki özellikler miras alınmaz; SET ROLE gerekir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Klinik, banka gibi hassas veri tutan bir kurumda rol hiyerarşisini nasıl tasarlarsın?"**
+
+"Yetkileri işlevsel grup rollerine veririm: okuma, yazma, şema sahibi, işletim. Kişiler yalnızca gruplara üye olur; doğrudan nesne yetkisi almaz. Nesnelerin sahibi giriş yapamayan bir sahip rolüdür; şema değişikliklerini yapanlar ona SET ile geçer, böylece kişi ayrılınca sahipsiz nesne kalmaz. Hesap yöneten kişilere grubu yalnızca ADMIN TRUE, INHERIT FALSE, SET FALSE ile veririm; hesap açabilirler ama veriyi göremezler. Denetçi gibi yalnızca okuması gerekenlere SET FALSE veririm. Güçlü özellikleri taşıyan rollere üyeliği INHERIT FALSE ile verir ve SET ROLE'ü log'larım; böylece yetkili işlemler bilinçli bir geçişle ve izlenerek yapılır. Üyelikleri pg_auth_members'tan düzenli olarak denetler, kod olarak yönetirim."
+</Mulakat>
+
+<Kaynak page="role-membership.html" label="21.3 Role Membership" />
+
+<Gezinti id="21.3" />

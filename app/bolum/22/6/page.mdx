@@ -1,0 +1,103 @@
+export const metadata = {
+  title: "22.6 Tablespace'ler",
+  description: "CREATE TABLESPACE ile veriyi başka bir dizine koymak, pg_tblspc bağlantısı, tabloyu tablespace'e yerleştirmek, tablespace üzerinde CREATE yetkisi, ALTER TABLE ... SET TABLESPACE ile taşımak ve aldığı kilit, boş olmayan tablespace'in silinememesi ve dizini kaybolan bir tablespace; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="22.6"
+  lead="Varsayılan olarak bütün tablolar ve indeksler veri dizininin (18.2) içinde durur. Tablespace, PostgreSQL'e veri koyabileceği başka bir dizin tanıtmaktır: örneğin büyük ama yavaş bir diskte ya da hızlı bir SSD'de. Hangi tablonun nerede duracağını sen seçersin. Ama o dizin artık kümenin bir parçasıdır; ayrı bir depo gibi davranmaz."
+/>
+
+<Senaryo>
+**Gülüş Diş Kliniği** yıllardır hastaların röntgen kayıtlarını aynı sunucuda tutuyor. Ana disk dolmak üzere. Sunucuya büyük ve ucuz bir disk takıldı; eski röntgenler oraya gidecek, randevular hızlı diskte kalacak.
+</Senaryo>
+
+<Komut id="22.6/kur" title="Yeni kümede hazır olan tablespace'ler" caption="Location boş: ikisi de veri dizininin içinde." />
+
+Her kümede iki tablespace hazır gelir: **pg_default** (veri dizinindeki `base/`, tabloların varsayılan yeri) ve **pg_global** (`global/`, roller ve veritabanı listesi gibi kümeye ait kataloglar).
+
+## CREATE TABLESPACE
+
+Yeni diskteki dizin önceden var olmalı, boş olmalı ve sahibi sunucuyu çalıştıran işletim sistemi kullanıcısı (postgres) olmalı:
+
+<Komut id="22.6/olustur" title="CREATE TABLESPACE arsiv" caption="pg_tblspc içinde, tablespace'in OID'siyle adlandırılmış bir sembolik bağlantı." />
+
+PostgreSQL veri dizinindeki `pg_tblspc/` altına, yeni dizini gösteren bir bağlantı koyar. Sunucu dosyalara bu bağlantı üzerinden ulaşır. Dizini PostgreSQL oluşturmaz:
+
+<Komut id="22.6/yok" title="Olmayan bir dizin" caption="Önce mkdir, sonra sahibini postgres yapmak (chown) gerekir." />
+
+`CREATE TABLESPACE` yalnızca süper kullanıcı tarafından çalıştırılabilir ve bir işlemin içinde çalışmaz; tek başına çalıştırılır (4.0).
+
+## Tabloyu tablespace'e koymak
+
+`TABLESPACE` verilmeyen tablo pg_default'a gider:
+
+<Komut id="22.6/tablo" title="İki tablo, iki yer" caption="randevular veri dizininde (base/), rontgenler yeni diskte (pg_tblspc/)." />
+
+`pg_relation_filepath` tablonun dosyasının veri dizinine göre yolunu verir. Yolda `PG_19_...` alt dizini, PostgreSQL sürümüne özeldir; aynı dizini farklı sürümler (örneğin yükseltme sırasında) karışmadan kullanabilir.
+
+Bir tabloyu bir tablespace'e koymak, o tablespace üzerinde **CREATE** yetkisi ister. Tablespace'ler de roller gibi kümeye aittir (21.1):
+
+<Komut id="22.6/yetki" title="hekim arsiv'e tablo açmayı deniyor" />
+
+<Komut id="22.6/yetki-ver" title="GRANT CREATE ON TABLESPACE" caption="spcacl'de hekim=C: tablespace üzerinde CREATE yetkisi." />
+
+Her tabloda `TABLESPACE` yazmak yerine `default_tablespace` ayarı (oturum, rol ya da veritabanı düzeyinde, 19.1) yeni tabloların varsayılan yerini değiştirir. Büyük sıralamaların geçici dosyaları için de `temp_tablespaces` vardır.
+
+## Var olan tabloyu taşımak
+
+<Komut id="22.6/tasi" title="ALTER TABLE ... SET TABLESPACE" caption="Taşıma sürerken tabloda en güçlü kilit: AccessExclusiveLock." />
+
+<Tuzak>
+**Taşıma tabloyu kilitler.** `SET TABLESPACE` tablonun bütün dosyalarını yeni diske kopyalar ve kopyalama bitene kadar **ACCESS EXCLUSIVE** kilit tutar: o sürede tablodan okuma bile yapılamaz. Birkaç yüz GB'lık bir tabloda bu dakikalar, saatler demektir. İndeksler tabloyla birlikte taşınmaz; her biri ayrıca `ALTER INDEX ... SET TABLESPACE` ile taşınır ve onlar da kilit alır. Büyük taşımaları bakım penceresinde yap ve öncesinde boyutu `pg_total_relation_size` ile ölç.
+</Tuzak>
+
+## DROP TABLESPACE
+
+İçinde nesne olan bir tablespace silinemez:
+
+<Komut id="22.6/sil" title="DROP TABLESPACE arsiv" />
+
+Önce tablolar başka yere taşınır ya da silinir. Tablespace'in her veritabanında boşaltılması gerekir; hata yalnızca "boş değil" der, hangi veritabanında ne kaldığını söylemez:
+
+<Komut id="22.6/sil-bos" title="Boşalt, sonra sil" caption="pg_tblspc'deki bağlantı da kaldırıldı." />
+
+<Tuzak>
+**Tablespace bir yedek ya da ayrı bir depo değildir.** Tablespace dizinindeki dosyalar, onları tanımlayan katalog bilgisi ve WAL kaydı olmadan işe yaramaz; o disk başka bir sunucuya takılarak okunamaz. Tersi de geçerli: disk kaybolursa küme bozulur. Sunucu kapalıyken tablespace dizini boşaltılmış gibi davranalım:
+
+<Komut id="22.6/kayip" title="Disk gitti" caption="Katalog tabloyu tanıyor ama dosyası yok." />
+
+Bu yüzden tablespace dizinini veri dizini kadar güvenilir bir diske koy ve yedeklemeye dahil et; fiziksel yedek (pg_basebackup) tablespace'leri de alır. Geçici bir USB diske, ağ üzerinden bağlanan güvenilmez bir dizine ya da RAM diske tablespace kurma. Tablespace bir kota aracı da değildir: bir role ya da veritabanına alan sınırı koymaz.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Tablespace, PostgreSQL'e veri koyabileceği başka bir dizin tanıtır; veri dizinindeki `pg_tblspc/` altında bir bağlantı olarak durur. Hazır olanlar pg_default ve pg_global.
+- Dizin önceden var, boş ve postgres'e ait olmalı. CREATE TABLESPACE süper kullanıcı ister ve tek başına çalıştırılır.
+- Bir tabloyu tablespace'e koymak için o tablespace üzerinde CREATE yetkisi gerekir; `default_tablespace` ve `temp_tablespaces` varsayılanı değiştirir.
+- `ALTER TABLE ... SET TABLESPACE` dosyaları kopyalar ve bitene kadar ACCESS EXCLUSIVE kilit tutar; indeksler ayrıca taşınır.
+- Tablespace kümenin parçasıdır: disk kaybolursa küme bozulur. Yedek, ayrı depo ya da kota aracı değildir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Tablespace nedir, ne zaman kullanılır?"**
+
+"Tablespace, PostgreSQL'in veri dosyalarını koyabileceği, veri dizini dışındaki bir dizindir. CREATE TABLESPACE ile dizin tanıtılır, sonra tablo ya da indeks oluştururken TABLESPACE ile ya da ALTER TABLE ... SET TABLESPACE ile oraya yerleştirilir. Genellikle ana disk dolduğunda ya da sık kullanılan verileri hızlı bir diske, az kullanılan büyük verileri ucuz bir diske koymak için kullanılır. Her kümede pg_default ve pg_global hazır gelir. Tablespace kümenin bir parçasıdır; ayrı bir yedek ya da başka sunucuya taşınabilen bir depo değildir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Üretimde 300 GB'lık bir tabloyu yeni bir diske taşıman istendi. Nasıl yaparsın?"**
+
+"ALTER TABLE ... SET TABLESPACE tablonun dosyalarını kopyalar ve kopyalama bitene kadar ACCESS EXCLUSIVE kilit tutar; okumalar da bekler. 300 GB'da bu uzun bir kesinti demek. Önce pg_total_relation_size ile tablonun ve indekslerinin boyutunu, yeni diskin hızını ölçerim ve deneme ortamında süreyi görürüm. Kesinti kabul edilebiliyorsa bakım penceresinde tabloyu ve indeksleri ayrı ayrı taşırım, lock_timeout koyarak uzun süren bir sorgunun arkasında beklemesini önlerim. Kesinti kabul edilemiyorsa yeni tablespace'te yeni bir tablo oluşturup mantıksal replikasyonla ya da pg_repack gibi bir araçla veriyi arka planda kopyalar, kısa bir kilitle yer değiştiririm. Taşıma sırasında WAL üretimi de artar; replikaların gecikmesini izlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip, disk dolduğu için yeni bir tablespace açıp bazı tabloları ağ üzerinden bağlanan bir depolamaya taşımak istiyor. Neyi kontrol edersin?"**
+
+"Önce tablespace'in kümenin bir parçası olduğunu hatırlatırım: o depolama erişilemez olursa tablolar okunamaz, checkpoint ve kurtarma da sorun yaşar; yani kümenin kullanılabilirliği en zayıf diske bağlı olur. Depolamanın fsync'i doğru uyguladığını, gecikmesini ve sunucu yeniden başlarken veri dizininden önce bağlandığını kontrol ederim. Yedekleme tarafında pg_basebackup'ın tablespace'leri de aldığını, geri yüklemede --tablespace-mapping ile yeni yollara eşlemeyi ve replikalarda aynı dizinlerin bulunması gerektiğini plana koyarım. Sonra asıl soruyu sorarım: sorun gerçekten tablespace ile mi çözülmeli? Belki eski veriyi bölümlendirip (partitioning) arşive almak, silmek ya da ana diski büyütmek daha basit ve güvenlidir. Tablespace sayısını az tutar, her birini izleme ve runbook'lara eklerim."
+</Mulakat>
+
+<Kaynak page="manage-ag-tablespaces.html" label="22.6 Tablespaces" />
+
+<Gezinti id="22.6" />

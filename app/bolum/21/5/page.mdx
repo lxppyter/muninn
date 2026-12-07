@@ -1,0 +1,119 @@
+export const metadata = {
+  title: "21.5 Ön Tanımlı Roller",
+  description: "PostgreSQL'in hazır rolleri: pg_read_all_data ve pg_write_all_data, satır düzeyi güvenliğin pg_read_all_data'yı da durdurması, pg_monitor ile süper kullanıcı olmadan izleme, pg_signal_backend ve süper kullanıcı sınırı, pg_maintain ile bakım; sunucu dosyalarına erişen tehlikeli roller; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="21.5"
+  lead="Bazı işler süper kullanıcı yetkisi ister gibi görünür: bütün tabloları okumak, başkalarının sorgularını izlemek, takılan bir sorguyu durdurmak, bakım yapmak. PostgreSQL bunlar için hazır roller getirir. Bir role bunların üyeliğini vermek (21.3), o işi süper kullanıcı vermeden yaptırmanın yoludur."
+/>
+
+<Senaryo>
+**Demir Oto Servis** şubelerinin iş emirlerini tek bir veritabanında tutuyor. Muhasebe bütün şubelerin raporunu istiyor, izleme aracı açık sorguları görmeli, vardiya şefi takılan sorguları durdurabilmeli, gece çalışan bakım işi tabloları VACUUM'lamalı. Hiçbiri süper kullanıcı olmayacak. Ustalar ise yalnızca kendi şubelerinin iş emirlerini görüyor.
+</Senaryo>
+
+## Hazır roller
+
+Her kümede `pg_` ile başlayan roller hazır gelir (21.1). Giriş yapamazlar; yalnızca üye olunur:
+
+<Komut id="21.5/kur" title="Ön tanımlı roller" />
+
+En sık kullanılanlar:
+
+| Rol | Ne verir |
+|---|---|
+| `pg_read_all_data` | Her tabloyu okumak |
+| `pg_write_all_data` | Her tabloya yazmak |
+| `pg_monitor` | İzleme görünümlerinin tamamı |
+| `pg_signal_backend` | Başkasının sorgusunu durdurmak |
+| `pg_maintain` | VACUUM, ANALYZE, REINDEX |
+| `pg_use_reserved_connections` | Ayrılmış bağlantılar (19.3) |
+| `pg_checkpoint` | CHECKPOINT komutu |
+
+## pg_read_all_data
+
+Muhasebenin rapor hesabı şu an hiçbir şeyi okuyamıyor:
+
+<Komut id="21.5/yetkisiz" title="rapor, yetki yok" caption="Tabloya gelmeden şemada durdu: şema için de USAGE yetkisi gerekir." />
+
+Her şema ve her tablo için ayrı GRANT yazmak yerine:
+
+<Komut id="21.5/read-all" title="GRANT pg_read_all_data TO rapor" caption="Şema yetkisi de, tablo yetkisi de gerekmedi." />
+
+pg_read_all_data, sonradan oluşturulacak tablolar dahil her şemada SELECT ve USAGE yetkisi varmış gibi davranır. Yalnızca okur:
+
+<Komut id="21.5/read-all-yazamaz" title="rapor UPDATE deniyor" />
+
+Yazma için ayrı bir rol vardır: `pg_write_all_data` (INSERT, UPDATE, DELETE). İkisi de **tablo yetkileriyle** ilgilidir; fonksiyon çalıştırmak, nesne oluşturmak ya da DDL vermez.
+
+<Tuzak>
+**pg_read_all_data satır düzeyi güvenliği aşmaz.** Ustalar yalnızca kendi şubelerinin iş emirlerini görsün diye tabloya satır düzeyi güvenlik (RLS, 5.10) konuyor. Politika yalnızca usta için yazıldı:
+
+<Komut id="21.5/rls" title="RLS açıldıktan sonra" caption="Usta kendi şubesini görüyor; rapor hiçbir satır görmüyor. BYPASSRLS ile hepsini." />
+
+RLS açık bir tabloda, kendisi için politika olmayan bir rol **hiçbir satırı** göremez; hata da almaz, yalnızca boş sonuç döner. pg_read_all_data bunu değiştirmez. Rapor hesabı ya kendi politikasını almalı ya da BYPASSRLS özelliğini (21.2). Bütün tabloları okuyan bir rapor rolü kurarken RLS kullanılan tabloları ayrıca kontrol et; "0 satır" sessiz bir hatadır, rapor yanlış ama hatasız çıkar.
+</Tuzak>
+
+## pg_monitor: süper kullanıcı olmadan izlemek
+
+İzleme aracının rolü pg_stat_activity'ye bakıyor. Başka bir kullanıcının oturumunu görebiliyor ama ayrıntısını göremiyor:
+
+<Komut id="21.5/monitor" title="Önce ve sonra GRANT pg_monitor" caption="Önce durum boş, sorgu '<insufficient privilege>'; sonra hepsi görünüyor." />
+
+pg_monitor üç rolü birleştirir: `pg_read_all_settings` (bütün ayarlar), `pg_read_all_stats` (bütün istatistik görünümleri) ve `pg_stat_scan_tables` (bazı izleme fonksiyonları). İzleme araçları (Prometheus exporter'ları, pgwatch gibi) için doğru rol budur; onlara süper kullanıcı verme.
+
+## pg_signal_backend: takılan sorguyu durdurmak
+
+Vardiya şefine pg_signal_backend verildi. Bir usta ile postgres'in birer uzun sorgusu çalışıyor:
+
+<Komut id="21.5/signal" title="İki sorguyu iptal etmek" caption="Ustanın sorgusu iptal edildi (son satır, ustanın ekranından). Süper kullanıcının sorgusuna dokunamadı." />
+
+`pg_cancel_backend(pid)` yalnızca o anki sorguyu durdurur, `pg_terminate_backend(pid)` oturumu tamamen kapatır (21.2). Süper kullanıcıların oturumları bu rolle durdurulamaz; böylece şef yönetici işlemlerini kesemez.
+
+## pg_maintain: bakım
+
+PostgreSQL 17'den beri bakım komutları için ayrı bir rol var. Bakım işinin rolü, sahibi olmadığı bir tabloyu VACUUM'lamaya çalışıyor:
+
+<Komut id="21.5/maintain-yok" title="Yetkisiz VACUUM" caption="Hata değil, uyarı: tablo atlandı ve komut 'VACUUM' diyerek başarılı gibi bitti." />
+
+<Komut id="21.5/maintain" title="GRANT pg_maintain TO bakimci" />
+
+pg_maintain; VACUUM, ANALYZE, CLUSTER, REINDEX, REFRESH MATERIALIZED VIEW ve LOCK TABLE izni verir, her tablo için. Tek tek tablolara vermek için `GRANT MAINTAIN ON tablo` da vardır (5.9). Yetkisiz VACUUM'un hata değil uyarı vermesine dikkat et: bakım betiği başarılı görünür ama hiçbir şey yapmamış olabilir.
+
+## Dikkatli verilmesi gerekenler
+
+- **`pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`:** sunucu makinesindeki dosyaları okumak, yazmak ve işletim sistemi komutu çalıştırmak (COPY ile). Bunlar, postgres işletim sistemi kullanıcısının yapabildiği her şeyi yapmak demektir; pratikte süper kullanıcıya eşittir.
+- **`pg_write_all_data`:** her tabloya yazmak; yanlış bir UPDATE bütün veritabanını etkiler.
+- **`pg_database_owner`:** özel bir roldür; üyesi her veritabanında o veritabanının sahibidir. Kimse elle üye yapılamaz.
+
+## Akılda kalsın
+
+<Ozet>
+- Hazır roller süper kullanıcı gerektiren işleri parça parça devretmeyi sağlar: okumak (pg_read_all_data), izlemek (pg_monitor), sorgu durdurmak (pg_signal_backend), bakım (pg_maintain).
+- pg_read_all_data her şemada ve gelecekteki tablolarda okur ama RLS'yi aşmaz: politikası olmayan tabloda hatasız 0 satır döner. Gerekirse BYPASSRLS ya da politika ver.
+- İzleme araçlarına süper kullanıcı değil pg_monitor ver; yoksa sorgu metinleri `<insufficient privilege>` görünür.
+- pg_signal_backend süper kullanıcı oturumlarını durduramaz.
+- Yetkisiz VACUUM hata değil uyarı verir ve tabloyu atlar. pg_read_server_files ve benzerleri süper kullanıcıya eşittir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir izleme aracına süper kullanıcı vermeden pg_stat_activity'yi tam göstermek için ne yaparsın?"**
+
+"Aracın rolüne pg_monitor rolünün üyeliğini veririm: GRANT pg_monitor TO izleme. pg_monitor; pg_read_all_settings, pg_read_all_stats ve pg_stat_scan_tables rollerini birleştirir. Bu olmadan araç başka kullanıcıların oturumlarını görür ama sorgu metni `<insufficient privilege>` olarak, durum boş görünür. Süper kullanıcı vermek gereksizdir ve tehlikelidir; aracın parolası sızarsa bütün sunucu ele geçer."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_read_all_data verdiğin rapor hesabı bazı tablolarda hiç satır görmüyor, hata da almıyor. Neden?"**
+
+"O tablolarda büyük ihtimalle satır düzeyi güvenlik açıktır. RLS açık bir tabloda politikası olmayan bir rol hiçbir satırı göremez ve bu hata değil boş sonuç olarak döner; pg_read_all_data bunu değiştirmez. pg_class'ta relrowsecurity ile hangi tablolarda RLS açık olduğunu, pg_policies ile kimin için politika olduğunu kontrol ederim. Rapor hesabı her şeyi görmeliyse ona BYPASSRLS veririm; yalnızca bir kısmını görmeliyse kendisi için bir politika yazarım. Raporların sessizce eksik çıkmaması için RLS'li tablolardaki satır sayılarını bir kontrol sorgusuyla karşılaştırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir operasyon ekibinin günlük işlerini süper kullanıcı olmadan yapabileceği bir yetki modeli tasarla."**
+
+"İşleri ayırır, her birine bir grup rolü tanımlarım ve hazır rolleri bu gruplara veririm. İzleme grubu pg_monitor alır. Nöbetçi grubu pg_monitor ve pg_signal_backend alır; takılan sorguyu iptal edebilir ama süper kullanıcı oturumlarına dokunamaz. Bakım grubu pg_maintain ve gerekirse pg_checkpoint alır. Raporlama grubu pg_read_all_data alır; RLS'li tablolar için BYPASSRLS'i bilinçli olarak ayrı değerlendiririm. pg_write_all_data'yı ve sunucu dosyalarına erişen rolleri kimseye kalıcı vermem; bunlar süper kullanıcıya eşittir. Kişiler bu gruplara üye olur, güçlü olanlara INHERIT FALSE ile üye yapıp SET ROLE'ü log'larım. Süper kullanıcı hesabını yalnızca acil durum ve sürüm yükseltme gibi işlere, kayıtlı ve izlenen bir prosedürle ayırırım."
+</Mulakat>
+
+<Kaynak page="predefined-roles.html" label="21.5 Predefined Roles" />
+
+<Gezinti id="21.5" />

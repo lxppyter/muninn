@@ -10,6 +10,7 @@ interface Result {
 }
 interface Example {
   sql: string;
+  steps?: (Part & { sql: string })[];
   results: Result[];
   notices: { severity: string; message: string }[];
   error: {
@@ -78,6 +79,105 @@ function commandTag(r: Result) {
   return r.command;
 }
 
+interface Part {
+  sql: string;
+  results: Result[];
+  notices: { severity: string; message: string }[];
+  error: Example["error"];
+}
+
+// What one message sent to the server gave back: command tags, notices,
+// result tables or the error.
+function Output({ sql, results, notices, error }: Part) {
+  const shown = results.filter((r) => r.fields.length > 0 || results.length === 1);
+  const tags = results.filter((r) => r.fields.length === 0).map(commandTag);
+  return (
+    <>
+      {tags.length > 0 && !error && (
+        <div className="mb-2 font-mono text-[12.5px] text-muted">{tags.join("   ·   ")}</div>
+      )}
+
+      {notices.map((n, i) => (
+        <pre
+          key={i}
+          className="mb-2 break-words rounded border border-[#f5b97155] bg-[#f5b9710f] px-3 py-2 font-mono text-[12.5px] whitespace-pre-wrap text-tk-qident"
+        >
+          {n.severity}: {n.message}
+        </pre>
+      ))}
+
+      {error && (
+        <pre className="rounded border border-danger/50 bg-danger/10 px-3 py-2 font-mono text-[12.5px] break-words whitespace-pre-wrap text-danger">
+          ERROR: {error.message}
+          {error.position ? <ErrorLine sql={sql} position={error.position} /> : null}
+          {error.detail ? "\nDETAIL:  " + error.detail : ""}
+          {error.hint ? "\nHINT:  " + error.hint : ""}
+        </pre>
+      )}
+
+      {!error &&
+        shown
+          .filter((r) => r.fields.length > 0)
+          .map((r, i) => (
+            <div key={i} className="mb-1">
+              {/* Wide results on narrow screens: one record per block, like psql's \x expanded mode. */}
+              {r.fields.length > 2 && (
+                <div className={`space-y-2 ${r.fields.length > MAX_TABLE_COLUMNS ? "" : "md:hidden"}`}>
+                  {r.rows.length === 0 && <div className="font-mono text-[12px] text-muted">{r.fields.join(" | ")}</div>}
+                  {r.rows.map((row, k) => (
+                    <div key={k} className="rounded border border-rule/60 font-mono text-[12.5px]">
+                      <div className="border-b border-rule/60 px-3 py-1 text-[10.5px] text-muted">-[ KAYIT {k + 1} ]-</div>
+                      {row.map((v, j) => (
+                        <div key={j} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-3 py-1">
+                          <span className="break-words text-muted">{r.fields[j]}</span>
+                          <span className="break-words whitespace-pre-wrap text-pale">
+                            <Value v={v} />
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <table
+                className={`w-full table-auto border-collapse font-mono text-[13px] ${r.fields.length > MAX_TABLE_COLUMNS ? "hidden" : r.fields.length > 2 ? "hidden md:table" : ""}`}
+              >
+                <thead>
+                  <tr>
+                    {r.fields.map((f, j) => (
+                      <th
+                        key={j}
+                        className="border-b border-rule px-3 py-1.5 text-left align-bottom font-normal whitespace-nowrap text-muted"
+                      >
+                        {f}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.rows.map((row, k) => (
+                    <tr key={k}>
+                      {row.map((v, j) => (
+                        <td
+                          key={j}
+                          className="border-b border-rule/40 px-3 py-1.5 align-top break-words whitespace-pre-wrap text-pale"
+                        >
+                          <Value v={v} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-1 font-mono text-[11px] text-muted">
+                ({r.rows.length} satır)
+              </div>
+            </div>
+          ))}
+    </>
+  );
+}
+
 export function Sql({
   id,
   title,
@@ -97,8 +197,11 @@ export function Sql({
       </div>
     );
   }
-  const shown = ex.results.filter((r) => r.fields.length > 0 || ex.results.length === 1);
-  const tags = ex.results.filter((r) => r.fields.length === 0).map(commandTag);
+  const steps = ex.steps;
+  const failed = steps ? steps.filter((st) => st.error).length : ex.error ? 1 : 0;
+  const total = steps ? steps.length : 1;
+  const mark = failed === 0 ? "✓" : failed === total ? "✕" : "!";
+  const markColor = failed === 0 ? "text-tk-string" : failed === total ? "text-danger" : "text-tk-qident";
 
   return (
     <figure className="not-prose my-7 overflow-hidden rounded-lg border border-rule bg-raised">
@@ -107,6 +210,7 @@ export function Sql({
           <div className="flex items-center justify-between px-4 pt-3 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
             <span>
               <span className="text-signal">●</span> Sorgu{title ? ` · ${title}` : ""}
+              {steps && <span className="ml-2 rounded border border-rule px-1.5 py-0.5 text-[9.5px] text-pale">tek tek çalıştırıldı</span>}
             </span>
             <CopyButton text={ex.sql} />
           </div>
@@ -116,91 +220,21 @@ export function Sql({
 
       <div className="bg-[#0f1013] px-4 py-3">
         <div className="mb-2 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
-          <span className={ex.error ? "text-danger" : "text-tk-string"}>{ex.error ? "✕" : "✓"}</span>
+          <span className={markColor}>{mark}</span>
           PostgreSQL {PG_VERSION} çıktısı
         </div>
-
-        {tags.length > 0 && !ex.error && (
-          <div className="mb-2 font-mono text-[12.5px] text-muted">{tags.join("   ·   ")}</div>
-        )}
-
-        {ex.notices.map((n, i) => (
-          <pre
-            key={i}
-            className="mb-2 break-words rounded border border-[#f5b97155] bg-[#f5b9710f] px-3 py-2 font-mono text-[12.5px] whitespace-pre-wrap text-tk-qident"
-          >
-            {n.severity}: {n.message}
-          </pre>
-        ))}
-
-        {ex.error && (
-          <pre className="rounded border border-danger/50 bg-danger/10 px-3 py-2 font-mono text-[12.5px] break-words whitespace-pre-wrap text-danger">
-            ERROR: {ex.error.message}
-            {ex.error.position ? <ErrorLine sql={ex.sql} position={ex.error.position} /> : null}
-            {ex.error.detail ? "\nDETAIL:  " + ex.error.detail : ""}
-            {ex.error.hint ? "\nHINT:  " + ex.error.hint : ""}
-          </pre>
-        )}
-
-        {!ex.error &&
-          shown
-            .filter((r) => r.fields.length > 0)
-            .map((r, i) => (
-              <div key={i} className="mb-1">
-                {/* Wide results on narrow screens: one record per block, like psql's \x expanded mode. */}
-                {r.fields.length > 2 && (
-                  <div className={`space-y-2 ${r.fields.length > MAX_TABLE_COLUMNS ? "" : "md:hidden"}`}>
-                    {r.rows.length === 0 && <div className="font-mono text-[12px] text-muted">{r.fields.join(" | ")}</div>}
-                    {r.rows.map((row, k) => (
-                      <div key={k} className="rounded border border-rule/60 font-mono text-[12.5px]">
-                        <div className="border-b border-rule/60 px-3 py-1 text-[10.5px] text-muted">-[ KAYIT {k + 1} ]-</div>
-                        {row.map((v, j) => (
-                          <div key={j} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-3 py-1">
-                            <span className="break-words text-muted">{r.fields[j]}</span>
-                            <span className="break-words whitespace-pre-wrap text-pale">
-                              <Value v={v} />
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <table
-                  className={`w-full table-auto border-collapse font-mono text-[13px] ${r.fields.length > MAX_TABLE_COLUMNS ? "hidden" : r.fields.length > 2 ? "hidden md:table" : ""}`}
-                >
-                  <thead>
-                    <tr>
-                      {r.fields.map((f, j) => (
-                        <th
-                          key={j}
-                          className="border-b border-rule px-3 py-1.5 text-left align-bottom font-normal whitespace-nowrap text-muted"
-                        >
-                          {f}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {r.rows.map((row, k) => (
-                      <tr key={k}>
-                        {row.map((v, j) => (
-                          <td
-                            key={j}
-                            className="border-b border-rule/40 px-3 py-1.5 align-top break-words whitespace-pre-wrap text-pale"
-                          >
-                            <Value v={v} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="mt-1 font-mono text-[11px] text-muted">
-                  ({r.rows.length} satır)
-                </div>
+        {steps ? (
+          steps.map((st, i) => (
+            <div key={i} className={i > 0 ? "mt-3 border-t border-rule/40 pt-3" : ""}>
+              <div className="mb-1.5 truncate font-mono text-[11px] text-muted">
+                {i + 1}. {st.sql.split("\n")[0]}
               </div>
-            ))}
+              <Output {...st} />
+            </div>
+          ))
+        ) : (
+          <Output sql={ex.sql} results={ex.results} notices={ex.notices} error={ex.error} />
+        )}
       </div>
       {caption && (
         <figcaption className="border-t border-rule px-4 py-2.5 text-[0.92rem] leading-relaxed text-muted">

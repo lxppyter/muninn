@@ -1,0 +1,155 @@
+export const metadata = {
+  title: "4.0 SQL Kutularını Okumak",
+  description: "Sitedeki SQL kutularını okumak ve kendi istemcinde çalıştırmak için mini ders: kutunun parçaları, sayfadaki kutuların birbirine dayanması, hepsini seçip birlikte çalıştırmak ile tek tek çalıştırmak arasındaki fark, tek başına çalıştırılması gereken komutlar ve hata sonrası bozulan işlem; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="4.0"
+  lead="Bu sitedeki her SQL kutusu gerçek bir PostgreSQL 19 sunucusunda çalıştırıldı ve altındaki çıktı o çalıştırmanın çıktısıdır. Kutuyu kendi istemcinde (pgAdmin, DBeaver, psql) çalıştırmak istediğinde bir şeyi bilmen gerekir: birkaç SQL ifadesini hepsini seçip birlikte çalıştırmak ile tek tek çalıştırmak aynı sonucu vermez. Bazı komutlar ise ancak tek başlarına çalışır. Bu sayfa kutuları nasıl okuyacağını ve nasıl çalıştıracağını gösteriyor."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının küçük bir kitap tablosu var. Aynı SQL satırlarını önce hepsini seçip birlikte, sonra tek tek çalıştırıp neyin değiştiğini görelim.
+</Senaryo>
+
+## Kutunun parçaları
+
+<Sql id="4.0/kurulum" title="Tablo, kayıtlar, sorgu" caption="Kutunun altındaki bu satır, çıktıda neye bakman gerektiğini söyler." />
+
+- **Üst kısım (Sorgu):** çalıştırılan SQL. Sağdaki düğmeyle kopyalanır. `--` ile başlayan satırlar açıklamadır, çalışmaz.
+- **Alt kısım (çıktı):** ✓ başarılı, ✕ hata demektir. Sonuç döndüren ifadeler tablo olarak, döndürmeyenler komut etiketiyle görünür: `CREATE TABLE`, `INSERT 0 3` (3 satır eklendi; baştaki 0 eskiden kalma bir alandır, hep 0'dır).
+- **NULL:** boş metin değil, "değer yok" demektir. Burada eğik `NULL` yazısıyla gösteriliyor; psql ise hiçbir şey yazmaz, boş görünür.
+
+Bir kutuda birden çok sorgu varsa hepsinin sonucu sırayla gösterilir:
+
+<Sql id="4.0/iki-sorgu" title="İki SELECT" caption="pgAdmin bu iki satırı birlikte çalıştırınca yalnızca son SELECT'in sonucunu gösterir; ilkini görmek için onu ayrıca çalıştır." />
+
+## Sayfa bir hikâyedir
+
+Her sayfanın kutuları kendi boş veritabanında, **yukarıdan aşağı sırayla ve aynı oturumda** çalıştırıldı. Yukarıdaki kutu kitaplar tablosunu oluşturdu; aşağıdaki kutular onu kullanıyor. Bir kutuyu sayfanın ortasından alıp çalıştırırsan büyük ihtimalle "relation does not exist" hatası alırsın. Kendi bilgisayarında denerken sayfanın ilk kutusundan başla ve sırayla git.
+
+## Hepsini birlikte mi, tek tek mi?
+
+İstemciler birkaç SQL ifadesini iki biçimde çalıştırır:
+
+- **Birlikte:** pgAdmin'de sorgu penceresinin tamamını ya da seçtiğin birkaç satırı tek seferde çalıştırmak. İfadeler sunucuya **tek parça** gider ve PostgreSQL onları tek bir işlem (transaction) gibi çalıştırır: ya hepsi kalıcı olur ya hiçbiri.
+- **Tek tek:** psql'e satırları yapıştırmak ya da bir dosyayı çalıştırmak, DBeaver'ın betik (script) modu, pgAdmin'de her satırı ayrı ayrı seçip çalıştırmak. Her ifade ayrı gider ve **kendi başına** kalıcı olur.
+
+Bu sitedeki kutular, aksi yazmadıkça **birlikte** çalıştırıldı. Tek tek çalıştırılanların başlığında "tek tek çalıştırıldı" yazar ve çıktıları ifade ifade gösterilir.
+
+Aynı üç INSERT'i iki biçimde çalıştıralım. Ortadaki, var olan bir kitap numarasını (1) tekrar eklemeye çalışıyor.
+
+**Birlikte:**
+
+<Sql id="4.0/birlikte" title="Üç INSERT, birlikte" />
+
+<Sql id="4.0/birlikte-sonra" title="Sonra tabloda ne var?" caption="Ne İnce Memed var ne Kürk Mantolu Madonna: hata, aynı kutudaki başarılı INSERT'leri de geri aldı." />
+
+**Tek tek:**
+
+<Sql id="4.0/tek-tek" title="Aynı üç INSERT, tek tek" caption="1. ve 3. ifade başarılı, 2. hatalı." />
+
+<Sql id="4.0/tek-tek-sonra" title="Sonra tabloda ne var?" caption="Hatalı satır atlandı; öncesi ve sonrası kalıcı oldu." />
+
+Aynı satırlar, iki farklı sonuç. Hangisi doğru? Duruma göre:
+
+- Birbirine bağlı adımlar (bir sipariş ve kalemleri, bir para transferinin iki tarafı) ya hep ya hiç çalışmalıdır. Bunları birlikte çalıştır ya da açıkça `BEGIN; ... COMMIT;` arasına al.
+- Tek tek çalıştırmada bir hata, yarım kalmış bir iş bırakabilir: ilk satırlar kalıcı olmuş, hatalı olan eksik kalmış. Bir hatadan sonra devam etmeden önce neyin kalıcı olduğunu kontrol et.
+
+Sitede ✕ ile biten (birlikte çalıştırılmış) bir kutunun hiçbir ifadesi kalıcı olmaz; sonraki kutular hatadan önceki durumu görür.
+
+## Tek başına çalıştırılması gerekenler
+
+Bazı komutlar bir işlemin içinde çalışamaz. Başka ifadelerle birlikte çalıştırılırlarsa hata verirler:
+
+<Sql id="4.0/create-db" title="CREATE DATABASE ve CREATE TABLE, birlikte" caption="İki ifade birlikte gönderilince tek işlem oldu; CREATE DATABASE işlem içinde çalışamaz." />
+
+Bu komutları kendi satırlarında, tek başlarına çalıştır. En sık karşılaşılanlar:
+
+- `CREATE DATABASE`, `DROP DATABASE`
+- `VACUUM`
+- `CREATE INDEX CONCURRENTLY`, `REINDEX ... CONCURRENTLY`, `DROP INDEX CONCURRENTLY` (11)
+- `ALTER SYSTEM` (19.1)
+- `CREATE TABLESPACE`, `DROP TABLESPACE`
+
+Hata mesajında "cannot run inside a transaction block" görürsen sebep budur: o komutu seç ve yalnız çalıştır.
+
+### Yeni veritabanına geçmeyi unutmak
+
+Tek tek çalıştırınca CREATE DATABASE geçer. Ama bir tuzak daha var:
+
+<Sql id="4.0/create-db-tek" title="Aynı iki ifade, tek tek, sonra hangi veritabanındayız?" caption="arsiv oluştu ama tablo arsiv'de değil: oturum hâlâ bu sayfanın veritabanında (ex_4_0)." />
+
+`CREATE DATABASE` yeni veritabanını oluşturur ama **seni ona bağlamaz**. Sonraki ifadeler hâlâ bağlı olduğun veritabanında çalışır. Yeni veritabanında devam etmek için:
+
+- **pgAdmin / DBeaver:** soldaki listede yeni veritabanını seç ve onun için yeni bir sorgu penceresi aç.
+- **psql:** `\c arsiv` yaz (psql'in kendi komutu, 18.0).
+
+Bu yüzden "veritabanı oluştur, içine tablo kur" diye yazılmış bir betik tek pencerede hepsi seçilip çalıştırılamaz: iki ayrı adımdır.
+
+### Yeni enum değeri
+
+Sıralı liste (enum) tipine eklenen bir değer (8.7), eklendiği işlem bitmeden kullanılamaz:
+
+<Sql id="4.0/enum-tip" title="Sipariş durumları" />
+
+<Sql id="4.0/enum" title="Değer ekle ve kullan, birlikte" caption="HINT ne yapılacağını söylüyor: değeri ekleyen işlem önce bitmeli." />
+
+<Sql id="4.0/enum-tek" title="Aynı iki ifade, tek tek" caption="Birlikte çalışan ilk deneme tamamen geri alınmıştı; bu kez değer eklendi ve kullanıldı." />
+
+## Hata sonrası bozulan işlem
+
+`BEGIN` ile kendin bir işlem açtıysan ve içinde bir ifade hata verirse işlem **bozulur**: `ROLLBACK` yazana kadar sonraki her ifade reddedilir.
+
+<Sql id="4.0/aborted" title="BEGIN, hata, sonraki sorgu" caption="3. ifade hatasız bir SELECT olduğu hâlde reddedildi. ROLLBACK'ten sonra her şey normale döndü." />
+
+pgAdmin ya da DBeaver'da her sorgu "current transaction is aborted" diyorsa istemci bozulmamıştır: açık bir işlemde hata alınmıştır. `ROLLBACK` çalıştır. Bu, istemcide otomatik commit (auto-commit) kapalıyken de olur.
+
+## İki pencere gereken örnekler
+
+Eşzamanlılık bölümünde (13) bazı örnekler iki ayrı oturumun aynı anda çalışmasını gösterir: biri bir satırı kilitler, öteki bekler. Kendin denerken iki ayrı sorgu penceresi aç ve adımları sayfada gösterilen sırayla, pencereler arasında gidip gelerek tek tek çalıştır. Hepsini tek pencerede birlikte çalıştırmak aynı sonucu vermez.
+
+## Hızlı karar
+
+| Durum | Nasıl çalıştır |
+|---|---|
+| Sitedeki bir SQL kutusu | Tamamını seç, birlikte |
+| "tek tek çalıştırıldı" yazan kutu | Her ifadeyi ayrı |
+| Kutuda birkaç SELECT var | Sonuçları görmek için tek tek |
+| Birbirine bağlı değişiklikler | Birlikte ya da BEGIN ... COMMIT |
+| CREATE DATABASE, VACUUM, CONCURRENTLY | Tek başına |
+| Yeni veritabanında devam | Önce ona bağlan |
+| "current transaction is aborted" | ROLLBACK |
+| İki oturumlu örnek | İki pencere, adım adım |
+
+## Akılda kalsın
+
+<Ozet>
+- Sitedeki SQL kutuları sayfanın önceki kutularının üzerine, aksi yazmadıkça birlikte çalıştırıldı. Kendin denerken sayfanın başından başla.
+- Birlikte çalıştırılan ifadeler tek işlem gibidir: biri hata verirse hepsi geri alınır. Tek tek çalıştırılanlarda öncekiler kalır; yarım iş kalabilir.
+- CREATE DATABASE, VACUUM, CONCURRENTLY'li indeks komutları ve ALTER SYSTEM bir işlemin içinde çalışamaz; tek başlarına çalıştır.
+- CREATE DATABASE seni yeni veritabanına bağlamaz; yeni bir sorgu penceresi aç ya da psql'de `\c` kullan.
+- Bir işlemde hata alınca sonraki her ifade reddedilir; `ROLLBACK` ile çık.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pgAdmin'de birkaç ifadeyi seçip birlikte çalıştırmak ile tek tek çalıştırmak arasında ne fark var?"**
+
+"Birlikte çalıştırılan ifadeler sunucuya tek parça gider ve PostgreSQL onları tek işlem gibi çalıştırır: biri hata verirse hepsi geri alınır. Tek tek çalıştırılan ifadelerin her biri kendi başına kalıcı olur; biri hata verse de öncekiler kalır, sonrakiler çalışır. Ayrıca CREATE DATABASE ya da VACUUM gibi komutlar işlem içinde çalışamadığı için başka ifadelerle birlikte çalıştırılınca 'cannot run inside a transaction block' hatası verir; onları tek başına çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pgAdmin'de çalıştırdığın her sorgu 'current transaction is aborted, commands ignored until end of transaction block' hatası veriyor. Ne oldu, ne yaparsın?"**
+
+"Açık bir işlemin içinde bir ifade hata vermiş; PostgreSQL o noktadan sonra işlemi bozuk sayar ve ROLLBACK gelene kadar her ifadeyi reddeder. Ya elle BEGIN yazılmıştır ya da istemcide otomatik commit kapalıdır. ROLLBACK çalıştırırım; işlemdeki hatadan önceki değişiklikler de geri alınır, gerekiyorsa onları tekrar çalıştırırım. Uzun bir işlemde tek bir hatalı ifadenin her şeyi bozmasını istemiyorsam SAVEPOINT kullanır, hatada ROLLBACK TO SAVEPOINT ile yalnızca o kısmı geri alırım. Bu sırada açık kalan işlemin tuttuğu kilitlere de dikkat ederim; pg_stat_activity'de 'idle in transaction (aborted)' durumundaki bir oturum başkalarını bekletiyor olabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Geliştiricilerin elle çalıştırdığı geçiş (migration) betiklerinde ne tür hatalar görürsün, nasıl önlersin?"**
+
+"En sık hatalar çalıştırma biçiminden gelir: betiğin bir kısmının birlikte, bir kısmının tek tek çalışması yüzünden yarım kalmış değişiklikler; CREATE DATABASE ya da CREATE INDEX CONCURRENTLY'nin bir işlemin içine konması; CREATE DATABASE'ten sonra yeni veritabanına bağlanmadan devam edilip nesnelerin yanlış veritabanında oluşması; enum değerinin eklendiği işlemde kullanılması. Bunları önlemek için geçişleri elle değil bir araçla ve sürüm kontrolünden çalıştırırım. Her geçiş ya tek işlemdir ya da işlem dışında çalışması gereken adımlar ayrı bir geçiş olarak yazılır. Her geçiş önce üretimin bir kopyasında denenir, tekrar çalıştırılabilir yazılır (IF NOT EXISTS gibi) ve uzun kilit alan adımlar için lock_timeout konur (13.3)."
+</Mulakat>
+
+<Kaynak page="sql-syntax.html" label="4. SQL Syntax" />
+
+<Gezinti id="4.0" />

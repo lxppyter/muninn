@@ -32,7 +32,7 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 
 | Kısım | Bölüm | Durum |
 |---|---|---|
-| II. SQL Dili | 4 SQL Sözdizimi | 3 / 3 |
+| II. SQL Dili | 4 SQL Sözdizimi | 4 / 4 |
 | | 5 Veri Tanımlama | 16 / 16 |
 | | 6 Veri İşleme | 4 / 4 |
 | | 7 Sorgular | 8 / 8 |
@@ -44,8 +44,12 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 | | 13 Eşzamanlılık Kontrolü | 5 / 5 (seçilmiş) |
 | | 14 Performans İpuçları | 4 / 4 (seçilmiş) |
 | | 15 Paralel Sorgu | 4 / 4 (seçilmiş) |
-| III. Sunucu Yönetimi | 18 Sunucu Kurulumu ve İşletimi | 5 / 5 (seçilmiş) |
-| | 19–30 | planlandı |
+| III. Sunucu Yönetimi | 18 Sunucu Kurulumu ve İşletimi | 6 / 6 (seçilmiş) |
+| | 19 Sunucu Yapılandırması | 8 / 8 (seçilmiş) |
+| | 20 İstemci Kimlik Doğrulama | 6 / 6 (seçilmiş) |
+| | 21 Veritabanı Rolleri | 6 / 6 |
+| | 22 Veritabanlarını Yönetmek | 4 / 4 (seçilmiş) |
+| | 23–30 | planlandı |
 
 ## Teknolojiler
 

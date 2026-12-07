@@ -1,0 +1,91 @@
+export const metadata = {
+  title: "20.9 Peer Doğrulama",
+  description: "peer yöntemi: yerel sokette işletim sistemi kullanıcısının veritabanı kimliği olması, system_user, başka bir rolle girmeye çalışınca 'Peer authentication failed' ve log'daki asıl sebep, peer'in geçip rolün olmaması, TCP bağlantısında peer'in çalışmaması ve host satırında peer hatası; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="20.9"
+  lead="Peer yönteminde şifre yoktur. Sunucu, yerel soketin öbür ucundaki sürecin hangi işletim sistemi kullanıcısıyla çalıştığını çekirdeğe sorar. O ad, bağlanılmak istenen rolün adıyla aynıysa içeri alır. Kimliği işletim sistemi kanıtlar; sunucuya giriş yapabilen, veritabanına da kendi adıyla girer."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun gece çalışan dağıtım betikleri `deploy` kullanıcısıyla çalışıyor. Ekip, betiklerin içinde şifre tutmak istemiyor. Peer bunun için uygun, ama bir gün betiklerden biri `-h 127.0.0.1` ile bağlanmaya başlıyor ve düşüyor.
+</Senaryo>
+
+## Kurulum
+
+Deneme sunucusunda tek bir satır var: yerel soketten gelen herkes peer ile doğrulanıyor. `deploy` ve `ahmet` hem işletim sistemi kullanıcısı hem rol:
+
+<Komut id="20.9/kur" title="local all all peer" />
+
+deploy kullanıcısı, `-U` vermeden bağlanıyor. psql rol adı olarak işletim sistemi kullanıcısının adını kullanır:
+
+<Komut id="20.9/deploy" title="deploy → deploy" caption="system_user, kimliğin nasıl kanıtlandığını gösterir: peer yöntemi, işletim sistemi kullanıcısı deploy." />
+
+`current_user` hangi rolle çalıştığını, `system_user` ise kimliğin **nereden geldiğini** söyler. Şifreli girişte burada `scram-sha-256:ad` görünürdü.
+
+## Ad tutmazsa
+
+ahmet, deploy rolüyle girmeyi deniyor:
+
+<Komut id="20.9/ahmet-deploy" title="ahmet → deploy" caption="İşletim sistemi ahmet diyor, istenen rol deploy." />
+
+ayse işletim sisteminde var ama veritabanında rolü yok:
+
+<Komut id="20.9/ayse" title="ayse → ayse" caption="Peer geçti; hata, olmayan rolde." />
+
+İstemcinin gördüğü kısa mesajın arkasındaki ayrıntı yine log'dadır:
+
+<Komut id="20.9/log" title="Sunucu log'u" caption="Hangi adın beklendiği, hangi adın geldiği ve pg_hba.conf'un hangi satırının eşleştiği." />
+
+Adları farklı olan bir işletim sistemi kullanıcısını bir role bağlamak için satıra `map=` eklenir; eşlemeler 20.2'de.
+
+<Tuzak>
+**Peer yalnızca yerel sokette çalışır.** Betik `-h 127.0.0.1` ya da `-h localhost` ile, veya `PGHOST` ortam değişkeni tanımlı olarak bağlanırsa bağlantı TCP'den gelir ve `local` satırları ona hiç uymaz:
+
+<Komut id="20.9/tcp" title="Aynı kullanıcı, TCP" caption="host satırı olmadığı için hiçbir satır eşleşmedi." />
+
+TCP'de karşı tarafın işletim sistemi kullanıcısını sunucu güvenle öğrenemez; bu yüzden `host` satırına peer yazmak da işe yaramaz. PostgreSQL böyle bir satırı yüklemeyi reddeder:
+
+<Komut id="20.9/host-peer" title="host ... peer" caption="Hatalı satır yüzünden dosya yeniden yüklenmedi; eski kurallar geçerli." />
+
+Çözüm, betiğin soketten bağlanmasıdır: `-h` vermemek ya da soket dizinini vermek (`-h /var/run/postgresql`). TCP gerçekten gerekiyorsa yöntem peer değil, scram-sha-256 (20.5) ya da sertifika (20.11) olmalı.
+</Tuzak>
+
+## Diğer ayrıntılar
+
+- `initdb --auth-local=peer`, yerel bağlantılar için peer'i baştan kurar. Birçok Linux paketi de postgres kullanıcısını böyle kurar; `sudo -u postgres psql` bu yüzden şifresiz çalışır.
+- Peer'e benzeyen **ident** yöntemi TCP'de çalışır ama karşı makinedeki bir ident sunucusuna güvenir; bugün neredeyse hiç kullanılmaz.
+- Peer, işletim sistemi hesabı kadar güvenlidir: sunucuda deploy olabilen herkes veritabanına da deploy olarak girer. sudo yetkilerini buna göre düşün.
+
+## Akılda kalsın
+
+<Ozet>
+- Peer, yerel soketteki sürecin işletim sistemi kullanıcısını çekirdekten alır ve rol adıyla karşılaştırır; şifre yoktur.
+- Peer yalnızca `local` satırlarında çalışır. `-h 127.0.0.1`, `-h localhost` ya da `PGHOST` bağlantıyı TCP'ye taşır ve peer devre dışı kalır.
+- host satırına peer yazmak hatadır; pg_hba.conf yeniden yüklenmez, `pg_hba_file_rules.error` sebebi gösterir.
+- "Peer authentication failed" adların tutmadığını söyler; hangi adın geldiği log'daki "provided user name ... authenticated user name" satırındadır.
+- `system_user`, oturumun hangi yöntemle ve hangi dış adla doğrulandığını gösterir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Peer doğrulama nasıl çalışır?"**
+
+"Yalnızca yerel Unix soketinden gelen bağlantılarda çalışır. Sunucu, soketin öbür ucundaki sürecin hangi işletim sistemi kullanıcısıyla çalıştığını çekirdekten öğrenir ve bu adı bağlanılmak istenen rolün adıyla karşılaştırır; aynıysa şifre sormadan içeri alır. Adlar farklıysa pg_ident.conf'ta bir eşleme gerekir. `sudo -u postgres psql` komutunun şifresiz çalışması da bundandır. Oturumda system_user, kimliğin peer ile geldiğini gösterir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Sunucuda yıllardır çalışan bir betik, ortam değişkenleri değiştikten sonra 'no pg_hba.conf entry' hatası vermeye başladı. Ne bakarsın?"**
+
+"Hata mesajındaki adrese bakarım: 'host \"127.0.0.1\"' yazıyorsa bağlantı artık soketten değil TCP'den geliyordur. Büyük ihtimalle PGHOST tanımlandı ya da betiğe -h localhost eklendi. pg_hba.conf'ta yalnızca local peer satırı varsa TCP bağlantısına uyan satır yoktur. host satırına peer yazmak çözüm olmaz; PostgreSQL o satırı reddeder ve dosyayı yeniden yüklemez. Ya betiği soket üzerinden bağlanacak şekilde düzeltirim, ya da TCP gerekiyorsa o rol için scram-sha-256 veya sertifika ile bir host satırı açarım. Değişikliği reload ettikten sonra pg_hba_file_rules'ta error kolonunun boş olduğunu kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Aynı makinede çalışan servislerin veritabanına şifresiz girmesini istiyoruz. Peer'i nasıl tasarlarsın, riskleri neler?"**
+
+"Her servis kendi işletim sistemi kullanıcısıyla çalışır ve ya aynı adlı bir role ya da pg_ident.conf'taki açık bir eşlemeyle kendi rolüne girer; ortak bir hesap kullanmam. pg_hba.conf'ta bu servisler için local peer satırları, en üstte postgres için ayrı bir satır olur; TCP'den gelen her şey şifre ya da sertifika ister. Böylece veritabanında servis şifresi tutulmaz, sızacak bir sır kalmaz. Risk, güvenin işletim sistemine taşınmasıdır: sunucuda o kullanıcı olabilen herkes, sudo ile de olsa, veritabanına o rolle girer; bu yüzden sudo kurallarını ve kabuk erişimini veritabanı yetkisi gibi denetlerim. Konteynerlerde soket paylaşılıyorsa kullanıcı kimliklerinin ana makinede neye karşılık geldiğini kontrol ederim. log_connections açık olur; system_user ve log, her oturumun hangi işletim sistemi kullanıcısından geldiğini gösterir."
+</Mulakat>
+
+<Kaynak page="auth-peer.html" label="20.9 Peer Authentication" />
+
+<Gezinti id="20.9" />

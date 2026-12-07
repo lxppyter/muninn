@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "19.5 WAL Ayarları",
+  description: "WAL ayarlarının özeti: wal_level, checkpoint_timeout, max_wal_size ve checkpoint_completion_target; checkpoint'ten sonraki ilk değişikliğin bütün sayfayı WAL'a yazması (full page writes) gerçek ölçümle, 'checkpoints are occurring too frequently' uyarısı ve pg_stat_checkpointer.",
+};
+
+<Baslik
+  id="19.5"
+  lead="Her değişiklik önce WAL'a yazılır (14.4, 14.5). WAL'ın ne kadar büyüyeceğini ve çökmeden sonra kurtarmanın ne kadar süreceğini birkaç ayar belirler; en önemlileri checkpoint ayarlarıdır. Bu bölüm bu ayarların özünü ve sık yapılan bir hatayı, checkpoint'leri çok sıklaştırmayı, gerçek ölçümlerle gösteriyor. Ayrıntılar 25. ve 28. bölümde."
+/>
+
+<Senaryo>
+**Martı Otel**'in veritabanı her gece büyük bir fiyat yüklemesi yapıyor. Yükleme sırasında log'da uyarılar beliriyor ve WAL arşivi beklenenden hızlı büyüyor.
+</Senaryo>
+
+<Sql id="19.5/ayarlar" title="WAL ayarları" caption="Örnek sunucunun varsayılanları." />
+
+## wal_level
+
+WAL'a ne kadar bilgi yazılacağını belirler; değiştirmek **yeniden başlatma** ister:
+
+- **replica** (varsayılan): yedek sunucular (26. bölüm) ve zamanda geri dönüşlü yedekleme (25. bölüm) için yeterli.
+- **logical:** ayrıca mantıksal replikasyon için bilgi yazar (29. bölüm).
+- **minimal:** yalnızca çökmeden kurtarmaya yetecek kadar. Replika ve WAL arşivi kullanılamaz. Üretimde nadiren doğru seçimdir; sonradan replika kurmak yeniden başlatma ister.
+
+synchronous_commit, fsync ve full_page_writes'ın çökmede neyi riske attığı 14.5'te.
+
+## Checkpoint
+
+**Checkpoint**, bellekteki değişmiş (dirty) sayfaların hepsinin veri dosyalarına yazıldığı andır. Çökmeden sonra kurtarma, son checkpoint'ten başlar; ondan önceki WAL artık kurtarma için gerekmez ve geri dönüştürülebilir. Checkpoint iki sebepten başlar:
+
+- **checkpoint_timeout** (5 dk): son checkpoint'ten bu yana bu kadar süre geçtiyse (log'da `checkpoint starting: time`),
+- **max_wal_size** (1 GB): son checkpoint'ten bu yana bu kadar WAL biriktiyse (log'da `checkpoint starting: wal`).
+
+**checkpoint_completion_target** (0,9): checkpoint yazmalarını bir sonraki checkpoint'e kadar olan sürenin %90'ına yayar; diske ani bir yük binmez.
+
+### Checkpoint'ten sonraki ilk değişiklik pahalıdır
+
+Bir sayfa diske yazılırken yarıda kesilirse (elektrik kesintisi) sayfa yarı eski, yarı yeni kalabilir. PostgreSQL buna karşı, checkpoint'ten sonra bir sayfayı **ilk kez** değiştirdiğinde o sayfanın **tamamını** WAL'a yazar (full page writes). Aynı sayfadaki sonraki değişiklikler yalnızca değişikliğin kendisini yazar. Ölçelim: 100.000 odalık fiyat tablosunda her 50. odanın fiyatını güncelleyeceğiz; 2.000 satır, tablonun 599 sayfasının hepsine dağılmış.
+
+<Sql id="19.5/kurulum" title="Fiyat tablosu" caption="599 sayfa." />
+
+<Sql id="19.5/checkpoint-sonra" title="CHECKPOINT, sonra güncelleme" caption="Yaklaşık 4,5 MB WAL: 599 sayfanın her biri bütün olarak yazıldı." />
+
+<Sql id="19.5/checkpointsiz" title="Aynı güncelleme, araya checkpoint girmeden" caption="183 kB: yalnızca değişiklikler." />
+
+Aynı 2.000 satırlık değişiklik, checkpoint'ten hemen sonra yaklaşık **25 kat** fazla WAL üretti. Checkpoint ne kadar sıksa, sayfalar o kadar sık "ilk kez" değişir ve WAL o kadar büyür. Büyüyen WAL; daha çok disk yazması, daha büyük arşiv ve replikalara daha çok trafik demektir.
+
+<Tuzak>
+**Checkpoint'leri sıklaştırmak.** "Çökmeden sonra kurtarma kısa sürsün" diye checkpoint_timeout'u çok kısaltmak ya da "WAL diski dolmasın" diye max_wal_size'ı küçük tutmak, yukarıdaki etkiyi her yazmaya yayar. Deneme sunucusunda max_wal_size'ı 32 MB yapıp büyük bir yükleme yapalım:
+
+<Komut id="19.5/kur" title="max_wal_size = 32MB" />
+
+<Komut id="19.5/yukle" title="1 milyon satır ve bir indeks" caption="Checkpoint'ler zamandan değil WAL'dan başladı; PostgreSQL uyarıyor ve max_wal_size'ı artırmayı öneriyor." />
+
+Checkpoint'ler **checkpoint_warning** (30 sn) süresinden daha sık geldiğinde PostgreSQL bu uyarıyı yazar. Aynı durum istatistiklerde de görünür:
+
+<Komut id="19.5/sayac" title="pg_stat_checkpointer" caption="Hiç zamanlı checkpoint yok; hepsi WAL dolduğu için istendi." />
+
+Sağlıklı bir sunucuda checkpoint'lerin çoğu **zamanlı** (`num_timed`) olmalıdır; `num_requested` sürekli artıyorsa max_wal_size yükün altında kalıyordur. Yaygın bir başlangıç: checkpoint_timeout'u 15–30 dakika yapmak ve max_wal_size'ı, yoğun saatlerde bile checkpoint'lerin çoğunu zamanın başlatacağı kadar büyük tutmak. Bedeli: çökmeden sonra uygulanacak WAL artar, kurtarma uzar (18.5). İkisi arasındaki dengeyi bilerek seç.
+</Tuzak>
+
+## Diğer ayarlar
+
+- **wal_compression** (off): WAL'a yazılan tam sayfaları sıkıştırır (`lz4`, `zstd`). Yukarıdaki 4,5 MB'ın büyük kısmı tam sayfa olduğu için WAL'ı belirgin biçimde küçültebilir; bedeli biraz işlemci.
+- **min_wal_size** (80 MB): checkpoint'ten sonra silinmeyip yeniden kullanılmak üzere tutulan WAL dosyaları; ani yüklerde yeni dosya oluşturma maliyetini azaltır.
+- **log_checkpoints** (on): her checkpoint'in sebebini, süresini ve yazdığı sayfa sayısını loglar. Kapatma; checkpoint sorunlarının ilk ipucu buradadır.
+- **archive_mode / archive_command:** WAL'ın arşivlenmesi, 25. bölümde.
+
+## Akılda kalsın
+
+<Ozet>
+- wal_level varsayılanı replica; mantıksal replikasyon için logical gerekir. Değiştirmek yeniden başlatma ister.
+- Checkpoint'ten sonra bir sayfanın ilk değişikliği **bütün sayfayı** WAL'a yazar. Aynı değişiklik checkpoint'ten hemen sonra katlarca fazla WAL üretebilir.
+- Checkpoint'leri sıklaştırmak WAL'ı ve disk yazmalarını artırır; seyrekleştirmek çökme sonrası kurtarmayı uzatır. Dengeyi bilerek kur.
+- "checkpoints are occurring too frequently" ya da artan `num_requested`, max_wal_size'ın yükün altında kaldığını söyler.
+- log_checkpoints açık kalsın; `checkpoint starting: wal` satırları da aynı sorunu gösterir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Checkpoint nedir ve ne zaman olur?"**
+
+"Checkpoint, bellekte değişmiş bütün sayfaların veri dosyalarına yazıldığı andır. Çökmeden sonra kurtarma son checkpoint'ten başlar, bu yüzden ondan önceki WAL artık kurtarma için gerekmez. İki sebeple başlar: son checkpoint'ten bu yana checkpoint_timeout kadar süre geçtiyse ya da max_wal_size kadar WAL biriktiyse. Ayrıca CHECKPOINT komutuyla elle ve sunucu kapanırken de yapılır. checkpoint_completion_target yazmaları zamana yayar, böylece diske ani yük binmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Log'da sürekli 'checkpoints are occurring too frequently' uyarısı var. Ne anlama gelir, ne yaparsın?"**
+
+"Checkpoint'ler checkpoint_warning süresinden, varsayılan 30 saniyeden daha sık geliyor demektir; neredeyse her zaman max_wal_size'ın yazma yüküne göre küçük olduğunu gösterir. Log'daki checkpoint satırlarında sebebin 'wal' olduğunu, pg_stat_checkpointer'da num_requested'ın num_timed'dan hızlı arttığını doğrularım. Sık checkpoint, her checkpoint'ten sonra sayfaların ilk değişikliği bütün sayfayı WAL'a yazdığı için WAL'ı ve disk yazmalarını katlar. max_wal_size'ı, checkpoint'lerin çoğunu checkpoint_timeout başlatacak kadar büyütürüm; bu ayar reload ile değişir. WAL diskinde bu kadar yer olduğunu ve çökme sonrası kurtarmanın kabul edilebilir sürede kalacağını kontrol ederim. Uyarı yalnızca gece yüklemesinde çıkıyorsa yüklemeyi COPY ile, indeksleri sonradan kurarak yapmak da WAL'ı azaltır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir replikanın sürekli geride kaldığı ve WAL arşivinin günde 2 TB büyüdüğü bir sistemde WAL hacmini nasıl düşürürsün?"**
+
+"Önce WAL'ın nereden geldiğini ölçerim: pg_stat_wal'da tam sayfa yazımlarının (wal_fpi) toplam kayıtlara oranına, pg_stat_statements'ta wal_bytes'a göre en çok WAL üreten sorgulara bakarım. Tam sayfa oranı yüksekse checkpoint'ler sıktır: checkpoint_timeout'u 15–30 dakikaya, max_wal_size'ı checkpoint'lerin çoğunu zaman başlatacak kadar büyütürüm; bunun çökme sonrası kurtarma süresini uzatacağını hesaplayıp kabul edilebilir olduğunu doğrularım. wal_compression'ı lz4 ya da zstd ile açarak tam sayfaları sıkıştırırım. Sorgu tarafında gereksiz güncellemeleri, örneğin değeri değişmeyen kolonları her seferinde yazan UPDATE'leri, hiç kullanılmayan indeksleri ve büyük yüklemeleri indeksler varken yapan işleri ararım; her indeks her yazmada ek WAL demektir. Yeniden üretilebilen ara tablolar için UNLOGGED'u değerlendiririm. Değişikliklerden sonra günlük WAL hacmini ve replika gecikmesini karşılaştırırım."
+</Mulakat>
+
+<Kaynak page="runtime-config-wal.html" label="19.5 Write Ahead Log" />
+
+<Gezinti id="19.5" />

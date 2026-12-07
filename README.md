@@ -32,7 +32,7 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 
 | Part | Chapter | Status |
 |---|---|---|
-| II. The SQL Language | 4 SQL Syntax | 3 / 3 |
+| II. The SQL Language | 4 SQL Syntax | 4 / 4 |
 | | 5 Data Definition | 16 / 16 |
 | | 6 Data Manipulation | 4 / 4 |
 | | 7 Queries | 8 / 8 |
@@ -44,8 +44,12 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 | | 13 Concurrency Control | 5 / 5 (curated) |
 | | 14 Performance Tips | 4 / 4 (curated) |
 | | 15 Parallel Query | 4 / 4 (curated) |
-| III. Server Administration | 18 Server Setup and Operation | 5 / 5 (curated) |
-| | 19–30 | planned |
+| III. Server Administration | 18 Server Setup and Operation | 6 / 6 (curated) |
+| | 19 Server Configuration | 8 / 8 (curated) |
+| | 20 Client Authentication | 6 / 6 (curated) |
+| | 21 Database Roles | 6 / 6 |
+| | 22 Managing Databases | 4 / 4 (curated) |
+| | 23–30 | planned |
 
 ## Tech stack
 

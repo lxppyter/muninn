@@ -60,10 +60,10 @@ export default function Home() {
         </p>
         <div className="mt-9 flex flex-wrap gap-3">
           <Link
-            href={sectionHref("4.1")}
+            href={sectionHref("4.0")}
             className="rounded border border-signal bg-signal px-5 py-2.5 font-mono text-[12px] tracking-[0.14em] text-white uppercase hover:bg-signal-deep"
           >
-            4.1'den başla →
+            4.0'dan başla →
           </Link>
           <span className="rounded border border-rule px-5 py-2.5 font-mono text-[12px] tracking-[0.14em] text-muted uppercase">
             {readyCount} bölüm hazır

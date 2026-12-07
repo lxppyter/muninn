@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "21.2 Rol Özellikleri",
+  description: "Rol özellikleri: LOGIN, SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS. CREATEDB ile kendi veritabanını açmak, PostgreSQL 16'dan beri CREATEROLE'ün sınırları ve otomatik ADMIN yetkisi, NOLOGIN'in açık oturumları kapatmaması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="21.2"
+  lead="Bir rolün tablolar üzerindeki yetkileri GRANT ile verilir (5.9). Ama bazı yetkiler hiçbir nesneye bağlı değildir: giriş yapmak, veritabanı açmak, rol oluşturmak. Bunlar rolün kendisine yazılan özelliklerdir ve CREATE ROLE ya da ALTER ROLE ile verilir."
+/>
+
+<Senaryo>
+**Bereket Market** mahalle marketlerinden oluşan küçük bir zincir. Sahibi Hasan kampanya veritabanlarını kendisi açmak ve yeni çalışanların hesaplarını kendisi oluşturmak istiyor, ama süper kullanıcı olmadan. Aynı hafta işten ayrılan bir kasiyerin hesabı kapatılıyor; kasiyerin açık bıraktığı oturum ise çalışmaya devam ediyor.
+</Senaryo>
+
+## Özellikler
+
+Her özelliğin bir de `NO` ile başlayan karşıtı vardır: `LOGIN` / `NOLOGIN`, `CREATEDB` / `NOCREATEDB`...
+
+- **LOGIN:** giriş yapabilir (21.1). `CREATE USER` bunu kendiliğinden verir.
+- **SUPERUSER:** bütün yetki kontrollerini atlar. Yalnızca bir süper kullanıcı verebilir.
+- **CREATEDB:** veritabanı oluşturabilir.
+- **CREATEROLE:** rol oluşturabilir, kendi oluşturduğu rolleri değiştirip silebilir.
+- **REPLICATION:** replikasyon bağlantısı açabilir; yedek sunucular ve pg_basebackup için (26).
+- **BYPASSRLS:** satır düzeyi güvenlik politikalarını (5.10) atlar.
+- **CONNECTION LIMIT**, **PASSWORD** ve **VALID UNTIL** da rol özelliğidir (20.15, 20.5). Rol başına ayarlar (`ALTER ROLE ... SET`) 19.11'de.
+
+Yeni sunucu, Hasan ve kasa hesabı:
+
+<Komut id="21.2/kur" title="Rollerin özellikleri" caption="postgres'te hepsi açık; CREATE USER ile açılanlarda yalnızca LOGIN." />
+
+## CREATEDB
+
+<Komut id="21.2/createdb-yok" title="Hasan veritabanı açmayı deniyor" />
+
+<Komut id="21.2/createdb" title="ALTER ROLE hasan CREATEDB" caption="Veritabanının sahibi, onu oluşturan rol oldu." />
+
+Sahibi olduğu veritabanında Hasan şema oluşturabilir, başkalarına CONNECT yetkisi verebilir, veritabanını silebilir. Ama başka veritabanlarına hiçbir yetkisi yoktur.
+
+## CREATEROLE
+
+Hasan artık çalışan hesaplarını da açabilecek:
+
+<Komut id="21.2/createrole" title="ALTER ROLE hasan CREATEROLE, CREATE USER stajyer" caption="rol | üye | admin_option | veren: Hasan, oluşturduğu rolün ADMIN yetkisini kendiliğinden aldı." />
+
+PostgreSQL 16'dan beri CREATEROLE eskisi kadar geniş değildir. Rol oluşturan, o rol üzerinde ADMIN yetkisi alır ve yalnızca ADMIN yetkisi olduğu rolleri yönetebilir. Ayrıca kendinde olmayan bir özelliği başkasına veremez:
+
+<Komut id="21.2/createrole-sinir" title="REPLICATION özellikli bir rol" caption="Hasan'da REPLICATION yok; başkasına da veremez." />
+
+Başkasının oluşturduğu bir role de dokunamaz:
+
+<Komut id="21.2/baskasi" title="muhasebe rolünü değiştirmek" caption="muhasebe'yi postgres oluşturdu; Hasan'ın onun üzerinde ADMIN yetkisi yok." />
+
+Süper kullanıcı ise hiçbir koşulda oluşturamaz:
+
+<Komut id="21.2/superuser" title="SUPERUSER bir rol" />
+
+Bu sınırlar sayesinde CREATEROLE, kullanıcı yönetimini süper kullanıcı vermeden devretmenin güvenli yoludur. PostgreSQL 15 ve öncesinde CREATEROLE neredeyse süper kullanıcı kadar güçlüydü: her rolü değiştirebilir, kendine her rolün üyeliğini verebilirdi. Eski bir sürümden gelen bir sistemde CREATEROLE'ü kimlerin taşıdığına bu gözle bak.
+
+<Tuzak>
+**NOLOGIN açık oturumları kapatmaz.** Kasiyerin hesabı kapatılıyor; kasiyerin açık bir oturumu var:
+
+<Komut id="21.2/nologin" title="ALTER ROLE kasa NOLOGIN" caption="Yeni giriş reddedildi; açık oturum pg_terminate_backend'e kadar çalışmaya devam etti." />
+
+Rol özellikleri ve şifre yalnızca **yeni** girişlerde kontrol edilir. `NOLOGIN`, şifre değiştirmek ya da `VALID UNTIL` açık oturumlara dokunmaz. Bir hesabı gerçekten kapatmak için önce girişi kapat, sonra o rolün oturumlarını `pg_terminate_backend` ile sonlandır. Bağlantı havuzu kullanan uygulamalarda havuzun açık tuttuğu bağlantılar da buna dahildir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Nesneye bağlı olmayan yetkiler (giriş, veritabanı ve rol oluşturma, replikasyon, RLS'yi atlama) rol özelliğidir; `CREATE ROLE` / `ALTER ROLE` ile verilir, `pg_roles`'ta ve `\du`'da görünür.
+- CREATEDB ile açılan veritabanının sahibi, onu açan roldür.
+- PostgreSQL 16'dan beri CREATEROLE sınırlıdır: oluşturduğu rollerde ADMIN yetkisi alır, yalnızca onları yönetir, kendinde olmayan özelliği veremez, süper kullanıcı oluşturamaz.
+- NOLOGIN, şifre değişikliği ve VALID UNTIL yalnızca yeni girişleri etkiler; açık oturumları `pg_terminate_backend` ile kapat.
+- SUPERUSER ve BYPASSRLS her kontrolü ya da politikayı atlar; yalnızca gerçekten gereken az sayıda role ver.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Rol özellikleri ile yetkiler arasındaki fark nedir?"**
+
+"Yetkiler bir nesne üzerindedir: bir tabloda SELECT, bir şemada CREATE gibi; GRANT ile verilir. Rol özellikleri ise hiçbir nesneye bağlı değildir ve rolün kendisine yazılır: giriş yapabilmek (LOGIN), veritabanı oluşturmak (CREATEDB), rol oluşturmak (CREATEROLE), replikasyon bağlantısı açmak (REPLICATION), satır düzeyi güvenliği atlamak (BYPASSRLS) ve süper kullanıcı olmak. CREATE ROLE ya da ALTER ROLE ile verilir, pg_roles görünümünde ve psql'de \du ile görülür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"İşten ayrılan bir çalışanın hesabını NOLOGIN yaptın ama hâlâ sorgu çalıştırdığını görüyorsun. Neden ve ne yaparsın?"**
+
+"Rol özellikleri ve şifre yalnızca giriş sırasında kontrol edilir; NOLOGIN, şifre değişikliği ya da VALID UNTIL o rolün zaten açık olan oturumlarını kapatmaz. pg_stat_activity'de usename ile o rolün oturumlarını bulur, pg_terminate_backend ile sonlandırırım. Yeni bağlantının reddedildiğini log'daki 'not permitted to log in' satırıyla doğrularım. Sonra rolün sahip olduğu nesneleri devredip rolü silmeyi planlarım (21.4). Kişi bir uygulama hesabını da biliyorsa o hesabın şifresini değiştirip bağlantı havuzunu yeniden başlatırım, çünkü havuzdaki eski bağlantılar da açık kalır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ekip liderlerine kendi ekiplerinin hesaplarını yönetme yetkisini süper kullanıcı vermeden nasıl devredersin?"**
+
+"PostgreSQL 16 ve sonrasında ekip liderine CREATEROLE veririm. Oluşturduğu rollerde kendiliğinden ADMIN yetkisi alır ve yalnızca onları yönetebilir; kendinde olmayan özellikleri veremez, süper kullanıcı oluşturamaz, başkalarının rollerine dokunamaz. Ekip liderine CREATEDB, REPLICATION ya da BYPASSRLS vermem; böylece oluşturduğu roller de bunlara sahip olamaz. Var olan ekip grubunun ADMIN yetkisini ona GRANT ... WITH ADMIN OPTION ile veririm, yeni hesapları o gruba üye yapabilsin. Bunları log_statement = 'ddl' ile loglar, rol değişikliklerini düzenli olarak pg_roles ve pg_auth_members üzerinden denetlerim. Sistem PostgreSQL 15 ya da öncesindeyse CREATEROLE neredeyse süper kullanıcı demektir; orada bu yetkiyi vermez, hesap açmayı SECURITY DEFINER bir fonksiyonla sınırlarım (21.6)."
+</Mulakat>
+
+<Kaynak page="role-attributes.html" label="21.2 Role Attributes" />
+
+<Gezinti id="21.2" />

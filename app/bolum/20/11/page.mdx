@@ -1,0 +1,105 @@
+export const metadata = {
+  title: "20.11 Sertifika ile Doğrulama",
+  description: "cert yöntemi: küçük bir sertifika otoritesi, adı rol adı olan istemci sertifikaları, system_user ve client_dn, sertifikasız ve başka role giren bağlantının hatası, güvenilmeyen otoritenin imzaladığı sertifika, pg_ident.conf ile makine sertifikalarını role eşlemek ve istemci anahtarının izinleri; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="20.11"
+  lead="SSL bağlantısında yalnızca sunucu değil, istemci de bir sertifika gösterebilir. cert yönteminde şifre yoktur: sunucu, istemci sertifikasının güvendiği bir otorite tarafından imzalandığını doğrular ve sertifikadaki adı (CN) rol adıyla karşılaştırır. Bu bölüm 18.9'daki SSL kurulumunun üzerine kurulur."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının depo makineleri, stok verisini ağ üzerinden veritabanına yazıyor. Şifreler betiklerde duruyor ve her şifre değişikliği bütün makinelerde elle güncelleniyor. Ekip, her makineye bir sertifika verip şifreleri tamamen kaldırmak istiyor.
+</Senaryo>
+
+## Otorite, sunucu ve pg_hba.conf
+
+Sertifika doğrulamanın temeli bir **sertifika otoritesidir** (CA): imzaladığı sertifikalara güvenilen bir anahtar. Kitapçı kendi küçük otoritesini kuruyor. Sunucu sertifikasını bu otorite imzalıyor; `ssl_ca_file`, sunucuya istemci sertifikalarını hangi otoriteye göre doğrulayacağını söylüyor. TCP'den gelen herkes `cert` ile doğrulanıyor:
+
+<Komut id="20.11/kur" title="Otorite, sunucu sertifikası, cert satırı" caption="cert yalnızca hostssl satırında kullanılabilir; şifresiz bağlantıda istemci sertifikası olmaz." />
+
+## İstemci sertifikası
+
+depo rolü için bir sertifika: CN alanı rolün adı, imzalayan kitapçının otoritesi:
+
+<Komut id="20.11/istemci" title="CN=depo" caption="Gerçek kurulumda istemci anahtarı makinede üretilir, otoriteye yalnızca imza isteği (CSR) gider." />
+
+Bağlantıda istemci kendi sertifikasını ve anahtarını verir (`sslcert`, `sslkey`). `verify-full` ile sunucuyu da doğrular; iki taraf da birbirini tanır:
+
+<Komut id="20.11/baglan" title="Sertifikayla bağlantı" caption="Şifre sorulmadı. system_user: yöntem cert, kimlik sertifikadaki ad." />
+
+## Ne zaman reddedilir
+
+Sertifika verilmezse:
+
+<Komut id="20.11/sertifikasiz" title="Sertifika yok" />
+
+Sertifika geçerli ama başka bir role girilmek isteniyorsa:
+
+<Komut id="20.11/rapor" title="depo sertifikası, rapor rolü" caption="Sertifika depo'nun; rapor'a girmeye yetmez." />
+
+Log, 20.9'daki peer'e çok benzeyen bir satırla hangi adın geldiğini söylüyor:
+
+<Komut id="20.11/log" title="Sunucu log'u" />
+
+Adı doğru ama kitapçının otoritesinin imzalamadığı bir sertifika:
+
+<Komut id="20.11/yabanci" title="Kendi kendine imzalanmış sertifika" caption="Bağlantı daha SSL el sıkışmasında düştü; pg_hba.conf'a hiç gelinmedi." />
+
+<Komut id="20.11/yabanci-log" title="Sunucu tarafı" />
+
+CN alanına istediğini yazmak kolaydır; güvenliği sağlayan ad değil, **imzadır**. Bu yüzden otoritenin anahtarı (`ca.key`) en iyi korunması gereken dosyadır: onu ele geçiren, istediği rol adına sertifika üretebilir. Sunucuya yalnızca `ca.crt` gider.
+
+## Makine sertifikaları ve eşleme
+
+Her depo makinesine kendi sertifikası verilir: `depo-01`, `depo-02`... Böylece bir makine çalınırsa yalnızca onun sertifikası iptal edilir. Ama CN artık rol adıyla aynı değil. 20.2'deki eşlemeler burada da çalışır: satıra `map=` eklenir, düzenli ifade sondaki numarayı atar:
+
+<Komut id="20.11/harita" title="CN=depo-02 → depo" caption="pg_ident.conf: sayfa  /^(.*)-[0-9]+$  \1" />
+
+`system_user` hâlâ hangi makinenin bağlandığını gösteriyor; log_connections ile log'a da düşer.
+
+<Tuzak>
+**İstemci anahtarının izinleri.** libpq, başkalarının okuyabildiği bir anahtar dosyasını kullanmayı reddeder. .pgpass'ın aksine (20.5) bu bir uyarı değil, hatadır; bağlantı hiç kurulmaz:
+
+<Komut id="20.11/anahtar" title="depo.key izinleri 644" />
+
+Sertifikayı makineye kopyalayan bir dağıtım aracı ya da konteyner imajı izinleri bozabilir. Anahtar dosyası, onu kullanan kullanıcıya ait ve `0600` olmalı.
+</Tuzak>
+
+## Diğer ayrıntılar
+
+- **İptal:** bir makine çalınınca sertifikası, otoritenin iptal listesine (CRL) eklenir ve sunucuda `ssl_crl_file` ile gösterilir. Sertifikanın süresi (`-days`) de sınırlı tutulmalı; süresi dolan sertifika reddedilir, yenilemeyi önceden planla.
+- **Şifre ve sertifika birlikte:** başka bir yöntemin satırına `clientcert=verify-full` eklenirse istemci hem geçerli bir sertifika göstermeli hem şifre vermelidir: `hostssl all all 0.0.0.0/0 scram-sha-256 clientcert=verify-full`.
+- **Ad alanı:** varsayılan olarak CN karşılaştırılır. `clientname=DN` ile sertifikanın tam adı (`CN=depo,O=Sayfa` gibi) kullanılır; o zaman eşleme de tam ada göre yazılır.
+
+## Akılda kalsın
+
+<Ozet>
+- cert yöntemi yalnızca hostssl satırında çalışır: sunucu istemci sertifikasını `ssl_ca_file`'daki otoriteye göre doğrular, CN'i rol adıyla karşılaştırır.
+- Güvenliği CN değil, otoritenin imzası sağlar. `ca.key` en değerli dosyadır; sunucuya yalnızca `ca.crt` konur.
+- Güvenilmeyen bir sertifika SSL el sıkışmasında düşer ("unknown ca"); yanlış role giriş ise pg_hba.conf'tan sonra, "certificate authentication failed" ile reddedilir.
+- Her makineye ayrı sertifika ver, `map=` ile role eşle; çalınan makinenin sertifikası CRL ile tek başına iptal edilir.
+- İstemci anahtarı `0600` olmalı; değilse libpq bağlanmayı reddeder.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"cert doğrulama nasıl çalışır?"**
+
+"İstemci SSL bağlantısında kendi sertifikasını ve anahtarını gösterir. Sunucu sertifikanın ssl_ca_file'da tanımlı, güvendiği bir otorite tarafından imzalandığını kontrol eder, sonra sertifikadaki CN alanını bağlanılmak istenen rol adıyla karşılaştırır. İkisi de tutarsa şifre sorulmadan bağlantı kabul edilir. Yöntem yalnızca hostssl satırlarında çalışır. Adlar farklıysa pg_ident.conf ile eşleme yapılır. Oturumda system_user, cert:CN=... olarak kimliğin sertifikadan geldiğini gösterir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir uygulama sertifikayla bağlanırken 'tlsv1 alert unknown ca' hatası alıyor. Ne kontrol edersin?"**
+
+"Bu hata pg_hba.conf'a gelmeden, SSL el sıkışmasında oluşur: sunucu, istemcinin sertifikasını imzalayan otoriteyi tanımıyor. Sunucu log'unda 'certificate verify failed' satırını görürüm. Sonra istemci sertifikasının imzalayanına openssl x509 -issuer ile bakar, ssl_ca_file'daki otoriteyle karşılaştırırım. Sık sebepler: sertifikanın başka bir ortamın otoritesiyle ya da kendi kendine imzalanmış olması, ara sertifikanın zincirde eksik olması ya da otoritenin yenilenip sunucudaki ca.crt'nin güncellenmemesi. Hata bunun yerine 'certificate authentication failed for user' ise sertifika geçerlidir ama CN rol adıyla tutmuyordur; o durumda log'daki 'provided user name' satırına ve eşlemelere bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüzlerce makinenin veritabanına şifresiz bağlanması için sertifika tabanlı bir yapı tasarla."**
+
+"Veritabanı için ayrı bir iç otorite kurarım, kök anahtarı çevrim dışı tutar, imzalamayı bir ara otoriteyle yaparım; sunucuya yalnızca güvenilen zincir konur. Her makine kendi anahtarını üretir ve yalnızca imza isteği gönderir, anahtar makineden çıkmaz. Sertifikalar kısa ömürlü olur ve otomatik yenilenir; böylece iptal listesine olan ihtiyaç azalır, yine de çalınan makineler için CRL yayımlarım. CN'de makine adı olur, pg_ident.conf'ta sabitlenmiş düzenli ifadelerle makine gruplarını rollere eşlerim; yetkiler grup rollerinde durur. pg_hba.conf'ta bu ağdan yalnızca hostssl cert satırları kabul edilir. log_connections ve system_user ile her oturumun hangi makineden geldiğini izlerim; sertifika süreleri için de bitmeden alarm veren bir izleme kurarım, çünkü süresi dolan sertifika bütün makinelerin aynı anda bağlanamaması demektir."
+</Mulakat>
+
+<Kaynak page="auth-cert.html" label="20.11 Certificate Authentication" />
+
+<Gezinti id="20.11" />

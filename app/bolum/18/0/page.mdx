@@ -1,0 +1,132 @@
+export const metadata = {
+  title: "18.0 Komut Satırını Okumak",
+  description: "Kısım III'teki komut satırı örneklerini okumak için mini ders: kutular nerede ve hangi kullanıcıyla çalışır, psql'in -c, -d, -U, -At seçenekleri, heredoc ile çok satırlı SQL, ON_ERROR_STOP ve çıkış kodları, \\ ile başlayan psql komutları, kabuğun yönlendirme, arka plan ve döngü parçaları; kopyala yapıştır ne zaman çalışır.",
+};
+
+<Baslik
+  id="18.0"
+  lead="Kısım II'de örnekler SQL kutularındaydı: bir veritabanına bağlanıp sorgu çalıştırmak. Kısım III sunucunun kendisini yönetiyor: sunucuyu kurmak, başlatmak, yapılandırma dosyalarını düzenlemek, log okumak. Bunlar SQL oturumunun dışında, işletim sisteminin komut satırında yapılır. Bu sayfa, bundan sonra göreceğin komut kutularını nasıl okuyacağını gösteriyor."
+/>
+
+<Senaryo>
+**Sayfa** kitapçısının deneme sunucusunda, sonraki bölümlerde sık geçen her komut parçasını bir kez görelim.
+</Senaryo>
+
+## İki tür kutu
+
+- **SQL kutusu** (Kısım II'deki gibi): içindeki ifadeler bir veritabanı oturumunda çalışır. psql, pgAdmin, DBeaver: hangi istemciyi kullanırsan kullan, kutunun tamamını yapıştırıp çalıştırabilirsin. Her ifade `;` ile biter ve yukarıdan aşağı sırayla çalışır. Hepsini seçip çalıştırmak ile tek tek çalıştırmak arasındaki fark ve tek başına çalıştırılması gereken komutlar 4.0 SQL Kutularını Okumak sayfasında.
+- **Komut kutusu** (başlığında "Komut" yazan): bir Linux kabuğunda (**bash**) çalışan bir betiktir. Kutunun tamamı yukarıdan aşağı, tek seferde çalıştırıldı ve altındaki çıktı o çalıştırmanın çıktısıdır.
+
+Komut kutuları şu ortamda çalıştı:
+
+- İşletim sistemi kullanıcısı **postgres**.
+- Her sayfa kendi deneme sunucusunu `/srv` altında sıfırdan kurar (genellikle ilk kutuda: `initdb`, `pg_ctl start`). Sonraki kutular bu sunucuyu ve önceki kutuların yaptıklarını kullanır.
+- `psql` bir sunucu adresi verilmezse aynı makinedeki sunucuya yerel soketten bağlanır.
+
+## psql'in seçenekleri
+
+İlk kutu sunucuyu kuruyor; çıktıyı `> /dev/null` ile gizledik, yalnızca son satırı yazdırdık:
+
+<Komut id="18.0/kur" title="Deneme sunucusu" />
+
+`-c` tek bir SQL komutu çalıştırıp çıkar. `-d` veritabanını seçer:
+
+<Komut id="18.0/c" title="psql -d magaza -c" />
+
+`-A` hizalamayı, `-t` başlık ve satır sayısını kaldırır. İkisi birlikte (`-At`, `-c` ile `-Atc`) çıktıyı betiklerin okuyabileceği sade satırlara çevirir:
+
+<Komut id="18.0/at" title="psql -Atc" caption="Kolonlar | ile ayrılıyor; tablo çizgisi yok." />
+
+Sık göreceğin diğerleri:
+
+- `-U rol`: bu rolle bağlan (21.1). Verilmezse işletim sistemi kullanıcısının adı kullanılır.
+- `-h adres`: o adresteki sunucuya TCP ile bağlan (20.9'da farkı önemli).
+- `-q`: "CREATE TABLE" gibi bilgi satırlarını yazma.
+- Tırnak içinde bağlantı dizesi: `psql "host=127.0.0.1 dbname=cuzdan user=odeme"`.
+
+## Heredoc: çok satırlı SQL
+
+`psql <<'SQL'` ile başlayıp tek başına `SQL` yazan satırla biten blok, **heredoc**'tur. Aradaki satırlar psql'e, sen klavyeden yazmışsın gibi gönderilir. `SQL` kelimesi yalnızca bir işarettir; başta ve sonda aynı kelime olması yeter. Tırnak (`'SQL'`), kabuğun içerideki `$` gibi işaretlere dokunmamasını sağlar.
+
+<Komut id="18.0/heredoc" title="psql -d magaza <<'SQL'" caption="İki ifade, tek psql çağrısı, aynı oturum." />
+
+## Hata olunca: ON_ERROR_STOP ve çıkış kodu
+
+Varsayılan olarak psql bir ifade hata verince **devam eder** ve sonunda başarılı (0) çıkar. `$?`, kabukta son komutun çıkış kodudur:
+
+<Komut id="18.0/devam" title="Hatadan sonra devam" caption="INSERT reddedildi ama SELECT çalıştı; çıkış kodu 0." />
+
+`-v ON_ERROR_STOP=1` ile psql ilk hatada durur ve 3 koduyla çıkar:
+
+<Komut id="18.0/dur" title="-v ON_ERROR_STOP=1" caption="SELECT hiç çalışmadı; çıkış kodu 3." />
+
+Betiklerde, özellikle sırayla çalışması gereken adımlarda, ON_ERROR_STOP kullan: biri başarısız olursa sonrakiler yanlış bir durumun üzerine çalışmasın. psql'in çıkış kodları: 0 başarılı, 1 psql'in kendi hatası (dosya bulunamadı gibi), 2 bağlantı hatası, 3 ON_ERROR_STOP ile durdu.
+
+## Ters bölüyle başlayan komutlar
+
+`\du`, `\drg`, `\dt`, `\gexec` gibi `\` ile başlayan komutlar SQL değil, **psql'in kendi komutlarıdır**. Sunucuya gitmeden önce psql onları yorumlar:
+
+<Komut id="18.0/meta" title="psql -c '\dt'" />
+
+Bu yüzden yalnızca psql'de çalışırlar; pgAdmin ya da DBeaver'da `\dt` yazmak hata verir. Kabukta tek tırnak içinde yazılır ki kabuk `\` işaretine dokunmasın.
+
+## Kabuğun parçaları
+
+<Komut id="18.0/kabuk" title="Döngü, arka plan, grep" caption="Döngü iki veritabanında aynı komutu çalıştırdı; arka plandaki oturum uyurken başka bir psql onu gördü." />
+
+Bu kutuda ve sonraki bölümlerde geçen parçalar:
+
+| Yazım | Anlamı |
+|---|---|
+| `\` satır sonunda | Komut alt satırda devam ediyor |
+| `> /dev/null` | Çıktıyı gösterme |
+| `2>&1` | Hata çıktısını da normal çıktıya kat |
+| `komut1 \| komut2` | Birinin çıktısı ötekinin girdisi |
+| `grep kelime dosya` | Dosyada o kelimenin geçtiği satırlar |
+| `komut &` | Arka planda başlat, beklemeden devam et |
+| `wait` | Arka plandakilerin bitmesini bekle |
+| `for x in a b; do ...; done` | Aynı komutu her değer için çalıştır |
+| `AD=değer komut` | Yalnızca o komut için ortam değişkeni |
+| `sudo -u kişi komut` | Komutu başka bir kullanıcı olarak çalıştır |
+| `# ...` | Açıklama; çalışmaz |
+
+## Kopyala yapıştır çalışır mı?
+
+Bir komut kutusunu kendi bilgisayarında denemek istersen:
+
+- **Linux ya da macOS terminalinde** kutunun tamamını tek seferde yapıştırabilirsin. Heredoc bloğunu da ikiye bölmeden, `SQL` bitiş satırıyla birlikte yapıştır. Ama kutu, sayfanın önceki kutularına dayanıyor: deneme sunucusu, veritabanları, roller. Bir kutuyu tek başına alırsan o hazırlık yoksa hata alırsın. Sayfanın ilk kutusundan başlayıp sırayla git.
+- **Windows'ta PowerShell ya da cmd'de** çalışmaz: heredoc, `&`, `for ... do` gibi parçalar bash'e özgüdür. WSL'deki Linux kabuğunu ya da `docker exec -it konteyner bash` ile bir PostgreSQL konteynerinin kabuğunu kullan.
+- Yalnızca SQL kısmı gerekiyorsa heredoc'un içindeki satırları (baştaki `psql ... <<'SQL'` ve sondaki `SQL` hariç) herhangi bir SQL istemcisine yapıştırabilirsin.
+- **Gerçek bir sunucuda** çalıştırmadan önce iki kez düşün: örneklerin çoğu deneme sunucusunu durdurur, yapılandırmasını değiştirir ya da rolleri siler. Kutular öğrenmek için deneme ortamında çalıştırılmak üzere yazıldı.
+
+## Akılda kalsın
+
+<Ozet>
+- SQL kutuları herhangi bir istemcide, komut kutuları Linux kabuğunda (bash) postgres kullanıcısıyla çalışır. Komut kutuları yukarıdan aşağı tek seferde çalıştırıldı ve sayfanın önceki kutularına dayanır.
+- `psql -c` tek komut çalıştırır; `-d` veritabanı, `-U` rol, `-h` adres seçer; `-At` sade çıktı verir.
+- `psql <<'SQL' ... SQL` (heredoc) çok satırlı SQL'i tek oturumda çalıştırır; bloğu bölmeden yapıştır.
+- psql hatadan sonra varsayılan olarak devam eder ve 0 ile çıkar. Betiklerde `-v ON_ERROR_STOP=1` kullan; çıkış kodu 3 durdu demektir.
+- `\` ile başlayan komutlar psql'e aittir; başka SQL istemcilerinde çalışmaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"psql -c ile heredoc arasındaki fark nedir?"**
+
+"psql -c tek bir komutu çalıştırıp çıkar; birden çok -c verilebilir. Heredoc ise kabuğun bir özelliğidir: `<<'SQL'` ile `SQL` satırı arasındaki her şey psql'e klavyeden yazılmış gibi gönderilir, böylece çok satırlı SQL tek bir psql oturumunda sırayla çalışır. İkisinde de varsayılan olarak psql bir hata alınca devam eder; betiklerde -v ON_ERROR_STOP=1 ekleyerek ilk hatada durmasını sağlarım. Uzun betikler için ayrıca psql -f dosya.sql kullanılabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Gece çalışan bir bakım betiği hata verdiği hâlde zamanlayıcı onu başarılı görüyor. Neden olabilir?"**
+
+"psql varsayılan olarak hata veren bir ifadeden sonra devam eder ve sonunda 0 koduyla çıkar; zamanlayıcı da çıkış koduna bakar. Betiğe -v ON_ERROR_STOP=1 eklerim; psql ilk hatada durur ve 3 koduyla çıkar. Kabuk betiğinin kendisinde de set -e ya da her adımdan sonra $? kontrolü olmalı, yoksa psql başarısız olsa bile betik sonraki komutlara geçer. Adımların ya hep ya hiç çalışması gerekiyorsa psql'e --single-transaction ya da BEGIN/COMMIT eklerim. Son olarak betiğin çıktısını bir log dosyasına yönlendirip hatada uyarı gönderen bir kontrol eklerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ekibin elle çalıştırdığı SQL ve kabuk adımlarını güvenilir, tekrarlanabilir hâle nasıl getirirsin?"**
+
+"Adımları sürüm kontrolündeki betiklere taşırım; elle kopyala yapıştırı istisnaya çeviririm. Her psql çağrısı ON_ERROR_STOP ile, gerekiyorsa tek işlem içinde çalışır; kabuk betikleri set -euo pipefail ile başlar ki hiçbir hata sessizce geçmesin. Betikler bağlantı bilgisini ortam değişkeninden ya da .pgpass'ten alır, şifre içermez; application_name verirler ki log'da ve pg_stat_activity'de tanınsınlar. Her betik önce bir deneme ortamında, gerçek veriye benzer bir kopyada çalıştırılır ve tekrar çalıştırılabilir yazılır: IF NOT EXISTS, IF EXISTS gibi. Çıktılar ve çıkış kodları merkezi log'a gider; uzun süren ya da sunucuyu durduran adımlar için önceden onaylanmış bir bakım penceresi ve geri dönüş planı olur."
+</Mulakat>
+
+<Kaynak page="app-psql.html" label="psql" />
+
+<Gezinti id="18.0" />

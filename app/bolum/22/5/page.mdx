@@ -1,0 +1,85 @@
+export const metadata = {
+  title: "22.5 Veritabanını Silmek",
+  description: "DROP DATABASE: açık oturum varken 'being accessed by other users' hatası, bağlı olunan veritabanının silinememesi, WITH (FORCE) ile oturumları kapatarak silmek, IF EXISTS, dropdb ve silmeden önce ALLOW_CONNECTIONS false ile kapıyı kapatmak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="22.5"
+  lead="DROP DATABASE bir veritabanını bütün tabloları, verisi ve dosyalarıyla birlikte siler. Geri alınamaz: çöp kutusu yoktur ve bir işlemin içinde çalışmadığı için ROLLBACK de yoktur (4.0). Bu yüzden PostgreSQL, birinin bağlı olduğu bir veritabanını silmeyi reddeder. Bu bölüm o korumayı ve bilerek nasıl aşılacağını gösteriyor."
+/>
+
+<Senaryo>
+**Yıldız Pastanesi** her sezon için ayrı bir kampanya veritabanı açmış: yılbaşı, bayram. Sezonlar bitti, veritabanları silinecek. Ama eski kampanya ekranı hâlâ birinde açık duruyor.
+</Senaryo>
+
+<Komut id="22.5/kur" title="Pastanenin veritabanları" />
+
+## Açık oturum varken
+
+Yılbaşı kampanyasının ekranı hâlâ veritabanına bağlı:
+
+<Komut id="22.5/bagli" title="DROP DATABASE yilbasi_2025" caption="Kaç oturumun bağlı olduğu DETAIL satırında." />
+
+PostgreSQL birkaç saniye oturumların çıkmasını bekler, çıkmazlarsa vazgeçer. Kimin bağlı olduğunu `pg_stat_activity`'de `datname` ile bulursun.
+
+Silinecek veritabanına bağlıyken de silinemez:
+
+<Komut id="22.5/kendisi" title="Kendi veritabanını silmek" caption="Silmek için başka bir veritabanına (genellikle postgres) bağlan." />
+
+## WITH (FORCE)
+
+PostgreSQL 13'ten beri `WITH (FORCE)`, veritabanına bağlı oturumları sonlandırıp sonra siler:
+
+<Komut id="22.5/force" title="DROP DATABASE ... WITH (FORCE)" caption="Alttaki satırlar, kapatılan oturumun kendi ekranında gördükleri." />
+
+FORCE, oturumları `pg_terminate_backend` ile kapatır (21.2); açık işlemleri geri alınır. Hazırlanmış işlemler (prepared transactions), mantıksal replikasyon slotları ya da abonelikler varsa FORCE da reddeder; önce onlar temizlenmelidir.
+
+## IF EXISTS ve dropdb
+
+Betiklerde, veritabanı zaten silinmişse hata vermemesi için:
+
+<Komut id="22.5/if-exists" title="IF EXISTS olmadan ve olarak" caption="IF EXISTS hata yerine bir NOTICE verip devam etti." />
+
+Komut satırında `dropdb` aynı işi yapar; `--force` seçeneği de vardır:
+
+<Komut id="22.5/dropdb" title="dropdb --echo bayram_2025" />
+
+<Tuzak>
+**Oturumları kapatmak yetmez; geri gelirler.** Bir uygulamanın bağlantı havuzu, kapatılan bağlantıların yerine hemen yenilerini açar. Oturumları tek tek sonlandırıp ardından DROP DATABASE çalıştırırsan arada yeni bir bağlantı gelmiş olabilir ve silme yine düşer. Önce kapıyı kapat, sonra sil:
+
+<Komut id="22.5/kapi" title="ALLOW_CONNECTIONS false, sonra FORCE" caption="Yeni bağlantı artık reddediliyor; içeride kalan varsa FORCE kapatıyor." />
+
+Silmeden önce iki kez kontrol et: doğru sunucuda mısın, doğru veritabanı mı, yedeği alındı mı? `DROP DATABASE`'in geri dönüşü yedekten geri yüklemektir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- DROP DATABASE geri alınamaz ve bir işlemin içinde çalışmaz. Silmeden önce yedeği ve doğru sunucuda olduğunu kontrol et.
+- Bağlı oturum varken "being accessed by other users" ile düşer; bağlı olduğun veritabanını da silemezsin, postgres'e bağlanıp sil.
+- `WITH (FORCE)` (PostgreSQL 13+) oturumları sonlandırıp siler; hazırlanmış işlem ya da replikasyon slotu varsa o da reddeder.
+- Uygulamalar yeniden bağlanır: önce `ALTER DATABASE ... ALLOW_CONNECTIONS false`, sonra sil.
+- Betiklerde `DROP DATABASE IF EXISTS`; komut satırında `dropdb`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"DROP DATABASE 'is being accessed by other users' hatası veriyor. Ne yaparsın?"**
+
+"O veritabanına bağlı başka oturumlar vardır; DETAIL kaç tane olduğunu söyler. pg_stat_activity'de datname ile bu oturumları ve hangi uygulamadan geldiklerini bulurum. Sahiplerinden çıkmalarını isterim ya da gerçekten silinecekse PostgreSQL 13 ve sonrasında DROP DATABASE ... WITH (FORCE) kullanırım; bu, oturumları sonlandırıp veritabanını siler. Silme komutunu silinecek veritabanına bağlıyken değil, postgres gibi başka bir veritabanından çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir test veritabanını silmeye çalışıyorsun, oturumları kapatıyorsun ama DROP her seferinde yine düşüyor. Neden?"**
+
+"Bağlantı havuzu ya da yeniden deneyen bir uygulama, kapatılan oturumların yerine hemen yenilerini açıyordur; oturumları kapatmak ile DROP arasında yeni bağlantı geliyordur. Önce ALTER DATABASE ... ALLOW_CONNECTIONS false ile ya da CONNECT yetkisini geri alarak yeni bağlantıları engellerim, sonra DROP DATABASE ... WITH (FORCE) ile içeride kalanları kapatıp silerim. FORCE da reddediyorsa pg_prepared_xacts'te o veritabanına ait hazırlanmış işlem, pg_replication_slots'ta mantıksal slot ya da pg_subscription'da abonelik olup olmadığına bakarım; onlar ayrıca temizlenmelidir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Üretimde bir veritabanını kaldırma sürecini nasıl tasarlarsın?"**
+
+"Silmeyi tek adımlı bir komut olarak değil, bir süreç olarak ele alırım. Önce veritabanının gerçekten kullanılmadığını doğrularım: log_connections ve pg_stat_database ile bir süre bağlantı ve işlem sayısını izlerim. Sonra bağlantıları kapatırım: ALLOW_CONNECTIONS false ve CONNECT yetkisini geri almak; bu adım geri alınabilir ve bir şeyin kırılıp kırılmadığını görmemi sağlar. Bir bekleme süresinden sonra son bir yedek alır, yedeğin geri yüklenebildiğini doğrular ve saklama süresini kayda geçiririm. Ancak ondan sonra DROP DATABASE çalıştırırım; komutu sunucu adını ve veritabanı adını açıkça kontrol eden bir betikle, onaylı bir değişiklik kaydıyla yaparım. Silmeden önce replikasyon slotlarını, abonelikleri, harici bağlantı tanımlarını (dblink, postgres_fdw) ve bu veritabanına bağımlı zamanlanmış işleri de temizlerim."
+</Mulakat>
+
+<Kaynak page="manage-ag-dropdb.html" label="22.5 Destroying a Database" />
+
+<Gezinti id="22.5" />

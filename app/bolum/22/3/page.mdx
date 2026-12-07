@@ -1,0 +1,93 @@
+export const metadata = {
+  title: "22.3 Şablon Veritabanları",
+  description: "template1 ve template0: template1'e eklenen eklenti ve tabloların her yeni veritabanına geçmesi, template1'i template0'dan yeniden kurmak, her şube için özel bir şablon, IS_TEMPLATE ile kopyalama izni, şablona açık bir bağlantı varken 'being accessed by other users' hatası, ALLOW_CONNECTIONS ve şablonun silinememesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="22.3"
+  lead="CREATE DATABASE boş bir veritabanı yaratmaz; var olan bir veritabanını kopyalar (22.2). Kopyalanan veritabanına şablon denir. Varsayılan şablon template1'dir: içine ne koyarsan, bundan sonra açılan her veritabanında olur. Bu bir kolaylıktır ama dikkatsiz kullanılırsa bütün yeni veritabanlarına istenmeyen bir şey taşınır."
+/>
+
+<Senaryo>
+**Objektif Fotoğraf Stüdyosu** her yeni şubesi için aynı tablolarla ve aynı fiyat listesiyle başlayan ayrı bir veritabanı açıyor. Bir gün biri yanlışlıkla template1'e bağlanıp bir deneme tablosu oluşturuyor; o günden sonra açılan her veritabanında o tablo da var.
+</Senaryo>
+
+<Komut id="22.3/kur" title="Deneme sunucusu, CREATEDB'li bir yönetici" />
+
+## template1: her yeni veritabanının başlangıcı
+
+template1'e bir eklenti ve bir tablo ekleyip yeni bir veritabanı açalım:
+
+<Komut id="22.3/template1" title="template1'e ekle, yeni veritabanı aç" caption="Önceden var olan postgres değişmedi; yeni açılan stok ikisini de aldı." />
+
+Bu bilinçli yapılırsa işe yarar: örneğin her veritabanında olması istenen bir eklenti template1'e bir kez kurulur. Ama template1'e yanlışlıkla eklenen her şey de yayılır.
+
+<Tuzak>
+**template1'e yanlışlıkla bağlanmak.** psql'de `-d` verilmezse bağlanılacak veritabanı rolün adıdır; araçlarda listeden template1'i seçmek kolaydır. Orada oluşturulan bir tablo, o andan sonra açılan **her** veritabanına kopyalanır ve fark edilmesi zordur. Yukarıdaki `deneme` tablosu böyle bir hata.
+
+template1'i temizlemenin en güvenli yolu onu template0'dan yeniden kurmaktır. Bir şablon silinemediği için önce şablon işareti kaldırılır:
+
+<Komut id="22.3/yeniden" title="template1'i template0'dan yeniden kurmak" caption="Yeni açılan stok2'de deneme tablosu yok. Önceden açılmış stok'taki kopyayı ayrıca temizlemek gerekir." />
+
+Bunu yaparken template1'e kimse bağlı olmamalı; komutlar postgres veritabanından çalıştırılır. template1'e bilerek kurduğun eklentiler varsa onları yeniden kurmayı unutma.
+</Tuzak>
+
+**template0** hiç değiştirilmeyen, temiz şablondur; bağlantı kabul etmez. Farklı bir encoding ya da locale ile veritabanı açarken (22.2), `pg_dump` ile alınmış bir yedeği geri yüklerken ve template1'i yeniden kurarken kullanılır.
+
+## Kendi şablonun
+
+Her veritabanı şablon olarak kullanılabilir. Stüdyo, şube veritabanları için hazır tabloları ve fiyat listesini içeren bir şablon kuruyor. Ama CREATEDB yetkili yönetici onu kopyalayamıyor:
+
+<Komut id="22.3/sablon" title="sablon_studyo'dan kopyalamak" caption="Şablon işareti olmayan bir veritabanını yalnızca sahibi ya da süper kullanıcı kopyalayabilir." />
+
+Bir veritabanı **IS_TEMPLATE** ile işaretlenince, CREATEDB yetkisi olan herkes onu kopyalayabilir:
+
+<Komut id="22.3/is-template" title="ALTER DATABASE ... IS_TEMPLATE true" caption="Yeni şube, tabloları ve fiyat listesiyle hazır." />
+
+## Şablona bağlı biri varsa
+
+Bir veritabanı kopyalanırken başka hiçbir oturum ona bağlı olmamalı; yoksa kopya tutarsız olabilirdi. Biri şablona bağlıyken:
+
+<Komut id="22.3/baglanti" title="Şablonda açık bir oturum varken" caption="PostgreSQL birkaç saniye oturumun çıkmasını bekledi, sonra vazgeçti." />
+
+Şablonlarda bunu önlemenin yolu bağlantıları kapatmaktır. **ALLOW_CONNECTIONS false** olan bir veritabanına kimse bağlanamaz, ama kopyalanabilir:
+
+<Komut id="22.3/allow-connections" title="ALTER DATABASE ... ALLOW_CONNECTIONS false" caption="template0 da böyle: şablon, bağlantı kapalı." />
+
+Şablonu güncellemek gerektiğinde bağlantıyı geçici olarak açar, değişikliği yapar, tekrar kapatırsın.
+
+Şablon işaretli bir veritabanı yanlışlıkla silinemez:
+
+<Komut id="22.3/sil" title="DROP DATABASE sablon_studyo" caption="Önce IS_TEMPLATE false yapılmalı; template1'i yeniden kurarken yaptığımız gibi." />
+
+## Akılda kalsın
+
+<Ozet>
+- Yeni veritabanı bir şablonun kopyasıdır. template1'e eklenen her şey (eklenti, tablo, fonksiyon) bundan sonra açılan her veritabanına geçer; önceden açılmışlar değişmez.
+- template0 hiç değiştirilmez ve bağlantı kabul etmez. Farklı locale ya da encoding, yedekten geri yükleme ve template1'i yeniden kurmak için kullanılır.
+- template1 kirlendiyse: IS_TEMPLATE false, DROP, `CREATE DATABASE template1 TEMPLATE template0 IS_TEMPLATE true`.
+- Kendi şablonunu IS_TEMPLATE ile işaretle (CREATEDB'liler kopyalayabilsin) ve ALLOW_CONNECTIONS false yap (kopyalama bağlı bir oturum yüzünden düşmesin).
+- Şablona bağlı bir oturum varken kopyalama "being accessed by other users" ile düşer; şablon işaretli veritabanı silinemez.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"template0 ile template1 arasındaki fark nedir?"**
+
+"İkisi de initdb'nin oluşturduğu şablon veritabanlarıdır. CREATE DATABASE varsayılan olarak template1'i kopyalar; template1'e eklenen eklentiler ya da tablolar her yeni veritabanına geçer. template0 ise hiç değiştirilmeyen temiz bir kopyadır ve bağlantı kabul etmez. Farklı bir encoding ya da locale ile veritabanı açarken, bir pg_dump yedeğini boş bir veritabanına geri yüklerken ya da template1 bozulduğunda onu yeniden kurarken template0 kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"CREATE DATABASE 'source database is being accessed by other users' hatası veriyor. Ne yaparsın?"**
+
+"Kopyalanan şablona bağlı başka bir oturum vardır; PostgreSQL tutarlı bir kopya için birkaç saniye bekler, oturum çıkmazsa vazgeçer. DETAIL kaç oturum olduğunu söyler. pg_stat_activity'de datname ile o oturumları bulurum; çoğu zaman şablona yanlışlıkla bağlanmış bir araç ya da açık kalmış bir psql'dir. Sahibine haber verip kapattırırım ya da pg_terminate_backend ile sonlandırırım. Kalıcı çözüm olarak özel şablonları ALTER DATABASE ... ALLOW_CONNECTIONS false ile bağlantıya kapatırım; şablonu güncellemek gerektiğinde geçici olarak açarım. template1 ise varsayılan olarak bağlantı kabul eder; orada da kimsenin oturum açık bırakmadığından emin olurum."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Her müşteri için ayrı bir veritabanı açan çok kiracılı (multi-tenant) bir sistemde şablonları nasıl yönetirsin?"**
+
+"Müşteri veritabanları için template1'i değil, kendi şablonumu kullanırım: şema, gerekli eklentiler, referans veriler. Şablonu IS_TEMPLATE true ve ALLOW_CONNECTIONS false yaparım; böylece CREATEDB yetkili hizmet hesabı kopyalayabilir ve kopyalama açık bir oturum yüzünden düşmez. Şablonun kendisini sürüm kontrolündeki betiklerle kurarım ve her şema değişikliğini hem şablona hem var olan bütün müşteri veritabanlarına aynı geçiş aracıyla uygularım; aksi hâlde yeni müşteriler ile eskiler arasında şema farkı oluşur. Büyük bir şablonda STRATEGY wal_log ile file_copy'yi ölçerim. Veritabanı sayısı arttıkça her birinin bağlantı, autovacuum ve yedekleme yükünü de hesaba katarım; binlerce küçük veritabanı yerine şema başına müşteri ya da satır düzeyi güvenlikle tek veritabanı seçeneklerini de karşılaştırırım."
+</Mulakat>
+
+<Kaynak page="manage-ag-templatedbs.html" label="22.3 Template Databases" />
+
+<Gezinti id="22.3" />

@@ -1,0 +1,115 @@
+export const metadata = {
+  title: "19.3 Bağlantılar ve Kimlik Doğrulama",
+  description: "max_connections ve ayrılmış bağlantılar: superuser_reserved_connections, reserved_connections ve pg_use_reserved_connections; 'too many clients already' ve 'remaining connection slots are reserved' hataları gerçek bir sunucuda, max_connections'ı büyütmenin bedeli, TCP keepalive ve password_encryption.",
+};
+
+<Baslik
+  id="19.3"
+  lead="Sunucunun kabul edeceği bağlantı sayısı sınırlıdır. Sınır dolduğunda yeni gelen herkes reddedilir; doğru ayarlanmamışsa buna sorunu çözmeye gelen DBA da dahildir. Bu bölüm bağlantı yuvalarının nasıl paylaşıldığını, son yuvaların kimlere ayrılabildiğini ve sınırı büyütmenin neden çoğu zaman yanlış çözüm olduğunu gösteriyor."
+/>
+
+<Senaryo>
+**Cüzdan**'da kampanya günü uygulama sunucularının sayısı artırıldı. Bir süre sonra uygulama "too many clients already" hatası vermeye başladı; durumu incelemek isteyen izleme aracı da bağlanamadı.
+</Senaryo>
+
+## Ayarlar
+
+<Sql id="19.3/ayarlar" title="Bağlantı ayarları" caption="Sitenin örnek sunucusundaki varsayılanlar." />
+
+Bağlantı yuvaları üç gruba ayrılır:
+
+- **max_connections** (100): toplam yuva sayısı. Değiştirmek yeniden başlatma ister.
+- **superuser_reserved_connections** (3): son yuvalar yalnızca süper kullanıcılara.
+- **reserved_connections** (0): ondan önceki yuvalar `pg_use_reserved_connections` rolünün üyelerine. İzleme araçları ve yönetici hesapları için.
+
+Normal kullanıcıların kullanabileceği yuva sayısı: 100 − 3 − 0 = 97.
+
+<Sql id="19.3/kullanim" title="Kaç bağlantı kullanılıyor?" caption="Örnek sunucuda 2 istemci bağlı; normal kullanıcılar için sınır 97." />
+
+## Yuvalar dolarken
+
+Deneme sunucusunu küçük sınırlarla kuralım: toplam 6 yuva, 2'si süper kullanıcıya, 1'i ayrılmış role. Normal kullanıcılara 6 − 2 − 1 = 3 yuva kalır. İki rol oluşturuyoruz: **uygulama** (normal) ve **izleme** (`pg_use_reserved_connections` üyesi):
+
+<Komut id="19.3/kur" title="6 yuvalı bir sunucu" caption="Yerel bağlantılarda trust: örneklerde şifre görünmesin diye; gerçek sunucuda kullanılmaz (18.2)." />
+
+Uygulama 3 bağlantı açıyor ve bırakmıyor:
+
+<Komut id="19.3/doldur" title="Uygulama 3 yuvayı dolduruyor" caption="postgres satırı bu sorguyu çalıştıran oturumun kendisi." />
+
+Uygulamanın 4. bağlantısı:
+
+<Komut id="19.3/uygulama-dorduncu" title="Uygulamanın 4. bağlantısı" caption="Normal yuvalar bitti; kalanlar ayrılmış." />
+
+İzleme aracı ayrılmış yuvayı kullanabiliyor:
+
+<Komut id="19.3/izleme" title="izleme bağlanıyor" />
+
+İzleme aracı bir bağlantıyı açık tutarken ikincisini açmak istiyor:
+
+<Komut id="19.3/izleme-ikinci" title="İzlemenin 2. bağlantısı" caption="Ayrılmış yuva dolu; kalan 2 yuva yalnızca süper kullanıcıya." />
+
+Süper kullanıcı hâlâ girebiliyor:
+
+<Komut id="19.3/yonetici" title="postgres bağlanıyor" />
+
+Süper kullanıcının iki yuvası da dolarsa:
+
+<Komut id="19.3/tamamen-dolu" title="Her yuva dolu" caption="sorry, too many clients already" />
+
+Ayrılmış yuvaların amacı budur: sistem bağlantılarla tıkandığında sorunu görecek ve çözecek kişiler (izleme, DBA) yine de içeri girebilsin. Uygulama hesaplarına asla süper kullanıcı yetkisi verme; verirsen bu yuvaları da uygulama doldurur ve tıkanma anında kimse giremez.
+
+<Tuzak>
+**"max_connections'ı 2000 yapalım."** Too many clients hatasının ilk akla gelen çözümü sınırı büyütmektir. Ama:
+
+- Her bağlantı ayrı bir **süreçtir** (18.3). 2000 bağlantı 2000 süreç, her biri kendi belleğiyle.
+- Her sorgu, her sıralama ve hash işlemi için ayrı **work_mem** kullanabilir (19.4). Aynı anda çalışan çok sayıda sorgu, belleği tüketip sunucuyu yavaşlatır, en kötü durumda işletim sistemi süreçleri öldürür.
+- Çekirdek sayısından çok fazla **aktif** sorgu birbirini bekler; toplam iş hızlanmaz, yavaşlar.
+
+Gerçek sistemlerde bağlantıların çoğu boştadır: uygulamanın havuzu bağlantıyı açık tutar ama kullanmaz. Doğru çözüm, uygulama ile veritabanı arasına bir **bağlantı havuzu** (örneğin PgBouncer) koymaktır: binlerce istemci bağlantısını birkaç düzine sunucu bağlantısına paylaştırır. Önce `pg_stat_activity`'de bağlantıları `state` ve `application_name`'e göre grupla: çoğu `idle` ise sorun sınır değil, bağlantıların yönetimidir. Bağlantıyı açık unutan istemciler için `idle_session_timeout` ve `idle_in_transaction_session_timeout` var (19.11).
+</Tuzak>
+
+## Kopan istemciler: TCP keepalive
+
+İstemcinin makinesi kapanır ya da aradaki güvenlik duvarı bağlantıyı sessizce düşürürse sunucu bunu hemen anlamaz. O oturum yuvasını ve tuttuğu kilitleri, işletim sisteminin TCP keepalive süresi dolana kadar tutar. Örnek sunucuda `tcp_keepalives_idle` 7200 saniye, yani **2 saat** görünüyor: işletim sisteminin varsayılanı.
+
+- **tcp_keepalives_idle / _interval / _count:** sunucunun boştaki bağlantıyı ne kadar sürede yoklayacağı. Bulut ortamlarında güvenlik duvarları boştaki bağlantıları dakikalar içinde düşürebilir; 60 saniye gibi bir değer kopan bağlantıları çok daha erken temizler.
+- **client_connection_check_interval** (0 = kapalı): uzun süren bir sorgu çalışırken istemcinin hâlâ bağlı olup olmadığını aralıklarla kontrol eder; istemci gitmişse sorguyu iptal eder. Saatlerce boşuna çalışan sorguları önler.
+
+## Kimlik doğrulama ayarları
+
+- **password_encryption** (scram-sha-256): yeni şifrelerin hangi yöntemle saklanacağı. Eski md5 yöntemi kullanımdan kaldırılıyor; PostgreSQL 18'den beri md5 şifreler uyarı verir. Eski bir sunucudan taşınan rollerde md5 şifre kalmışsa şifreleri yeniden belirleyerek scram'a geçir.
+- **authentication_timeout** (1 dakika): istemcinin kimlik doğrulamayı tamamlaması için tanınan süre.
+
+Kimin hangi yöntemle doğrulanacağı pg_hba.conf'ta belirlenir (20. bölüm); SSL ayarları 18.9'da.
+
+## Akılda kalsın
+
+<Ozet>
+- Normal kullanıcıların yuvası = max_connections − superuser_reserved_connections − reserved_connections. max_connections yeniden başlatma ister.
+- Son yuvalar süper kullanıcıya, ondan öncekiler `pg_use_reserved_connections` üyelerine ayrılabilir; izleme ve DBA hesaplarını oraya koy, uygulamaya asla süper kullanıcı verme.
+- "too many clients already" çoğu zaman sınır sorunu değil, bağlantı yönetimi sorunudur: önce `pg_stat_activity`'de `state`'e bak, çözüm genellikle bağlantı havuzudur.
+- Her bağlantı bir süreçtir ve kendi work_mem'ini kullanabilir; max_connections'ı büyütmek belleği ve işlemciyi riske atar.
+- Kopan istemciler varsayılan TCP ayarlarıyla saatlerce yuva ve kilit tutabilir: `tcp_keepalives_*` ve `client_connection_check_interval`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"max_connections 100 iken normal bir kullanıcı en fazla kaç bağlantı açabilir? Neden?"**
+
+"Varsayılan ayarlarla 97. Son 3 yuva superuser_reserved_connections ile süper kullanıcılara ayrılmıştır; reserved_connections varsayılan 0 olduğu için pg_use_reserved_connections rolüne ayrılmış yuva yoktur. Normal yuvalar bitince normal kullanıcılar 'remaining connection slots are reserved' hatası alır; bütün yuvalar dolunca süper kullanıcı da dahil herkes 'sorry, too many clients already' hatası alır. Bu ayrım, sistem tıkandığında yöneticinin yine de bağlanabilmesi içindir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Uygulama 'too many clients already' hatası alıyor. Ne yaparsın?"**
+
+"Önce bağlanabiliyorsam, ki süper kullanıcı yuvaları bunun içindir, pg_stat_activity'de bağlantıları usename, application_name ve state'e göre gruplarım. Çoğu idle ise uygulamanın bağlantı havuzu gereğinden büyüktür ya da bağlantı sızdırıyordur; idle in transaction ise uygulama işlemleri açık bırakıyordur, bunlar aynı zamanda kilit tutar. Acil durumda en eski idle oturumları pg_terminate_backend ile kapatıp nefes aldırırım. Kalıcı çözüm olarak uygulamanın havuz boyutunu düşürür, araya PgBouncer gibi bir havuz koyar, idle_in_transaction_session_timeout ve idle_session_timeout ile açık unutulan oturumları sınırlarım. max_connections'ı büyütmek son çaredir: yeniden başlatma ister ve her bağlantı ayrı süreç olduğu için bellek riskini artırır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"40 uygulama sunucusu, her birinde 50 bağlantılık bir havuz var. Veritabanı 16 çekirdekli. Bağlantı mimarisini nasıl tasarlarsın?"**
+
+"40 × 50 = 2000 bağlantı demek; 16 çekirdekte aynı anda anlamlı olarak çalışabilecek sorgu sayısı bunun çok altındadır. 2000 süreç ve her birinin work_mem'i sunucuyu riske atar, üstelik çoğu bağlantı zamanının çoğunu boşta geçirir. Uygulamalarla veritabanı arasına PgBouncer koyar, transaction pooling modunda binlerce istemci bağlantısını birkaç düzine sunucu bağlantısına paylaştırırım; sunucu tarafındaki havuz boyutunu çekirdek sayısının birkaç katıyla başlatıp yük testiyle ayarlarım. Transaction pooling'de oturum durumuna dayanan özelliklerin, örneğin oturum seviyesinde SET'in ve advisory kilitlerin, sorun çıkarabileceğini uygulama ekibiyle konuşurum. max_connections'ı havuzun ihtiyacına göre makul tutar, reserved_connections ile izleme ve yönetim hesaplarına ayrı yuva bırakırım. tcp_keepalives ayarlarını ağdaki güvenlik duvarlarının zaman aşımından kısa tutarım. Son olarak pg_stat_activity'den bağlantı sayısını ve durumlarını izleyip normal sınırın yüzde 80'ine yaklaşınca alarm kurarım."
+</Mulakat>
+
+<Kaynak page="runtime-config-connection.html" label="19.3 Connections and Authentication" />
+
+<Gezinti id="19.3" />

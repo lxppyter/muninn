@@ -1,0 +1,89 @@
+export const metadata = {
+  title: "20.2 Kullanıcı Adı Eşlemeleri",
+  description: "pg_ident.conf ile işletim sistemi kullanıcılarını veritabanı rollerine eşlemek: peer ile map=, bir kişiye birden çok rol, eşleme olmayınca 'Peer authentication failed' ve log'daki asıl sebep, map kullanınca aynı adlı girişin kendiliğinden çalışmaması ve düzenli ifadeli satır; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="20.2"
+  lead="Peer (20.9) ve sertifika (20.11) gibi yöntemler kimliği PostgreSQL'in dışından alır: işletim sistemi kullanıcısından ya da sertifikadaki addan. Varsayılan kural basittir: o ad, bağlanılan rolün adıyla aynı olmalı. Adlar farklıysa pg_ident.conf devreye girer: hangi dış adın hangi rollere girebileceğini söyleyen bir tablo."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in sunucusunda uygulama `deploy` adlı işletim sistemi kullanıcısıyla çalışıyor ama veritabanındaki rolü `uygulama`. Klinik müdürü Ahmet kendi hesabıyla da, rapor hesabıyla da girebilmeli. Şifre tutmak istemiyorlar: sunucuya giriş yapabilen, veritabanına da kendi kimliğiyle girsin.
+</Senaryo>
+
+## pg_ident.conf
+
+Her satır bir eşlemedir: **eşleme adı**, **dış ad** (burada işletim sistemi kullanıcısı) ve girebileceği **rol**. pg_hba.conf'ta yöntemin yanına `map=ad` yazılınca o satır bu eşlemeyi kullanır. Deneme sunucusunda yerel bağlantılar peer ile, `klinik` eşlemesiyle doğrulanıyor:
+
+<Komut id="20.2/kur" title="pg_hba.conf, pg_ident.conf" caption="pg_ident_file_mappings, pg_hba_file_rules gibi dosyayı sunucunun gözüyle gösterir." />
+
+deploy kullanıcısı uygulama rolüyle bağlanıyor:
+
+<Komut id="20.2/deploy" title="deploy → uygulama" caption="sudo -u deploy: komutu deploy kullanıcısı olarak çalıştırır." />
+
+Bir dış ad birden çok role girebilir; her izin ayrı bir satırdır:
+
+<Komut id="20.2/ahmet" title="ahmet → ahmet ve rapor" />
+
+## Eşleme yoksa
+
+deploy, rapor rolüyle girmeyi deniyor:
+
+<Komut id="20.2/deploy-rapor" title="deploy → rapor" caption="İstemci yalnızca 'Peer authentication failed' görür." />
+
+İstemciye giden mesaj bilerek kısadır: saldırgana neyin eksik olduğunu söylemez. Asıl sebep sunucu log'undadır:
+
+<Komut id="20.2/log" title="Sunucu log'u" caption="Hangi eşlemede, hangi dış ad için, hangi rol arandı; bir de pg_hba.conf'un hangi satırının eşleştiği." />
+
+Kimlik doğrulama sorunlarında ilk bakılacak yer burasıdır (20.15).
+
+<Tuzak>
+**map= yazınca aynı adla giriş kendiliğinden çalışmaz.** `ayse` adında hem işletim sistemi kullanıcısı hem rol var. map olmasaydı peer adları karşılaştırır ve içeri alırdı. Ama satırda `map=klinik` var ve eşlemede ayse yok:
+
+<Komut id="20.2/ayse" title="ayse → ayse" caption="Adlar aynı, yine de reddedildi." />
+
+Eşleme kullanılan satırda **yalnızca** eşlemedeki izinler geçerlidir. Herkesin kendi adıyla da girebilmesini istiyorsan bunu açıkça yaz. Dış ad `/` ile başlıyorsa düzenli ifadedir; `\1`, parantez içinde yakalanan parçadır:
+
+<Komut id="20.2/regex" title="klinik  /^(.*)$  \1" caption="Her dış ad, kendi adındaki role girebilir. Reload yeterli." />
+
+Düzenli ifadeleri her zaman `^` ve `$` ile sabitle. `/^ahmet` yazarsan `ahmetcan` da eşleşir.
+</Tuzak>
+
+## Diğer ayrıntılar
+
+- Rol kolonu `all` ya da `+grup` olabilir: `klinik  deploy  +uygulamalar`, deploy'un uygulamalar rolünün bütün üyelerine girebileceği demektir.
+- Eşleme, kimliği **kanıtlamaz**; yalnızca kanıtlanmış bir dış adın hangi rollere girebileceğini söyler. Kanıtı peer, cert ya da GSSAPI yapar. Şifreli yöntemlerde (`scram-sha-256`) map kullanılmaz.
+- pg_ident.conf değişiklikleri de reload ile geçerli olur; hatalı satır, pg_hba.conf'taki gibi `pg_ident_file_mappings`'in `error` kolonunda görünür.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_ident.conf, dışarıdan gelen bir adın (işletim sistemi kullanıcısı, sertifika adı) hangi rollere girebileceğini söyler; pg_hba.conf'ta `map=` ile bağlanır.
+- Bir dış ad birden çok role girebilir; her izin ayrı satırdır.
+- map kullanılan satırda aynı adla giriş kendiliğinden çalışmaz; istiyorsan `/^(.*)$  \1` satırını ekle.
+- İstemci yalnızca "authentication failed" görür; hangi eşlemenin neyi aradığı sunucu log'undadır.
+- Düzenli ifadeleri `^` ve `$` ile sabitle; yoksa benzer adlar da eşleşir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_ident.conf ne işe yarar?"**
+
+"Peer, cert ya da GSSAPI gibi kimliği PostgreSQL dışından alan yöntemlerde, o dış adın hangi veritabanı rollerine girebileceğini tanımlar. Varsayılan olarak dış ad ile rol adı aynı olmalıdır; örneğin işletim sistemi kullanıcısı deploy, deploy rolüne girer. Adlar farklıysa pg_ident.conf'a eşleme adı, dış ad ve rol yazılır ve pg_hba.conf'taki satıra map= ile bağlanır. Bir dış ad birden çok role izin alabilir. Değişiklikler reload ile geçerli olur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir kullanıcı peer ile bağlanamıyor, istemci yalnızca 'Peer authentication failed' görüyor. Nasıl teşhis edersin?"**
+
+"İstemci mesajı bilerek az bilgi verir; sunucu log'una bakarım. Log, pg_hba.conf'un hangi satırının eşleştiğini ve map varsa 'no match in usermap ... for user X authenticated as Y' satırıyla hangi dış adın hangi rolü istediğini yazar. Buradan ya eşlemede o çiftin olmadığını ya da kullanıcının yanlış işletim sistemi hesabıyla bağlandığını görürüm. Sık bir sebep, satırda map= varken aynı adla girişin artık kendiliğinden çalışmamasıdır; o durumda eşlemeye kişinin kendi satırını ya da `/^(.*)$  \1` satırını eklerim. pg_ident_file_mappings'te error kolonunu ve satır sırasını kontrol eder, reload'dan sonra tekrar denetirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Sunuculara SSH ile giren bir operasyon ekibinin veritabanına şifresiz ama denetlenebilir biçimde girmesini nasıl tasarlarsın?"**
+
+"Yerel soket bağlantılarında peer, uzaktan bağlantılarda istemci sertifikası kullanırım; ikisinde de kimlik işletim sistemi hesabından ya da sertifikadan gelir, veritabanında şifre tutulmaz. Herkesin kişisel bir rolü olur; pg_ident.conf'ta her kişinin dış adını kendi rolüne eşlerim, ortak bir yönetici hesabına eşlemem; böylece log'daki her satır bir kişiye bağlanır. Yetkiler kişisel rollerde değil grup rollerinde durur, gerekenler SET ROLE ile kullanılır. Eşleme satırlarını sabitlenmiş düzenli ifadelerle ya da açık adlarla yazarım, dosyayı yapılandırma yönetiminde tutarım. log_connections ile kimin hangi rolle bağlandığını loglar, işten ayrılan birinin işletim sistemi hesabı ya da sertifikası kapatıldığında veritabanı erişiminin de kendiliğinden kapandığını doğrularım."
+</Mulakat>
+
+<Kaynak page="auth-username-maps.html" label="20.2 User Name Maps" />
+
+<Gezinti id="20.2" />

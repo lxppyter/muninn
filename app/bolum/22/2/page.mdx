@@ -1,0 +1,98 @@
+export const metadata = {
+  title: "22.2 Veritabanı Oluşturmak",
+  description: "CREATE DATABASE ve createdb: veritabanının sahibi, kimlerin veritabanı açabildiği, ICU ile Türkçe sıralamalı bir veritabanı ve bunun neden template0 gerektirdiği, C.UTF-8 ile tr-TR sıralama farkı, STRATEGY wal_log ve file_copy; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="22.2"
+  lead="Bir küme birçok veritabanı barındırır (18.2). Veritabanları birbirinden ayrıdır: bir oturum yalnızca bağlandığı veritabanındaki tabloları görür, başka bir veritabanındaki tabloyu bir sorguda birleştiremez. Roller ise bütün kümeye aittir (21.1). Yeni bir veritabanı her zaman var olan bir veritabanının, bir şablonun kopyalanmasıyla oluşur; bu yüzden oluştururken verilen kararların bir kısmı sonradan değiştirilemez."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 22. bölümündeki altı alt bölümden dördü burada: veritabanı oluşturmak, şablon veritabanları, silmek ve tablespace'ler. Menüde olmayanlar: 22.1 (genel bakış) yalnızca kavramı anlatıyor; özü yukarıdaki girişte ve 21.1'de. 22.4 (veritabanı yapılandırması), yani `ALTER DATABASE ... SET` ile veritabanı başına ayar, 19.1'de gerçek çıktıyla gösterildi.
+</Derin>
+
+<Senaryo>
+**Deva Eczaneleri** zinciri yeni sunucusunda stok, muhasebe ve reçete verisini ayrı veritabanlarında tutacak. Müşteri listesi ise Türkçe alfabeye göre sıralanmalı: eczacılar "Çınar"ı Z'den sonra görmek istemiyor.
+</Senaryo>
+
+## Kümede hazır olanlar
+
+<Komut id="22.2/kur" title="Yeni kümedeki veritabanları" caption="template1 ve template0 şablondur; template0'a bağlanılamaz (datallowconn f)." />
+
+Üçü de aynı yerel ayarla (locale) kuruldu: sağlayıcı `c` (PostgreSQL'in yerleşik sağlayıcısı) ve `C.UTF-8`. Şablonlar 22.3'te.
+
+## CREATE DATABASE
+
+<Komut id="22.2/olustur" title="İki veritabanı" caption="Sahip verilmezse veritabanını oluşturan rol sahibi olur." />
+
+Veritabanının sahibi o veritabanında şema oluşturabilir, ayarlarını değiştirebilir, onu silebilir. Uygulama veritabanlarının sahibini süper kullanıcı değil, giriş yapamayan bir sahip rolü yapmak iyi bir alışkanlıktır (21.3).
+
+Komut satırındaki `createdb` aynı işi yapar; `--echo` gönderdiği SQL'i gösterir:
+
+<Komut id="22.2/createdb" title="createdb --echo --owner=muhasebeci receteler" />
+
+Veritabanı açmak için süper kullanıcı ya da CREATEDB özelliği gerekir (21.2). Bir veritabanının sahibi olmak yetmez:
+
+<Komut id="22.2/yetki" title="muhasebeci veritabanı açmayı deniyor" />
+
+`CREATE DATABASE` bir işlemin içinde çalışamaz; başka ifadelerle birlikte değil, tek başına çalıştırılır (4.0).
+
+## Yerel ayar: sıralama baştan seçilir
+
+Bir veritabanının yerel ayarı (locale) metinlerin nasıl sıralanacağını ve karşılaştırılacağını belirler. Müşteri veritabanı Türkçe sıralama için ICU'nun `tr-TR` ayarıyla kurulacak:
+
+<Komut id="22.2/locale" title="ICU, tr-TR" />
+
+Yeni veritabanı template1'in kopyasıdır ve template1 başka bir sağlayıcıyla kuruldu. template1'in içindeki indeksler kendi sıralamasına göre dizilmiştir; farklı bir sıralamayla kopyalamak onları bozardı. HINT çözümü söylüyor: hiçbir zaman değiştirilmeyen, temiz şablon **template0**'dan kopyala:
+
+<Komut id="22.2/locale-template0" title="TEMPLATE template0" />
+
+Aynı beş ad, iki veritabanında:
+
+<Komut id="22.2/siralama" title="ORDER BY ad" caption="C.UTF-8'de Ç ve İ, Z'den sonra; tr-TR'de alfabedeki yerlerinde: I'dan sonra İ." />
+
+Veritabanının varsayılan sıralaması sonradan değiştirilemez. Değiştirmek, veritabanını yeni ayarla oluşturup verileri taşımak demektir. Bir kolonda farklı bir sıralama gerekiyorsa `COLLATE` ile kolon ya da sorgu düzeyinde de verilebilir (23).
+
+## STRATEGY
+
+PostgreSQL 15'ten beri kopyalamanın iki yolu var:
+
+- **`wal_log`** (varsayılan): şablon blok blok okunup WAL'a yazılarak kopyalanır. Şablon küçükse (template1 gibi) hızlıdır ve sunucuyu etkilemez.
+- **`file_copy`**: dosyalar doğrudan kopyalanır, ama öncesinde ve sonrasında bir **checkpoint** zorlanır. Şablon çok büyükse daha hızlı olabilir; yoğun bir sunucuda zorlanan checkpoint ani bir yazma yükü getirir (19.5).
+
+<Komut id="22.2/strateji" title="STRATEGY file_copy" caption="Log'da zorlanan checkpoint görünüyor." />
+
+Çoğu durumda varsayılan doğrudur. Büyük bir veritabanını şablon olarak kopyalıyorsan (22.3) ikisini deneme ortamında ölç.
+
+## Akılda kalsın
+
+<Ozet>
+- Veritabanları birbirinden ayrıdır; roller kümeye aittir. Yeni veritabanı her zaman bir şablonun kopyasıdır, varsayılan şablon template1.
+- Sahip verilmezse oluşturan rol sahip olur. Veritabanı açmak için CREATEDB ya da süper kullanıcı gerekir.
+- Varsayılan sıralama (locale) sonradan değiştirilemez; baştan seç. Şablondan farklı bir locale ya da sağlayıcı için `TEMPLATE template0` kullan.
+- C.UTF-8 Türkçe harfleri Z'den sonra sıralar; Türkçe sıralama için ICU `tr-TR`.
+- STRATEGY file_copy checkpoint zorlar; varsayılan wal_log çoğu durumda doğrudur. CREATE DATABASE tek başına çalıştırılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de yeni bir veritabanı nasıl oluşur?"**
+
+"CREATE DATABASE ya da komut satırından createdb ile. Yeni veritabanı boştan değil, bir şablonun kopyalanmasıyla oluşur; varsayılan şablon template1'dir. OWNER verilmezse komutu çalıştıran rol sahip olur. Komutu çalıştırmak için süper kullanıcı ya da CREATEDB özelliği gerekir. CREATE DATABASE bir işlem bloğunun içinde çalışamaz; tek başına çalıştırılır. Encoding ve locale oluştururken seçilir ve sonradan değiştirilemez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"CREATE DATABASE ... ICU_LOCALE 'tr-TR' 'does not match locale provider of the template database' hatası veriyor. Neden, ne yaparsın?"**
+
+"Yeni veritabanı template1'in kopyası olur ve template1 başka bir locale sağlayıcısıyla kurulmuştur. template1'in içinde nesneler, örneğin metin indeksleri, kendi sıralamasına göre dizilmiş olabileceğinden PostgreSQL farklı bir sıralamayla kopyalamaya izin vermez. HINT'in dediği gibi TEMPLATE template0 eklerim; template0 hiç değiştirilmeyen, içinde kullanıcı nesnesi olmayan temiz şablondur. Bunun bir sonucu var: template1'e eklenmiş eklentiler ve nesneler yeni veritabanına gelmez; gerekiyorsa onları ayrıca kurarım. Sonra pg_database'te datlocprovider ve datlocale ile ayarı, bir ORDER BY ile de sıralamayı doğrularım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok dilli bir uygulama için yeni bir küme ve veritabanları kurarken locale konusunda neye karar verirsin?"**
+
+"Önce encoding'i UTF8 yaparım. Sıralama için işletim sisteminin glibc locale'ine bağlı kalmak yerine ICU ya da PostgreSQL'in yerleşik sağlayıcısını tercih ederim; glibc sürümü değişince sıralama değişebilir ve metin indeksleri sessizce bozulabilir. Veritabanının varsayılanını, verinin çoğunun sıralanacağı dile göre seçerim, örneğin tr-TR; farklı dildeki kolonlara ya da sorgulara COLLATE ile ayrı sıralama veririm. Büyük-küçük harf duyarsız arama gerekiyorsa deterministik olmayan ICU collation'larını değerlendiririm ama bunların LIKE ve bazı indekslerle sınırlarını bilirim. Kararı baştan veririm çünkü varsayılan sıralama sonradan değiştirilemez; değiştirmek dump ve yeniden yükleme demektir. ICU sürüm yükseltmelerinde pg_database'teki collation sürüm uyarılarını izler, gerekirse REINDEX ve ALTER DATABASE ... REFRESH COLLATION VERSION planlarım."
+</Mulakat>
+
+<Kaynak page="manage-ag-createdb.html" label="22.2 Creating a Database" />
+
+<Gezinti id="22.2" />

@@ -1,0 +1,118 @@
+export const metadata = {
+  title: "20.15 Doğrulama Sorunları",
+  description: "Bağlanamayan bir istemcinin teşhisi: bağlantının hangi aşamada düştüğü, Connection refused, no pg_hba.conf entry, password authentication failed ve olmayan rol, olmayan veritabanı, NOLOGIN, CONNECT yetkisi, CONNECTION LIMIT; log_connections ile başarılı girişlerin eşleşen pg_hba.conf satırı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="20.15"
+  lead="'Bağlanamıyorum' şikâyetinin onlarca sebebi olabilir ama hata mesajları kesin konuşur. Her mesaj, bağlantının hangi aşamada düştüğünü söyler. Bu bölüm sık görülen mesajları aşamalarına göre sıralıyor ve her birinde nereye bakılacağını gösteriyor."
+/>
+
+<Senaryo>
+**Cüzdan**'da pazartesi sabahı nöbetçi DBA'ya aynı anda beş ekipten "veritabanına bağlanamıyorum" mesajı geliyor. Hepsi aynı sorun gibi görünüyor; değil. Her ekibin hata mesajı farklı ve her biri başka bir çözüm istiyor.
+</Senaryo>
+
+## Bir bağlantının aşamaları
+
+Bir bağlantı sırayla dört kapıdan geçer. Hata mesajı, hangisinde takıldığını söyler:
+
+1. **Sunucuya ulaşmak:** doğru adres ve port, sunucu dinliyor mu (18.3).
+2. **pg_hba.conf:** bu adres, rol ve veritabanı için bir satır var mı (20.1).
+3. **Kimlik doğrulama:** satırın yöntemi geçiyor mu: şifre, peer, sertifika (20.5, 20.9, 20.11).
+4. **Yetki:** rol giriş yapabilir mi, veritabanı var mı, bağlanma izni ve bağlantı hakkı var mı.
+
+Deneme sunucusu: yerel soketten postgres peer ile, 127.0.0.1'den herkes scram-sha-256 ile giriyor. **log_connections**, girişlerin doğrulama ve yetki aşamalarını log'a yazıyor. Bu sayfadaki şifreler örnek için uydurulmuş değerlerdir.
+
+<Komut id="20.15/kur" title="Sunucu, veritabanları ve roller" caption="muhasebe veritabanında CONNECT yetkisi PUBLIC'ten alındı; arsiv NOLOGIN; kasa'nın tek bağlantı hakkı var." />
+
+Önce başarılı bir giriş:
+
+<Komut id="20.15/basarili" title="Başarılı giriş ve log'u" caption="authenticated: kim, hangi yöntemle, pg_hba.conf'un hangi satırıyla. authorized: hangi rol hangi veritabanına girdi." />
+
+Bir kural değişikliğinin beklenen satıra gidip gitmediğini anlamanın en kolay yolu, bu satırdaki dosya ve satır numarasıdır. log_connections PostgreSQL 18'den beri bir listedir: `receipt`, `authentication`, `authorization`, `setup_durations` ya da `all`.
+
+## 1. Sunucuya ulaşılamıyor
+
+<Komut id="20.15/baglanamiyor" title="Yanlış port" />
+
+Bu mesaj PostgreSQL'den değil, işletim sisteminden gelir: o adreste o portu dinleyen kimse yok. Sunucu kapalı olabilir, `listen_addresses` o adresi kapsamıyor olabilir, port yanlış olabilir ya da araya bir güvenlik duvarı girmiştir. pg_hba.conf'a bakmanın anlamı yoktur; bağlantı oraya hiç gelmedi. Zaman aşımıyla düşen bağlantı (timeout) ise genellikle ağın ya da güvenlik duvarının paketleri yuttuğunu gösterir.
+
+## 2. pg_hba.conf satırı yok
+
+<Komut id="20.15/kayit-yok" title="IPv6 ile gelen istemci" caption="pg_hba.conf'ta yalnızca 127.0.0.1 var; ::1 hiçbir satıra uymadı." />
+
+Mesaj, eşleşme aranan dört bilgiyi de verir: adres, rol, veritabanı ve şifreleme. Hangisinin satırlara uymadığını bulmak için bu dördünü `pg_hba_file_rules` ile karşılaştır. `localhost` adı bazen IPv6'ya (`::1`), bazen IPv4'e çözülür; bir gün çalışıp ertesi gün çalışmayan bağlantıların sık sebebidir.
+
+Satır var ama `reject` ise mesaj "pg_hba.conf rejects connection" olur (20.1).
+
+## 3. Doğrulama başarısız
+
+Rol adında bir harf hatası:
+
+<Komut id="20.15/rol-yok" title="odemee" caption="Rol yok; mesaj yine 'password authentication failed'." />
+
+<Tuzak>
+**Olmayan bir rol de "password authentication failed" verir.** Sunucu, rolün var olup olmadığını istemciye söylemez; söyleseydi saldırgan rol adlarını tek tek deneyerek bulabilirdi. Bu yüzden "şifre yanlış" diye şifreyi sıfırlamadan önce log'daki DETAIL satırına bak. Aynı mesajın arkasında yanlış şifre, md5 olarak saklanmış şifre ya da süresi dolmuş şifre de olabilir (20.5). Asıl sebep her zaman sunucu log'undadır.
+</Tuzak>
+
+## 4. Yetki sorunları
+
+Doğrulama geçtikten sonra da bağlantı düşebilir. Bu mesajlar artık açık konuşur, çünkü kimlik kanıtlanmıştır.
+
+Veritabanı adında bir harf hatası:
+
+<Komut id="20.15/db-yok" title="cuzdn" />
+
+Burada pg_hba.conf satırı `all` veritabanları için olduğu için bağlantı bu aşamaya kadar geldi. Satırda veritabanı adı açıkça yazılı olsaydı (`host cuzdan ...`), yanlış yazılmış ad hiçbir satıra uymaz ve hata "no pg_hba.conf entry" olurdu.
+
+Giriş hakkı olmayan rol:
+
+<Komut id="20.15/nologin" title="NOLOGIN rol" caption="Grup rolleri genellikle NOLOGIN'dir; uygulama yanlışlıkla grup rolüyle bağlanmaya çalışıyor olabilir." />
+
+Veritabanına bağlanma izni olmayan rol:
+
+<Komut id="20.15/connect" title="CONNECT yetkisi yok" caption="Çözüm: GRANT CONNECT ON DATABASE muhasebe TO ... (5.9)." />
+
+Bağlantı hakkını doldurmuş rol:
+
+<Komut id="20.15/limit" title="CONNECTION LIMIT 1" caption="Bir bağlantı açıkken ikincisi reddedildi." />
+
+Sunucunun tamamı dolduğunda ise mesaj "too many clients already" olur (19.3).
+
+## Log'un tamamı
+
+Pazartesi sabahının bütün hataları sunucu log'unda yan yana:
+
+<Komut id="20.15/log" title="Sunucu log'u" caption="Bağlantı refused hatası burada yok: o istemci sunucuya hiç ulaşmadı." />
+
+## Akılda kalsın
+
+<Ozet>
+- Bir bağlantı sırayla dört aşamadan geçer: sunucuya ulaşmak, pg_hba.conf satırı, kimlik doğrulama, yetki. Hata mesajı hangi aşamada düştüğünü söyler; teşhise oradan başla.
+- "Connection refused" işletim sisteminden gelir; sunucu log'unda iz bırakmaz. listen_addresses, port ve güvenlik duvarına bak.
+- "no pg_hba.conf entry" adres, rol, veritabanı ve şifrelemenin dördünü de verir; `localhost`'un `::1`'e çözülmesine dikkat.
+- "password authentication failed" olmayan bir rolü de gizler. Şifreyi sıfırlamadan önce log'daki DETAIL satırını oku.
+- log_connections = 'authentication,authorization' her başarılı girişin hangi pg_hba.conf satırıyla geçtiğini yazar; kural değişikliklerini doğrulamanın en kolay yolu budur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir kullanıcı veritabanına bağlanamıyor. İlk ne yaparsın?"**
+
+"Kullanıcıdan tam hata mesajını isterim, çünkü mesaj bağlantının hangi aşamada düştüğünü söyler. 'Connection refused' ise bağlantı sunucuya hiç ulaşmamıştır: sunucunun çalıştığını, listen_addresses'ı ve portu kontrol ederim. 'no pg_hba.conf entry' ise mesajdaki adres, rol ve veritabanına uyan bir satır yoktur. 'password authentication failed' ise sunucu log'undaki DETAIL satırına bakarım; rol olmayabilir, şifre yanlış ya da süresi dolmuş olabilir. 'database does not exist', 'not permitted to log in' ya da 'permission denied for database' ise kimlik doğrulanmıştır ama yetki eksiktir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_hba.conf'a yeni bir kural ekledin ama bağlantılar hâlâ eski kurala takılıyor gibi. Nasıl doğrularsın?"**
+
+"Önce pg_hba_file_rules'a bakarım: error kolonu boş mu ve yeni satır, yakalamasını istediğim bağlantılardan önceki bir satırın arkasında mı kalmış. Reload'dan sonra log'da 'pg_hba.conf was not reloaded' satırı olmadığını kontrol ederim. Sonra log_connections'a authentication değerini ekler, test bağlantısı yaparım; log, girişin hangi yöntemle ve pg_hba.conf'un hangi satırıyla doğrulandığını dosya ve satır numarasıyla yazar. Başarısız girişlerde de DETAIL satırı eşleşen satırı gösterir. İstemcinin hangi adresten geldiğine de bakarım; localhost'un ::1'e çözülmesi ya da araya giren bir proxy, beklediğim satırın hiç eşleşmemesine yol açabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bağlantı sorunlarını nöbetçinin hızlı çözebileceği hâle getirmek için ne kurarsın?"**
+
+"Önce görünürlük: log_connections'ı en azından authentication ve authorization ile açarım, log_line_prefix'e istemci adresi, rol, veritabanı ve uygulama adını koyarım; böylece her başarılı ve başarısız giriş tek satırda kime ait olduğuyla görünür. FATAL seviyesindeki doğrulama hatalarını rol ve adrese göre sayan bir izleme kurarım; ani bir artış ya bir şifre değişikliğini ya bir saldırıyı gösterir. pg_hba.conf'u yapılandırma yönetiminde tutar, değişiklikleri pg_hba_file_rules'ta hata kontrolünden geçirmeden uygulamam. Rol başına CONNECTION LIMIT, şifre süreleri ve sertifika bitiş tarihleri için önceden uyarı veren kontroller eklerim. Son olarak nöbetçi için mesajdan aşamaya, aşamadan kontrol edilecek yere giden kısa bir teşhis listesi yazarım; istemcinin gördüğü mesaj bilerek az bilgi verdiği için listenin her adımı sunucu log'una çıkar."
+</Mulakat>
+
+<Kaynak page="client-authentication-problems.html" label="20.15 Authentication Problems" />
+
+<Gezinti id="20.15" />

@@ -1,0 +1,120 @@
+export const metadata = {
+  title: "20.1 pg_hba.conf Dosyası",
+  description: "pg_hba.conf'un satır yapısı ve ilk eşleşen kuralın kazanması: sona eklenen kuralın neden işe yaramadığı, 'rejects connection' ile 'no pg_hba.conf entry' farkı, pg_hba_file_rules ile dosyayı reload'dan önce denetlemek ve yazım hatalı bir dosyanın eski kuralları koruması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="20.1"
+  lead="Bir istemci bağlandığında sunucu önce pg_hba.conf'a bakar: bu kişi, bu adresten, bu veritabanına bağlanabilir mi, kimliğini nasıl kanıtlayacak? Dosya yukarıdan aşağı okunur ve ilk eşleşen satır kararı verir. Bu bölüm dosyanın yapısını ve en sık yapılan iki hatayı, yanlış sırayı ve yazım hatasını, gerçek bir sunucuda gösteriyor."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 20. bölümü 15 alt bölümde kimlik doğrulamayı anlatır. Burada her DBA'nın her gün karşılaştıkları var: pg_hba.conf (bu sayfa), kullanıcı adı eşlemeleri, şifre, peer, sertifika ve doğrulama sorunları. Menüde olmayanlar: 20.3 yalnızca yöntemlerin listesidir; trust 18.2'de işlendi (20.4). GSSAPI (Kerberos), SSPI, LDAP, PAM ve BSD (20.6, 20.7, 20.10, 20.12, 20.13) dış bir kimlik sistemi gerektirir; sitedeki her çıktı gerçek bir sunucuda üretildiği için bunları burada gösteremiyoruz. Kurumlarda kullanıcılar zaten Active Directory'de ise LDAP ya da Kerberos seçilir: şifreler PostgreSQL'de değil merkezde yönetilir. Ident (20.8) eski bir yöntemdir; yerel bağlantılarda yerini peer aldı. OAuth (20.14) PostgreSQL 18 ile geldi: istemci bir kimlik sağlayıcıdan aldığı belirteçle bağlanır, sunucu belirteci bir doğrulayıcı modülle kontrol eder; bulut ve tek oturum açma (SSO) ortamları içindir.
+</Derin>
+
+<Senaryo>
+**Martı Otel**'in veritabanına iki ekip bağlanıyor. Resepsiyon otel veritabanını kullanacak, başka hiçbir yere giremeyecek. Muhasebe ekibine de erişim açılmak isteniyor. Stajyer DBA dosyanın sonuna bir satır ekliyor ve reload ediyor; muhasebe yine giremiyor.
+</Senaryo>
+
+## Satırın yapısı
+
+Her satır bir kuraldır:
+
+```text
+# TİP   VERİTABANI  KULLANICI   ADRES          YÖNTEM
+host    otel        resepsiyon  127.0.0.1/32   scram-sha-256
+```
+
+- **Tip:** `local` (Unix soketi), `host` (TCP, şifreli ya da değil), `hostssl` (yalnızca SSL), `hostnossl` (yalnızca SSL'siz). hostssl kullanımı 18.9'da.
+- **Veritabanı:** bir ad, `all`, `sameuser` (kullanıcıyla aynı adlı veritabanı) ya da virgülle ayrılmış liste.
+- **Kullanıcı:** bir ad, `all` ya da `+grup`: başında artı olan ad, o rolün **üyeleri** demektir. Ekipleri tek tek yazmak yerine bir role üye yapıp `+on_buro` yazmak dosyayı kısa tutar.
+- **Adres:** `local` satırında yoktur. `127.0.0.1/32` tek bir adres, `10.0.0.0/8` bir ağ, `::1/128` IPv6 yerel adresi.
+- **Yöntem:** `trust`, `reject`, `scram-sha-256`, `peer`, `cert`... Ayrıntıları sonraki bölümlerde.
+
+Deneme sunucusunu kuralım: postgres yerel soketten girer, resepsiyon yalnızca otel veritabanına girer, geri kalan herkes reddedilir. Bu örneklerde şifre görünmesin diye `trust` kullandık; gerçek sunucuda o satırlarda `scram-sha-256` olmalı (20.5).
+
+<Komut id="20.1/kur" title="İlk kurallar" caption="pg_hba_file_rules, dosyayı sunucunun gözüyle gösterir: satır numarası ve her kolon." />
+
+## İlk eşleşen kazanır
+
+Resepsiyon otel veritabanına:
+
+<Komut id="20.1/resepsiyon" title="resepsiyon → otel" caption="3. satır eşleşti: trust." />
+
+Resepsiyon başka bir veritabanına:
+
+<Komut id="20.1/resepsiyon-postgres" title="resepsiyon → postgres" caption="3. satır eşleşmedi (veritabanı farklı); 4. satır eşleşti: reject." />
+
+Muhasebe:
+
+<Komut id="20.1/muhasebe" title="muhasebe → otel" caption="Muhasebe için satır yok; 4. satır yakaladı." />
+
+İki farklı ret mesajı vardır ve ikisi farklı şey söyler:
+
+- **"pg_hba.conf rejects connection":** bir satır eşleşti ve o satırın yöntemi `reject`.
+- **"no pg_hba.conf entry":** **hiçbir** satır eşleşmedi. Aynı sunucuya IPv6 yerel adresinden bağlanalım; dosyada `::1` için satır yok:
+
+<Komut id="20.1/ipv6" title="resepsiyon, ::1 üzerinden" caption="localhost bazı sistemlerde önce ::1'e çözülür: bu hata o yüzden sık görülür." />
+
+<Tuzak>
+**Kuralı dosyanın sonuna eklemek.** Stajyer, muhasebe için bir satırı dosyanın sonuna ekliyor ve reload ediyor:
+
+<Komut id="20.1/sona-ekle" title="Sona eklenen kural" caption="Satır 5'te duruyor, reload başarılı; ama bağlantı yine reddedildi." />
+
+PostgreSQL satırları sırayla dener ve ilk eşleşende durur. 4. satır (`all all reject`) muhasebeyi önce yakalıyor; 5. satıra hiç sıra gelmiyor. Genel kurallar (özellikle `all` ve geniş ağlar) dosyanın **sonunda**, özel kurallar **önünde** olmalı:
+
+<Komut id="20.1/siraya-koy" title="Kural, reject satırından önce" />
+
+Dosyayı düzenlerken bunu hatırlatan bir alışkanlık: en sona bilerek bir `reject` satırı koymak. Böylece "hiçbir satır eşleşmedi" durumu da kontrollü bir reddetmeye döner ve yeni bir kuralın nereye gelmesi gerektiği dosyada açıkça görünür.
+</Tuzak>
+
+## Değişiklikler ne zaman geçerli olur?
+
+pg_hba.conf her bağlantıda diskten okunmaz; sunucu dosyayı başlarken ve her **reload**'da (`pg_ctl reload` ya da `SELECT pg_reload_conf()`) belleğe alır. Var olan oturumlar etkilenmez; yeni kurallar yeni bağlantılara uygulanır.
+
+**pg_hba_file_rules** ise dosyanın diskteki **o anki** hâlini okur. Yukarıda reload'dan önce bile 5. satır listede görünüyordu. Bu yüzden onu reload'dan önce bir denetim aracı olarak kullan: `error` kolonu boş değilse reload etme.
+
+Bir yazım hatası yapalım: `trust` yerine `trsut`:
+
+<Komut id="20.1/yazim-hatasi" title="Hatalı satır" caption="pg_hba_file_rules hatayı gösteriyor. Reload dosyayı hiç yüklemedi; eski kurallar geçerli, muhasebe hâlâ girebiliyor." />
+
+PostgreSQL hatalı bir pg_hba.conf'u yarım yüklemez; dosyanın tamamını reddeder ve eski kurallarla devam eder. Bu iyi bir korumadır ama sessizdir: reload'ın sonucu yalnızca log'da yazar. Değişikliğin geçtiğini sanıp yeni kuralı ararken saatler kaybedebilirsin. Hatalı dosyayla sunucu **yeniden başlatılırsa** ise hiç açılmaz.
+
+## Diğer ayrıntılar
+
+- **include, include_if_exists, include_dir:** kuralları birden çok dosyaya bölmek için. Çok ekipli sistemlerde her ekibin kuralı ayrı dosyada tutulabilir.
+- **@dosya:** veritabanı ya da kullanıcı kolonunda, adları bir dosyadan okur.
+- **Düzenli ifade:** veritabanı ve kullanıcı adı `/` ile başlıyorsa düzenli ifade olarak eşlenir (`/^rapor_`).
+- Dosyanın yeri `hba_file` ayarındadır; Debian/Ubuntu paketlerinde veri dizininde değil `/etc/postgresql/...` altındadır. `SHOW hba_file` ile emin ol.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_hba.conf yukarıdan aşağı okunur, **ilk eşleşen satır** karar verir. Özel kurallar önde, `all` ve geniş ağlar sonda.
+- "rejects connection" bir `reject` satırının eşleştiğini, "no pg_hba.conf entry" hiçbir satırın eşleşmediğini söyler; ikincisinde IPv6 (`::1`) ve yanlış ağ maskesi ilk şüphelilerdir.
+- Değişiklikler reload ile yeni bağlantılara uygulanır. Reload'dan önce `pg_hba_file_rules`'ta `error` kolonuna bak.
+- Hatalı bir dosya reload'da hiç yüklenmez, eski kurallar sessizce devam eder; yeniden başlatmada ise sunucu açılmaz.
+- Ekipler için `+rol` kullan; dosya kısa kalır, erişim rol üyeliğiyle yönetilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_hba.conf'ta bir satır hangi alanlardan oluşur ve satırlar nasıl değerlendirilir?"**
+
+"Tip, veritabanı, kullanıcı, adres ve yöntem. Tip local, host, hostssl ya da hostnossl olur; local satırında adres yoktur. Sunucu bir bağlantı geldiğinde satırları yukarıdan aşağı dener ve tip, veritabanı, kullanıcı ve adresin hepsi uyan ilk satırın yöntemini uygular; sonraki satırlara bakmaz. Hiçbir satır uymazsa bağlantı 'no pg_hba.conf entry' hatasıyla reddedilir. Dosya reload ile yeniden okunur, var olan oturumları etkilemez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_hba.conf'a yeni bir kural ekleyip reload ettin, kullanıcı hâlâ bağlanamıyor. Neye bakarsın?"**
+
+"Önce hata mesajını okurum: 'rejects connection' ise bir reject satırı eşleşmiştir, büyük olasılıkla yeni kuralımdan önce gelen genel bir satır; 'no pg_hba.conf entry' ise hiç satır eşleşmemiştir. pg_hba_file_rules'a bakar, yeni satırın dosyada nerede olduğunu ve error kolonunun boş olup olmadığını kontrol ederim. Hata varsa reload dosyayı hiç yüklememiştir, log'da 'was not reloaded' satırı olur. Sıra sorunuysa satırı genel kuralların önüne taşırım. Adres tarafında istemcinin gerçekte hangi adresten geldiğine bakarım: localhost'un ::1'e çözülmesi, NAT ya da bir bağlantı havuzunun araya girmesi, sunucunun gördüğü adresi değiştirir. pg_hba.conf'ta ilgili satırı bulmak için sunucu log'u da yardımcıdır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Onlarca uygulama ve ekibin bağlandığı bir sunucuda pg_hba.conf'u nasıl yönetirsin?"**
+
+"Dosyayı elle düzenlenen bir metin olmaktan çıkarıp yapılandırma yönetimine, örneğin Ansible ya da Git'te tutulan bir şablona alırım; her değişiklik incelenir. Kuralları ekip ya da uygulama başına değil rol grubuyla yazarım: +uygulama_rolleri, +raporcular gibi; kimin erişeceği rol üyeliğiyle değişir, dosya değişmez. Sırayı sabit bir düzene bağlarım: önce yerel yönetim satırları, sonra hostssl ile özel uygulama kuralları, en sonda açık bir reject. Bütün TCP kurallarını hostssl ve scram-sha-256 ya da cert ile yazar, hostnossl için reject koyarım. Dağıtım adımı reload'dan önce pg_hba_file_rules'ta error kolonunu kontrol eder, hata varsa durur. Reload'dan sonra log'da 'was not reloaded' satırını arar ve test bağlantılarıyla kritik kuralları doğrularım. Bu sayede hatalı bir dosya ne sessizce eski kuralları sürdürür ne de bir yeniden başlatmada sunucuyu açılmaz bırakır."
+</Mulakat>
+
+<Kaynak page="auth-pg-hba-conf.html" label="20.1 The pg_hba.conf File" />
+
+<Gezinti id="20.1" />

@@ -1,0 +1,129 @@
+export const metadata = {
+  title: "19.11 İstemci Bağlantı Varsayılanları",
+  description: "Oturumların varsayılanları: statement_timeout, idle_in_transaction_session_timeout ve transaction_timeout gerçek hatalarıyla, rol düzeyinde varsayılanlar ve default_transaction_read_only'nin neden güvenlik olmadığı, search_path ve TimeZone.",
+};
+
+<Baslik
+  id="19.11"
+  lead="Her oturum, sunucudan bir dizi varsayılanla başlar: sorgu ne kadar sürebilir, işlem ne kadar açık kalabilir, tablolar hangi şemada aranır, saatler hangi dilimde gösterilir. Bu ayarlar çoğu zaman sunucu geneline değil, role ya da veritabanına göre verilir (19.1). Bu bölüm en çok işe yarayanları, özellikle zaman aşımlarını, gerçek hatalarıyla gösteriyor."
+/>
+
+<Senaryo>
+**Sayfa kitapçısı**'nda bir rapor sorgusu saatlerce çalışıp sunucuyu yoruyor. Bir de uygulama bir işlemi açıp unutuyor: o işlem kilit tutuyor ve vakum o tarihten sonraki ölü satırları temizleyemiyor. Ekip, sınırları kimseyi rahatsız etmeden koymak istiyor.
+</Senaryo>
+
+<Sql id="19.11/ayarlar" title="Oturum varsayılanları" caption="Zaman aşımlarının hepsi 0: yani kapalı." />
+
+## Zaman aşımları
+
+| Ayar | Neyi sınırlar | Aşılınca |
+|---|---|---|
+| statement_timeout | tek bir sorguyu | sorgu iptal |
+| lock_timeout | kilit beklemeyi | sorgu iptal |
+| idle_in_transaction_session_timeout | işlem açıkken boşta kalmayı | oturum kapanır |
+| transaction_timeout | bütün işlemi | oturum kapanır |
+| idle_session_timeout | işlem dışında boşta kalmayı | oturum kapanır |
+
+### statement_timeout
+
+Bu süreden uzun süren sorgu iptal edilir; oturum açık kalır:
+
+<Sql id="19.11/statement-timeout" title="statement_timeout = 200ms" caption="Hata kodu 57014: query_canceled. Kullanıcının iptal ettiği sorgular da aynı kodu alır." />
+
+lock_timeout aynı şekilde çalışır ama yalnızca kilit beklemeyi sayar; göç işlemlerinde kullanımı 13.3'te.
+
+### idle_in_transaction_session_timeout
+
+En tehlikeli oturum, işlemi açıp hiçbir şey yapmadan bekleyen oturumdur (`idle in transaction`). Hiçbir sorgu çalışmadığı için statement_timeout onu yakalamaz. Ama tuttuğu satır kilitleri başkalarını bekletir ve açık işlem, vakumun ölü satırları temizlemesini engeller (24. bölüm). Bu ayar, işlem içinde bu kadar süre boşta kalan oturumu **kapatır**. Deneme sunucusunda bir kitabın stoğunu düşürüp 2 saniye bekleyelim:
+
+<Komut id="19.11/kur" title="Deneme sunucusu" />
+
+<Komut id="19.11/bosta-islem" title="İşlem açık, oturum boşta" caption="1 saniye sonra sunucu oturumu kapattı. psql sonraki sorguyu gönderince bunu fark etti." />
+
+<Komut id="19.11/sonuc" title="Stok değişti mi?" caption="Hâlâ 12: oturum kapanınca işlem geri alındı." />
+
+Uygulama tarafı bu hatayı bir bağlantı kopması olarak görür; bağlantı havuzları da bu bağlantıyı atıp yenisini açar. Değerini, uygulamanın meşru olarak bir işlemi açık tutabileceği en uzun süreden büyük tut; yaygın başlangıç birkaç dakikadır.
+
+### transaction_timeout
+
+PostgreSQL 17 ile geldi. Boşta olsun olmasın, **bütün işlemin** süresini sınırlar. Her biri 0,6 saniye süren iki sorgu, tek başına 1 saniyelik bir statement_timeout'a takılmaz; ama toplam süre 1 saniyeyi geçer:
+
+<Komut id="19.11/islem-suresi" title="transaction_timeout = 1s" caption="İlk sorgu bitti, ikincisinin ortasında oturum kapandı." />
+
+### idle_session_timeout
+
+İşlem dışında boşta bekleyen oturumu kapatır. Dikkat: uygulamanın bağlantı havuzu ya da PgBouncer bağlantıları bilerek boşta tutar. Bu ayar onların bağlantılarını da kapatır; havuzların arkasında kullanma ya da havuzun kendi boşta bekleme süresinden uzun tut.
+
+## Rol düzeyinde varsayılanlar
+
+Zaman aşımlarını sunucu geneline koymak, gece çalışan CREATE INDEX'i ya da DBA'nın uzun bakım işini de keser. Doğru yer çoğu zaman **rol**dür. Rapor hesabına 2 saniyelik sınır ve salt okunur varsayılan verelim:
+
+<Sql id="19.11/kurulum" title="rapor rolü" caption="ALTER ROLE ... SET, rolün her yeni oturumunda geçerli olur." />
+
+<Sql id="19.11/rapor-ayarlar" title="rapor bağlandığında" caption="source = user: değer rolden geliyor." />
+
+<Sql id="19.11/rapor-yazamaz" title="rapor bir kitap eklemeye çalışıyor" caption="25006: işlem salt okunur." />
+
+<Tuzak>
+**default_transaction_read_only güvenlik değildir.** Yalnızca bir **varsayılandır**; oturum onu kendisi değiştirebilir:
+
+<Sql id="19.11/rapor-kapatir" title="rapor ayarı kapatıp yazıyor" caption="Üçüncü kitap eklendi." />
+
+rapor'un INSERT yetkisi olduğu için ayar onu durdurmadı. Bir rolün yazmamasını istiyorsan yazma yetkisini **verme**: yalnızca SELECT ver ya da `pg_read_all_data` rolüne üye yap (5.9). Aynısı statement_timeout için de geçerli: kullanıcı kendi oturumunda `SET statement_timeout = 0` yapabilir. Bu ayarlar kazaları önler, kötü niyeti değil.
+</Tuzak>
+
+## search_path
+
+Şema adı yazılmayan bir tablo, `search_path`'teki şemalarda sırayla aranır; ilk bulunan kullanılır. Varsayılan `"$user", public`: önce kullanıcıyla aynı adlı şema, sonra public (5.11). `magaza` şemasında da `kitaplar` adlı bir tablo olsun:
+
+<Sql id="19.11/search-path" title="search_path = magaza, public" caption="Aynı sorgu artık magaza.kitaplar'ı okuyor." />
+
+Aynı sorgu, oturumun search_path'ine göre başka bir tabloyu okuyabilir. Uygulama rollerine `ALTER ROLE ... SET search_path` ile sabit bir değer ver. SECURITY DEFINER fonksiyonlarda search_path'i fonksiyonun kendisine `SET search_path = ...` ile sabitlemek bir güvenlik gereğidir: yoksa çağıran, kendi şemasına koyduğu bir nesneyle fonksiyonu kandırabilir.
+
+## Saat dilimi: TimeZone
+
+`timestamptz` değerleri UTC olarak saklanır ve oturumun **TimeZone** ayarına göre gösterilir (8.5). Aynı an, iki oturumda farklı görünür:
+
+<Sql id="19.11/saat-dilimi" title="Aynı an, iki saat dilimi" caption="Değer aynı; yalnızca gösterimi değişti." />
+
+Sunucunun TimeZone'u ilk kurulumda işletim sisteminden alınır; bu örnek sunucuda `Etc/UTC`. Raporlar "dünkü satışlar"ı gün sınırına göre hesaplıyorsa oturumun saat dilimi sonucu değiştirir; rapor rolüne `ALTER ROLE ... SET TimeZone = 'Europe/Istanbul'` vermek bu farkı ortadan kaldırır.
+
+## Diğer ayarlar
+
+- **default_transaction_isolation** (read committed): işlemlerin varsayılan izolasyon seviyesi; seviyeler 13.2'de.
+- **client_encoding**, **DateStyle**, **lc_messages:** istemciye giden metnin kodlaması, tarih biçimi ve hata mesajlarının dili. Hata mesajlarını İngilizce bırakmak, aramada ve log analizinde işini kolaylaştırır.
+- **session_preload_libraries:** her oturumda yüklenecek kütüphaneler, örneğin auto_explain (19.8).
+
+<Sql id="19.11/temizle" title="Temizlik" caption="rapor rolü bütün sunucuda geçerli; deneme bitince silinir." />
+
+## Akılda kalsın
+
+<Ozet>
+- Zaman aşımlarının hepsi varsayılan olarak kapalıdır. statement_timeout ve lock_timeout sorguyu iptal eder; idle_in_transaction_session_timeout, transaction_timeout ve idle_session_timeout oturumu kapatır.
+- idle in transaction oturumlar kilit tutar ve vakumu engeller; idle_in_transaction_session_timeout her üretim sunucusunda açık olmalı.
+- Zaman aşımlarını sunucu geneline değil, rol ya da veritabanı düzeyinde ver; aksi hâlde bakım işleri de kesilir.
+- default_transaction_read_only ve statement_timeout kullanıcı tarafından değiştirilebilir: kazaya karşı korur, güvenlik sağlamaz. Güvenlik yetkiyle sağlanır.
+- search_path sorgunun hangi tabloyu okuyacağını değiştirir; uygulama rollerinde ve SECURITY DEFINER fonksiyonlarda sabitle.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"statement_timeout ile idle_in_transaction_session_timeout arasındaki fark nedir?"**
+
+"statement_timeout tek bir sorgunun süresini sınırlar; aşılınca sorgu 57014 koduyla iptal edilir, oturum açık kalır. idle_in_transaction_session_timeout ise işlem açıkken hiçbir sorgu çalışmadan geçen süreyi sınırlar; aşılınca oturum kapatılır ve açık işlem geri alınır. İkincisi önemlidir çünkü boşta bekleyen bir işlem çalışan sorgusu olmadığı için statement_timeout'a hiç takılmaz, ama kilit tutmaya ve vakumu engellemeye devam eder. PostgreSQL 17'den beri bütün işlemin süresini sınırlayan transaction_timeout da var."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Uygulama loglarında 'terminating connection due to idle-in-transaction timeout' hataları görülüyor. Ne yaparsın?"**
+
+"Bu, uygulamanın bir işlemi açıp ayarlanan süreden uzun boşta beklettiği ve sunucunun oturumu kapatıp işlemi geri aldığı anlamına gelir. Önce timeout'u kaldırmam; o sırada tutulan kilitler ve vakumun engellenmesi daha büyük sorundur. Hangi uygulamanın yaptığını application_name ile log'dan ya da pg_stat_activity'de state = 'idle in transaction' olan oturumların xact_start ve query alanlarından bulurum; query alanı işlemdeki son sorguyu gösterir. Çoğu zaman sebep, işlem açıkken dış bir servise çağrı yapmak, kullanıcı girdisi beklemek ya da hata yolunda commit veya rollback'i unutmaktır. Çözüm uygulamada: dış çağrıyı işlemin dışına almak, işlemleri kısa tutmak. Meşru bir iş gerçekten uzun bir işlem gerektiriyorsa yalnızca o rol için süreyi ALTER ROLE ile uzatırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir SaaS veritabanında uygulama, raporlama ve bakım rolleri için zaman aşımı politikasını nasıl tasarlarsın?"**
+
+"Sunucu geneline yalnızca güvenli bir taban koyarım: idle_in_transaction_session_timeout'u birkaç dakikaya. statement_timeout'u sunucu geneline koymam, çünkü bakım işlerini ve uzun indeks oluşturmalarını da keser. Gerisini rol düzeyinde veririm: uygulama rolüne kullanıcı isteklerinin makul üst sınırına göre birkaç saniyelik statement_timeout ve kısa bir lock_timeout; raporlama rolüne dakikalar düzeyinde statement_timeout, transaction_timeout ve gerekirse sabit TimeZone; bakım ve göç rollerine statement_timeout'suz ama kısa lock_timeout, böylece ALTER TABLE kilit kuyruğunu tıkamaz. Bunların güvenlik olmadığını, kullanıcının SET ile değiştirebileceğini bilirim; yazma kısıtlarını yetkiyle sağlarım. PgBouncer gibi bir havuz varsa idle_session_timeout'u kullanmam ve transaction pooling'de SET ile verilen oturum ayarlarının taşınmayacağını, ayarların rol düzeyinde olması gerektiğini hesaba katarım. Son olarak 57014 ve oturum kapanma hatalarını log'dan sayıp politikanın kimi ne sıklıkla kestiğini izlerim."
+</Mulakat>
+
+<Kaynak page="runtime-config-client.html" label="19.11 Client Connection Defaults" />
+
+<Gezinti id="19.11" />

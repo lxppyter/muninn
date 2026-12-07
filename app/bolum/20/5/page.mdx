@@ -1,0 +1,119 @@
+export const metadata = {
+  title: "20.5 Şifre ile Doğrulama",
+  description: "scram-sha-256 ve md5: şifrenin nasıl saklandığı, PostgreSQL 18'den beri md5 şifrelerin uyarısı, md5 saklanmış bir şifrenin scram satırında reddedilmesi ve scram'a geçiş, VALID UNTIL, istemcinin her sebepte aynı hatayı görmesi ve log'daki asıl sebep, .pgpass dosyasının izinleri; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="20.5"
+  lead="En yaygın doğrulama yöntemi şifredir. PostgreSQL şifrenin kendisini değil, ondan türetilmiş bir değeri saklar. Bu değerin türü önemlidir: eski md5 türü kullanımdan kaldırılıyor ve yanlış türde saklanmış bir şifre, doğru yazılsa bile reddedilir. Bu bölüm şifrelerin nasıl saklandığını, md5'ten scram'a geçişi ve şifreyle ilgili hataların gerçek sebebini nerede bulacağını gösteriyor."
+/>
+
+<Senaryo>
+**Cüzdan**'ın eski sunucusundan taşınan bir uygulama, yeni sunucuda doğru şifreyle bağlanamıyor. Aynı gün bir başka hesabın şifresinin süresi doluyor. İkisinde de uygulama aynı hatayı veriyor: "password authentication failed".
+</Senaryo>
+
+## Yöntemler
+
+pg_hba.conf'ta şifre isteyen üç yöntem vardır:
+
+- **scram-sha-256:** şifre ağdan hiç gitmez; istemci ile sunucu, şifreyi bildiklerini birbirlerine kanıtlar. Sunucuda da şifre değil, ondan türetilmiş bir **SCRAM sırrı** saklanır. Bugün kullanılması gereken yöntem budur.
+- **md5:** eski yöntem. Sunucu şifre olarak md5 değeri saklıyorsa onu kullanır; SCRAM sırrı saklıyorsa sessizce scram'a geçer.
+- **password:** şifreyi **açık metin** olarak gönderir. SSL olmadan asla kullanma.
+
+Deneme sunucusunda yerel soketten postgres peer ile, TCP'den herkes scram-sha-256 ile giriyor. Bu sayfadaki şifreler örnek için uydurulmuş değerlerdir:
+
+<Komut id="20.5/kur" title="Sunucu ve odeme rolü" caption="pg_authid'de şifre değil SCRAM sırrı duruyor: yöntem ve 4096 tur. Sırrın kalanını kestik." />
+
+Hangi türün saklanacağını **password_encryption** (varsayılan scram-sha-256) belirler. 4096, şifreden sırrı üretirken yapılan tur sayısıdır (`scram_iterations`); tahmin saldırılarını yavaşlatır.
+
+## Aynı hata, farklı sebepler
+
+Doğru şifre:
+
+<Komut id="20.5/dogru" title="Doğru şifre" />
+
+Yanlış şifre:
+
+<Komut id="20.5/yanlis" title="Yanlış şifre" />
+
+Hiç şifre verilmemiş (`-w`: psql şifre sormasın):
+
+<Komut id="20.5/sifresiz" title="Şifre yok" caption="fe_sendauth: hata istemci tarafında; sunucu şifre istedi, istemcinin verecek şifresi yoktu." />
+
+"no password supplied" ile "password authentication failed" farklıdır: ilkinde şifre hiç gönderilmedi (ortam değişkeni, .pgpass ya da bağlantı ayarı eksik), ikincisinde gönderildi ve kabul edilmedi.
+
+## md5'ten scram'a
+
+PostgreSQL 18'den beri md5 türünde bir şifre saklamak uyarı verir. Eski sunucudan gelen bir hesabı taklit edelim:
+
+<Komut id="20.5/md5" title="md5 olarak saklanan şifre" caption="md5 desteği gelecekteki bir sürümde tamamen kaldırılacak." />
+
+kasa doğru şifreyle bağlanmayı deniyor:
+
+<Komut id="20.5/md5-baglan" title="Doğru şifre, md5 sır, scram satırı" caption="Şifre doğru; yine de reddedildi." />
+
+pg_hba.conf satırı scram-sha-256 istiyor; kasa'nın ise saklanmış bir SCRAM sırrı yok. scram yöntemi md5 değeriyle çalışamaz. Ters yön çalışır: satır `md5` deseydi, SCRAM sırrı olan bir rol scram ile doğrulanırdı.
+
+<Tuzak>
+**pg_hba.conf'u scram'a çevirip şifreleri çevirmemek.** "md5 güvensiz, hepsini scram-sha-256 yapalım" diye pg_hba.conf değiştirilir, reload edilir ve eski şifresi md5 saklanan her hesap bir anda giremez olur. Doğru sıra:
+
+1. `password_encryption = scram-sha-256` olduğundan emin ol (varsayılan).
+2. md5 saklanan rolleri bul ve şifrelerini **yeniden belirle**; yeni şifre artık scram olarak saklanır.
+3. md5 saklanan rol kalmayınca pg_hba.conf'u scram-sha-256'ya çevir.
+
+<Komut id="20.5/md5-duzelt" title="md5 rolleri bul, şifreyi yeniden belirle" caption="Şifre aynı kalabilir; değişen, saklanma biçimi." />
+
+md5 değerinden SCRAM sırrı üretilemez; şifrenin kendisi gerekir. Bu yüzden geçiş, ya kullanıcıların şifrelerini yeniden girmesiyle ya da şifreleri bilen uygulama ekipleriyle birlikte planlanır. Şifreyi psql'de `\password` ile değiştirmek, şifrenin log'a açık metin düşmesini de önler (19.8).
+</Tuzak>
+
+## Süresi dolan şifreler
+
+`VALID UNTIL`, şifrenin geçerli olduğu son anı belirler. Rolün kendisi değil, yalnızca şifreyle girişi durur:
+
+<Komut id="20.5/suresi-dolmus" title="VALID UNTIL '2026-01-01'" caption="İstemci yine aynı mesajı görüyor." />
+
+## Asıl sebep log'da
+
+Üç farklı sorun, istemcide hep aynı cümleyi üretti. Bu kasıtlıdır: saldırgana hangi tahminin ne kadar yakın olduğunu söylememek için. Sebep sunucu log'undaki DETAIL satırındadır:
+
+<Komut id="20.5/log" title="Üç reddin DETAIL satırları" caption="Yanlış şifrede yalnızca eşleşen pg_hba.conf satırı; md5 sır ve süresi dolmuş şifrede asıl sebep." />
+
+## İstemci tarafı: .pgpass
+
+Şifreyi komut satırına ya da betiğe yazmak yerine istemci, ana dizindeki `.pgpass` dosyasını (ya da `PGPASSFILE`'ın gösterdiği dosyayı) kullanır. Her satır `sunucu:port:veritabanı:kullanıcı:şifre`. Dosyayı başkaları okuyabiliyorsa libpq onu **yok sayar**:
+
+<Komut id="20.5/pgpass" title=".pgpass izinleri" caption="644 iken uyarı verip dosyayı kullanmadı; 600 olunca bağlandı." />
+
+`PGPASSWORD` ortam değişkeni de çalışır ama aynı makinedeki başka kullanıcılar süreç ortamını görebilir; betiklerde .pgpass daha güvenlidir.
+
+## Akılda kalsın
+
+<Ozet>
+- scram-sha-256 kullan; `password` yöntemi şifreyi açık metin gönderir. PostgreSQL şifreyi değil, ondan türetilmiş sırrı saklar.
+- md5 saklanan şifreler PostgreSQL 18'den beri uyarı verir ve gelecekte kaldırılacak. scram satırı md5 sırla çalışmaz; tersi çalışır.
+- Geçiş sırası: önce md5 rollerin şifrelerini yeniden belirle (`rolpassword LIKE 'md5%'`), sonra pg_hba.conf'u scram'a çevir.
+- İstemci yanlış şifrede, md5 sırda ve süresi dolmuş şifrede aynı hatayı görür; asıl sebep sunucu log'undaki DETAIL satırındadır.
+- .pgpass dosyası 0600 olmalı; değilse libpq onu sessizce değil, bir uyarıyla yok sayar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"scram-sha-256 ile md5 arasındaki fark nedir?"**
+
+"İkisi de şifreyi açık metin göndermez ama scram çok daha güçlüdür. md5, sunucuda kullanıcı adı ve şifreden üretilmiş bir md5 değeri saklar; bu değeri ele geçiren biri onunla doğrudan giriş yapabilir. scram-sha-256'da sunucu, şifreden binlerce turla türetilmiş bir sır saklar ve istemciyle sunucu şifreyi bildiklerini karşılıklı kanıtlar; saklanan sır tek başına giriş için yetmez. password_encryption varsayılan olarak scram-sha-256'dır. md5 PostgreSQL 18'den beri kullanımdan kaldırılmış durumda; md5 şifre saklamak uyarı verir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Eski bir sunucudan taşınan uygulama doğru şifreyle 'password authentication failed' alıyor. Ne yaparsın?"**
+
+"İstemci mesajı her sebepte aynıdır, bu yüzden önce sunucu log'undaki DETAIL satırına bakarım. 'does not have a valid SCRAM secret' yazıyorsa rolün şifresi md5 olarak taşınmış, pg_hba.conf satırı ise scram-sha-256 istiyordur. pg_authid'de rolpassword'ün md5 ile başladığını doğrularım. Çözüm şifreyi password_encryption scram iken yeniden belirlemektir; şifre aynı kalabilir, değişen saklanma biçimidir. Acil durumda o rol için pg_hba.conf'ta geçici olarak md5 satırı açılabilir ama kalıcı çözüm değildir. DETAIL 'expired password' diyorsa VALID UNTIL geçmiştir; yalnızca 'Connection matched' satırı varsa şifre gerçekten yanlıştır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüzlerce rolün bir kısmı hâlâ md5 şifreli. md5'i tamamen kaldırmak için nasıl bir plan yaparsın?"**
+
+"Önce envanter çıkarırım: pg_authid'de rolpassword'ü md5 ile başlayan roller, log_connections ile bu rollerin hangi uygulamalardan bağlandığı ve pg_hba.conf'ta md5 ya da password yöntemli satırlar. password_encryption'ın her yerde scram-sha-256 olduğunu doğrularım; ALTER ROLE ve rol başına ayarlarda da. md5 değerinden SCRAM sırrı üretilemediği için her rolün şifresi yeniden belirlenmeli; uygulama hesaplarında bunu şifre rotasyonuyla birleştirir, kişisel hesaplarda kullanıcılardan \password ile yenilemelerini isterim. Eski istemci kütüphanelerinin scram desteğini kontrol ederim. pg_hba.conf'ta md5 satırları scram'a geçen rollerle de çalıştığı için geçiş sırasında onları bırakır, md5 saklanan rol sayısı sıfıra inince satırları scram-sha-256 yapar ve reload ederim. Yeni md5 şifre girilirse PostgreSQL uyarı verdiği için log'da bu uyarıyı izlerim. Son olarak şifreleri tamamen kaldırmanın, yani sertifika ya da merkezi kimlik doğrulamanın uygun olduğu hesapları ayrıca değerlendiririm."
+</Mulakat>
+
+<Kaynak page="auth-password.html" label="20.5 Password Authentication" />
+
+<Gezinti id="20.5" />
