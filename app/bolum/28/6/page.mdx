@@ -1,0 +1,113 @@
+export const metadata = {
+  title: "28.6 WAL'ın İç Yapısı",
+  description: "WAL'ın iç yapısı: segment dosya adını timeline ve numaraya ayırmak, pg_walfile_name, pg_waldump'ın ham kaydı (rmgr, tx, lsn, prev, blkref), pg_waldump --stats ile checkpoint sonrası tam sayfa yazımları, pg_controldata'da son checkpoint ve REDO konumu ve pg_wal dosyaları elle silinen bir kümenin açılamaması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="28.6"
+  lead="28.3'te WAL'ın ne işe yaradığını gördük. Bu bölüm içine bakıyor: WAL dosyalarının adları neden öyle, bir WAL kaydında ne var, WAL'ı en çok ne dolduruyor ve PostgreSQL çökmeden sonra kurtarmaya nereden başlayacağını nereden biliyor. Bunlar 25. bölümdeki yedekleme ve geri yükleme ile 26. bölümdeki replikasyonun temelidir."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da her gönderinin bir takip numarası var; numara arttıkça gönderinin yolculuğu ilerliyor. WAL'daki LSN de böyle bir takip numarasıdır. Kargo sistemindeki toplu bir durum güncellemesinden sonra pg_wal büyüyor ve bir gece biri "gereksiz log'ları" silmeye karar veriyor.
+</Senaryo>
+
+<Komut id="28.6/kur" title="Kargo veritabanı" caption="Segment boyutu initdb'de seçilir (--wal-segsize), sonradan değişmez." />
+
+## Segment dosyasının adı
+
+<Komut id="28.6/dosya-adi" title="LSN hangi dosyada?" />
+
+LSN, WAL'ın başından itibaren bayt cinsinden bir konumdur. Dosya adı 24 onaltılık haneden oluşur ve üç parçadır:
+
+| Parça | Değer | Anlamı |
+|---|---|---|
+| `00000001` | 1 | **Timeline.** Her yedekten geri dönüş ya da replikanın birincil olması yeni bir timeline başlatır (25, 26). |
+| `00000000` | 0 | LSN'nin `/`'den önceki kısmı. |
+| `00000001` | 1 | O kısım içindeki 16 MB'lık segmentin sırası. |
+
+`0/01D040C8` konumu 16 MB'lık segmentlere bölününce 1. segmente, onun da 13.648.072. baytına düşüyor. Dosya adını ezberlemen gerekmez; `pg_walfile_name()` hesaplar. Ama bir log'da ya da yedek aracında dosya adı gördüğünde, bir LSN'ye karşılık geldiğini bil.
+
+## Bir WAL kaydının içi
+
+Yeni bir gönderi eklendiğinde yazılan kayıtlar, bu sefer ham hâliyle:
+
+<Komut id="28.6/ham" title="Tek bir INSERT'in WAL kayıtları" caption="Biri tabloya, biri birincil anahtar indeksine. COMMIT kaydı zaman damgası içerdiği için çıkarıldı." />
+
+Her satır bir WAL kaydı:
+
+- **rmgr:** kaydı yazan ve kurtarmada yeniden uygulayacak modül: tablo için `Heap`, B-tree indeks için `Btree`, işlemler için `Transaction`.
+- **len (rec/tot):** kaydın boyutu; tam sayfa kopyası varsa toplam daha büyük olur.
+- **tx:** kaydı yazan işlemin kimliği. İkisi de aynı işleme ait (665).
+- **lsn / prev:** kaydın konumu ve bir önceki kaydın konumu. Kayıtlar bu bağlantıyla bir zincir oluşturur.
+- **desc:** ne yapıldığı: INSERT, sayfadaki 11. satır.
+- **blkref:** hangi dosyanın hangi bloğu: `1663/16384/16385` tablespace (pg_default), veritabanı ve tablonun dosya numarasıdır (22.6), `blk 54` 54. bloktur.
+
+Kurtarma sırasında PostgreSQL bu kaydı okur, 54. bloğu açar ve sayfanın LSN'sine bakar. Sayfa zaten bu kayıttan yeni bir LSN taşıyorsa değişiklik diske yazılmış demektir, kaydı atlar; değilse yeniden uygular.
+
+## WAL'ı ne dolduruyor?
+
+Bir checkpoint'ten hemen sonra 5000 gönderinin durumu güncelleniyor. `pg_waldump --stats=record` kayıtları türe göre özetler (`awk` hiç kaydı olmayan satırları çıkarıyor):
+
+<Komut id="28.6/istatistik" title="pg_waldump --stats=record" caption="1,6 MB WAL'ın üçte biri tam sayfa kopyası (FPI)." />
+
+Okurken:
+
+- **FPI size:** checkpoint'ten sonra bir sayfa ilk kez değişince sayfanın tamamı WAL'a yazılır (`full_page_writes`, 28.3). Burada en büyük kalem `XLOG/FPI_FOR_HINT`: UPDATE satırları okurken ipucu bitlerini (hint bits) güncelledi ve checksum açık olduğu için (28.2) bu da sayfanın tam kopyasını gerektirdi.
+- **Heap/UPDATE ve Btree/INSERT_LEAF:** sayfalar dolu olduğu için satırların yeni sürümleri başka sayfalara gitti. Yeni sürüm aynı sayfaya sığsaydı HOT güncelleme (Heap-Only Tuple) olur ve indekse dokunulmazdı; başka sayfaya gidince her satır için indekse de bir kayıt yazıldı. `Heap/LOCK`, eski satırın bu taşıma sırasında kilitlendiğini kaydeder.
+- **Btree/SPLIT_L:** indeks sayfaları doldu ve bölündü; bölünen sayfalar da tam kopya olarak yazıldı.
+
+WAL'ın nereden geldiğini bilmek, replikasyon gecikmesini ve arşiv boyutunu anlamanın ilk adımıdır. 19.5'teki `wal_compression` tam sayfa kopyalarını sıkıştırır.
+
+## pg_control: kurtarma nereden başlar?
+
+Veri dizinindeki `global/pg_control` dosyası, kümenin durumunu ve son checkpoint'in konumunu tutar. `pg_controldata` onu okur:
+
+<Komut id="28.6/kontrol" title="pg_controldata" />
+
+- **Latest checkpoint location:** son checkpoint kaydının LSN'i.
+- **REDO location:** o checkpoint'in başladığı yer. Çökmeden sonra kurtarma buradan başlar (28.3'teki "redo starts at").
+- **REDO WAL file:** o konumu içeren segment. Bu dosya ve sonrakiler kurtarma için **zorunludur**; öncekiler artık gerekmez ve checkpoint sonrasında silinir ya da yeniden kullanılmak üzere adı değiştirilir.
+- **cluster state:** `in production` çalışıyor demek; düzgün kapanmış kümede `shut down` olur.
+
+<Tuzak>
+**pg_wal bir log klasörü değildir.** Adı "log"a benzediği için disk dolunca silinecek ilk yer sanılır:
+
+<Komut id="28.6/silinen" title="pg_wal dosyaları silindikten sonra" caption="pg_control'deki checkpoint kaydı artık okunamıyor; küme açılmıyor." />
+
+Sunucu kapalıyken bile silinen WAL, son checkpoint kaydını ve henüz veri dosyalarına yazılmamış değişiklikleri götürür. Geriye kalan yol yedekten geri dönmektir. `pg_resetwal` ile kümeyi zorla açmak mümkündür ama veri tutarsız kalır; yalnızca veri kurtarmak için, son çare olarak kullanılır.
+
+pg_wal büyüyorsa sebebi bul: WAL arşivlemesi (`archive_command`) hata veriyor olabilir (25), kullanılmayan bir replikasyon slotu WAL'ı tutuyor olabilir (26) ya da `max_wal_size` / `wal_keep_size` büyük ayarlanmıştır (19.5). Sebebi giderince PostgreSQL gereksiz dosyaları bir sonraki checkpoint'te kendisi temizler.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- WAL dosya adı = timeline + LSN'nin üst kısmı + segment sırası. `pg_walfile_name()` LSN'den dosya adını verir.
+- Her WAL kaydı yazan modülü (rmgr), işlemi (tx), konumunu (lsn), önceki kaydı (prev) ve değişen bloğu (blkref) taşır.
+- `pg_waldump --stats` WAL'ı neyin doldurduğunu gösterir; checkpoint sonrası tam sayfa kopyaları ve checksum'lu kümede ipucu bitleri büyük pay alabilir.
+- `pg_controldata` son checkpoint'i ve REDO konumunu gösterir; kurtarma oradan başlar ve o segmentten sonrası zorunludur.
+- pg_wal'daki dosyaları asla elle silme; büyümenin sebebi arşiv hatası, slot ya da ayardır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_wal dizini disk doldurdu. Dosyaları silebilir misin?"**
+
+"Hayır. pg_wal'daki dosyalar log değil, veritabanının kendisinin parçasıdır; son checkpoint'ten sonraki değişiklikler yalnızca orada olabilir. Elle silinirse küme açılmayabilir ve veri kaybolur. Önce neden büyüdüğünü bulurum: pg_stat_archiver'da arşivleme hatası var mı, pg_replication_slots'ta aktif olmayan ve WAL tutan bir slot var mı, max_wal_size ya da wal_keep_size çok mu büyük. Sebebi düzeltince PostgreSQL gereksiz WAL dosyalarını bir sonraki checkpoint'te kendisi siler. Acil durumda diski büyütmek, dosya silmekten çok daha güvenlidir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir gecede çok fazla WAL üretildiğini görüyorsun. Nereden geldiğini nasıl bulursun?"**
+
+"Önce miktarı ve zamanı ölçerim: pg_stat_wal'daki wal_bytes ve wal_fpi sayaçları, ya da iki zamandaki pg_current_wal_lsn farkı. Hangi işin ürettiğini pg_stat_statements'taki wal_bytes kolonuyla sorgu bazında görürüm. Kayıt türü düzeyinde bakmak için o aralığın WAL dosyaları üzerinde pg_waldump --stats=record çalıştırırım. Tam sayfa kopyaları büyük paysa checkpoint'ler sık olabilir; max_wal_size ve checkpoint_timeout'a bakarım, wal_compression'ı açmayı düşünürüm. Btree kayıtları büyükse HOT olmayan güncellemeler ya da fazla indeks vardır; fillfactor'ı düşürmek ya da gereksiz indeksleri kaldırmak işe yarar. Toplu yüklemelerde gerekirse UNLOGGED tablo ya da COPY ile daha az WAL üretmeyi değerlendiririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir müşterinin kümesi açılmıyor: 'could not locate a valid checkpoint record'. Ne yaparsın?"**
+
+"Önce hiçbir şeye dokunmadan veri dizininin tam bir kopyasını alırım; sonraki her adım geri dönüşü zor olabilir. Log'u ve pg_controldata çıktısını okur, REDO WAL file'ın pg_wal'da olup olmadığına bakarım. Dosyalar silinmişse ya da bozuksa en temiz yol son fiziksel yedekten ve WAL arşivinden zamanda geri dönmektir; arşivde eksik segmentler varsa onları oradan getirip kurtarmanın normal yoldan çalışmasını sağlayabilirim. Replika varsa onu yükseltmek çoğu zaman en hızlı çözümdür. Hiçbiri yoksa son çare pg_resetwal'dır: kümeyi açar ama son checkpoint'ten sonraki değişiklikler kaybolur ve veri tutarsız olabilir. Bu durumda kümeyi açar açmaz pg_dump ile veriyi alır, yeni bir kümeye yükler ve amcheck ile kontrol ederim; resetwal yapılmış kümeyi üretimde çalıştırmaya devam etmem. Sonra kök sebebi ele alırım: kimin, neden pg_wal'a dokunduğunu bulur, izleme ve runbook ekleri yaparım."
+</Mulakat>
+
+<Kaynak page="wal-internals.html" label="28.6 WAL Internals" />
+
+<Gezinti id="28.6" />

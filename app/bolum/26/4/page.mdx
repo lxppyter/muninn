@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "26.4 Hot Standby",
+  description: "Hot standby: replikada sorgu çalıştırmak, replikada yapılamayanlar, birincildeki VACUUM yüzünden iptal edilen uzun sorgu (conflict with recovery), DROP TABLE'dan gelen kilit çatışması, max_standby_streaming_delay, pg_stat_database_conflicts, hot_standby_feedback ile çatışmanın önlenmesi ve birincilde 'dead but not yet removable' bedeli; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="26.4"
+  lead="Hot standby, kurtarma sürerken replikanın okumaya açık olmasıdır; 26.2'deki replikalar hep böyleydi. Ama replika iki işi aynı anda yapıyor: birincilin WAL'ını oynatıyor ve kendi sorgularını çalıştırıyor. Birincilde olan bir şey, replikada süren bir sorgunun ihtiyacı olan veriyi silmek isterse ikisinden biri beklemek zorundadır. Bu sayfa, o çatışmayı ve çözüm yollarının bedelini gösteriyor."
+/>
+
+<Senaryo>
+**Bilgi Koleji**'nin not sistemi birincilde çalışıyor; dönem sonu raporları ise replikada üretiliyor. Bir rapor tüm notları gezip uzun süre çalışıyor. Rapor ekibi şikâyetçi: raporlar ara sıra "conflict with recovery" hatasıyla yarıda kalıyor.
+</Senaryo>
+
+<Komut id="26.4/kur" title="Birincil, replika ve 3 saniyelik sınır" caption="Replika okumaya açık; çatışmada en çok 3 saniye bekleyecek." />
+
+**hot_standby** varsayılan olarak açıktır. Replikaya **max_standby_streaming_delay = 3s** ekledik: bir çatışmada replika, WAL oynatmayı en çok 3 saniye bekletir, sonra sorguyu iptal eder. Varsayılanı 30 saniyedir; örneğin kısa sürmesi için düşürdük. Birincilde `autovacuum = off`, çünkü VACUUM'u ne zaman çalıştıracağımızı biz seçmek istiyoruz.
+
+## Replikada yapılamayanlar
+
+Replika veriyi değiştiremez; yalnızca birincilin WAL'ı onu değiştirir. Bu, beklenmedik komutları da kapsar:
+
+<Komut id="26.4/yasak" title="Geçici tablo ve FOR UPDATE" caption="İkisi de bir şey yazmak ister; replikada izin yok." />
+
+Geçici tablo oluşturmak sistem kataloğuna yazar; `SELECT ... FOR UPDATE` satıra kilit bilgisi yazar. Rapor sorgularında ara sonuçlar için geçici tablo kullanılıyorsa bunlar CTE'ye ya da alt sorguya çevrilmelidir. Sekans (`nextval`), `LISTEN`/`NOTIFY` ve `VACUUM` da replikada çalışmaz.
+
+## Çatışma 1: silinen satır sürümleri
+
+Rapor, REPEATABLE READ ile başlıyor: işlem boyunca aynı snapshot'ı (13.2) görecek. Bu sırada birincilde eski notlar siliniyor ve VACUUM çalışıyor:
+
+<Komut id="26.4/snapshot" title="Replikada uzun rapor, birincilde DELETE + VACUUM" caption="3 saniye sonra rapor iptal edildi: snapshot'ın görmesi gereken satırlar replikada da silinecekti." />
+
+Örnekte rapor bir dosyaya yazılıp arka planda (`&`) başlatıldı; `\set ON_ERROR_STOP on`, ilk hatada betiği durduruyor. `sleep 1` raporun snapshot'ını almasına zaman veriyor, `wait` bitmesini bekliyor ve `cat` çıktısını gösteriyor (birincilin çıktısı önce görünüyor, çünkü raporunki en sonda okunuyor).
+
+Ne oldu: birincilde VACUUM silinen 5000 satırı fiziksel olarak temizledi. Birincilin bu sorgudan haberi yok; replikadaki snapshot'ı tanımıyor. Temizlik WAL'a yazıldı ve replikaya geldi. Replika bu kaydı oynatırsa, raporun hâlâ görmesi gereken satır sürümleri yok olur. Replika 3 saniye bekledi, rapor bitmedi, sorgu iptal edildi.
+
+## Çatışma 2: kilitler
+
+<Komut id="26.4/kilit" title="Replikada okunan tablo, birincilde DROP TABLE" caption="DROP'un kilidi replikada da alınmalı; okuyan oturum 3 saniye sonra iptal edildi." />
+
+`DROP TABLE`, `TRUNCATE`, bazı `ALTER TABLE`'lar ve VACUUM'un tablo sonunu kesmesi, birincilde **AccessExclusiveLock** alır. Bu kilit WAL ile replikaya gelir ve oynatma sırasında replikada da alınmalıdır. Tabloyu okuyan bir oturum, o kilidin önündedir. Bu çatışmayı aşağıdaki `hot_standby_feedback` **çözmez**.
+
+Çatışmalar veritabanı başına sayılır:
+
+<Komut id="26.4/sayac" title="pg_stat_database_conflicts" caption="Replikada sorulur; bir snapshot, bir kilit çatışması." />
+
+`confl_snapshot` ve `confl_lock` dışında `confl_tablespace`, `confl_bufferpin`, `confl_deadlock` ve `confl_active_logicalslot` kolonları da vardır. İzleme sistemine bu sayaçları ekle; artmaya başladıkları an rapor ekibinin şikâyetinden önce gelir.
+
+## hot_standby_feedback
+
+Snapshot çatışmasının kökü, birincilin replikadaki sorguları bilmemesidir. **hot_standby_feedback = on** ile replika, en eski snapshot'ının `xmin` değerini birincile bildirir; birincil VACUUM'u buna göre yapar:
+
+<Komut id="26.4/feedback" title="Feedback açık; aynı rapor yeniden" caption="Birincil 2500 ölü satırı temizlemedi; rapor sonuna kadar çalıştı." />
+
+Örnekte `until` döngüsü, birincilin pg_stat_replication'ında replikanın `backend_xmin` değerinin görünmesini bekliyor; bu, feedback'in ulaştığını gösteriyor. Ardından VACUUM VERBOSE'un özet satırı (`grep -m 1 -o` yalnızca tablonun satırını alıyor, TOAST tablosununkini değil) her şeyi anlatıyor: **0 removed, 2500 are dead but not yet removable**. Rapor çatışmasız bitti ve her iki sayım da aynı.
+
+<Tuzak>
+**hot_standby_feedback, replikadaki sorgunun bedelini birincile taşır.** Replikada saatlerce süren bir sorgu, ya da açık unutulmuş bir işlem, birincildeki VACUUM'u o süre boyunca durdurur. Ölü satırlar birikir, tablolar ve indeksler şişer (bloat), sorgular yavaşlar; birincilde uzun bir işlem açık kalmış gibi olur. Replikanın bir rapor sunucusu olduğunu düşünürken birincilin performansını ona bağlamış olursun.
+
+Bu yüzden feedback açıksa replikada da `idle_in_transaction_session_timeout` ve rapor rolüne `statement_timeout` (19.11) koy; birincilde `pg_stat_replication.backend_xmin`'in yaşını izle. Seçenekler bir terazidir:
+
+- **Feedback kapalı, gecikme kısa:** birincil korunur, uzun raporlar iptal edilebilir.
+- **max_standby_streaming_delay uzun ya da `-1`:** sorgular iptal edilmez ama replika o süre boyunca geride kalır; failover adayı bir replikada bu kabul edilemez.
+- **Feedback açık:** sorgular korunur, birincil şişebilir.
+
+Sık kullanılan düzen: failover adayı replikada kısa gecikme, ayrı bir rapor replikasında uzun gecikme ya da feedback.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Hot standby replikada okumaya izin verir; geçici tablo, `FOR UPDATE`, sekans ve VACUUM gibi yazan her şey reddedilir.
+- Birincildeki VACUUM, replikadaki bir snapshot'ın ihtiyaç duyduğu satırları silebilir; replika `max_standby_streaming_delay` kadar bekler, sonra sorguyu iptal eder.
+- `DROP TABLE`, `TRUNCATE` gibi AccessExclusiveLock alan işlemler replikada okuyan oturumları da iptal ettirir; feedback bunu önlemez.
+- `pg_stat_database_conflicts` replikada çatışmaları türüne göre sayar; izle.
+- `hot_standby_feedback = on` snapshot çatışmalarını önler ama birincilde VACUUM'u durdurup şişmeye yol açabilir; replikada da zaman aşımları koy.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Replikada çalışan bir rapor 'canceling statement due to conflict with recovery' hatası veriyor. Ne demek?"**
+
+"Replika aynı anda hem birincilden gelen WAL'ı oynatıyor hem de sorguları çalıştırıyor. Birincilde VACUUM, raporun hâlâ görmesi gereken eski satır sürümlerini temizlemiş; bu temizlik replikaya geldiğinde replika ya oynatmayı bekletecek ya da sorguyu iptal edecek. max_standby_streaming_delay kadar (varsayılan 30 saniye) bekler, sonra sorguyu iptal eder. Hatanın DETAIL satırı sebebi söyler: satır sürümleri ya da kilit. Çözüm olarak raporu kısaltmak, gecikme süresini artırmak ya da hot_standby_feedback'i açmak düşünülebilir; her birinin bir bedeli vardır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"hot_standby_feedback'i açmayı düşünüyorsun. Neyi kazanır, neyi riske atarsın?"**
+
+"Açınca replika en eski snapshot'ının xmin'ini birincile bildirir ve birincil VACUUM'u bu satırları temizlemez; snapshot çatışmaları büyük ölçüde biter. Kilit çatışmaları ise devam eder, çünkü DROP ya da TRUNCATE'ın kilidi replikada yine alınmalıdır. Bedeli, replikadaki uzun sorguların birincilde ölü satırları tutmasıdır; VACUUM VERBOSE'ta 'dead but not yet removable' olarak görülür ve tablolar şişer. Açarsam replikada statement_timeout ve idle_in_transaction_session_timeout koyarım, birincilde pg_stat_replication.backend_xmin'in yaşını ve tabloların ölü satır oranını izlerim. Replika bağlantısı kopunca birincil o xmin'i unutur; bir slot kullanılıyorsa xmin slotta kalır, bunu da hesaba katarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Aynı kümede hem failover hem uzun raporlar için replikalar var. Hot standby ayarlarını nasıl kurarsın?"**
+
+"Rolleri ayırırım. Failover adayı replikada max_standby_streaming_delay kısa olur, hot_standby_feedback kapalı kalır; o replika birincile en yakın durumda olmalıdır ve üzerinde uzun sorgu çalıştırılmaz. Rapor için ayrı bir replika ayırırım: orada gecikme uzun ya da -1 olabilir, çünkü geride kalması kabul edilebilir; birincili şişirmemek için feedback yerine bunu tercih ederim. Feedback gerekiyorsa rapor rolüne sıkı zaman aşımları koyarım. Kilit çatışmaları için birincildeki DDL ve TRUNCATE işlerini rapor pencerelerinin dışına planlarım; VACUUM'un tablo sonunu kesmesinin kilit çatışması yaratabileceğini bildiğim için çok sorunlu tablolarda vacuum_truncate'ı kapatmayı değerlendiririm. pg_stat_database_conflicts, replay_lag ve birincilde backend_xmin yaşı için uyarılar kurarım. Mümkünse çok uzun analitik sorguları replikasyondan tamamen ayırıp mantıksal replikasyonla (29) ayrı bir analitik sunucuya taşırım."
+</Mulakat>
+
+<Kaynak page="hot-standby.html" label="26.4 Hot Standby" />
+
+<Gezinti id="26.4" />

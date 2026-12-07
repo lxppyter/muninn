@@ -1,0 +1,104 @@
+export const metadata = {
+  title: "25.3.2 Base Backup Almak",
+  description: "pg_basebackup ile çalışan bir kümenin fiziksel yedeği: -X stream ve -c fast, backup_label, backup_manifest ve pg_verifybackup, kurcalanmış bir yedeğin doğrulamada yakalanması, yedekten bir kopya başlatmak, tar biçimi ve kaynakta bozuk bir sayfa varken pg_basebackup'ın checksum hatasıyla durması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="25.3.2"
+  lead="Base backup, çalışan bir kümenin veri dizininin tam bir kopyasıdır: bütün veritabanları, roller, ayarlar. pg_dump'tan (25.1) farkı, SQL değil dosya kopyalamasıdır; bu yüzden hızlı geri yüklenir ve arşivlenen WAL (25.3.1) ile birlikte yedekten sonraki herhangi bir ana ilerletilebilir. Aynı sürüm ve aynı platform gerektirir; tek bir tablo seçilemez."
+/>
+
+<Senaryo>
+**Martı Otel** her gece bir base backup alıyor. Yedek klasörü her sabah dolu görünüyor. Ama otel müdürünün sorusu basit: "O yedeğin sağlam olduğunu ve gerçekten açılabildiğini nereden biliyoruz?"
+</Senaryo>
+
+<Komut id="25.3.2/kur" title="Otel sunucusu, arşivleme açık" />
+
+## pg_basebackup
+
+<Komut id="25.3.2/al" title="pg_basebackup -X stream -c fast" caption="Veri dizininin aynısı, artı backup_label ve backup_manifest." />
+
+pg_basebackup sunucuya replikasyon bağlantısıyla bağlanır; bu yüzden kullanan rolün **REPLICATION** özelliği (21.2) ve pg_hba.conf'ta `replication` satırı (20.1) gerekir. Yedek alınırken sunucu çalışmaya ve yazmaya devam eder.
+
+- **-X stream:** yedek sürerken üretilen WAL'ı da ayrı bir bağlantıdan alıp yedeğin içine (`pg_wal/`) koyar. Böylece yedek tek başına tutarlı bir kümeye dönüştürülebilir; arşive ihtiyaç duymaz.
+- **-c fast:** yedeğin başında hemen bir checkpoint ister. Verilmezse pg_basebackup bir sonraki planlı checkpoint'i bekler; bu dakikalar sürebilir.
+
+Kopyalama sırasında dosyalar değişmeye devam ettiği için yedekteki dosyalar kendi başına tutarsızdır. Onları tutarlı yapan, yedeğin başından sonuna kadarki WAL'dır. Yedeğin nereden başladığını `backup_label` söyler:
+
+<Komut id="25.3.2/etiket" title="backup_label" caption="Saat satırları çıkarıldı; her çalıştırmada değişiyorlar." />
+
+**START WAL LOCATION**, yedekten açılan bir sunucunun kurtarmaya başlayacağı yerdir. Kurtarma, en az yedeğin bittiği LSN'e kadar WAL oynatmadan sunucu açılmaz.
+
+## Yedeği doğrulamak
+
+`backup_manifest`, yedekteki her dosyanın boyutunu ve checksum'ını, gereken WAL aralığını listeler. `pg_verifybackup` yedeği bu listeyle karşılaştırır:
+
+<Komut id="25.3.2/dogrula" title="pg_verifybackup" />
+
+Bir disk hatasını ya da kurcalanmayı taklit edelim: yedeğin bir kopyasında tablonun dosyasının sonuna tek bir bayt ekliyoruz:
+
+<Komut id="25.3.2/bozuk-yedek" title="Bir bayt fazla" caption="Manifest 262.144 bayt diyor, diskte 262.145 var." />
+
+pg_verifybackup'ı her yedekten sonra ve yedeği başka bir yere taşıdıktan sonra çalıştır. Ama doğrulama yalnızca dosyaların **alındığı gibi** durduğunu söyler; yedeğin açılabildiğini değil.
+
+## Yedekten bir sunucu başlatmak
+
+Asıl test, yedeği açmaktır. Düz (plain) biçimdeki yedek doğrudan bir veri dizinidir:
+
+<Komut id="25.3.2/calistir" title="Yedekten başlatılan kopya" caption="5433 portunda, 5000 rezervasyonun hepsi yerinde." />
+
+Kopyayı `-c archive_mode=off` ile başlattık. Yedekteki `postgresql.conf` asıl sunucununkiyle aynıdır; kopya da açılınca **aynı arşive** WAL göndermeye çalışırdı. Burada `test ! -f` üzerine yazmayı engellerdi, ama daha basit bir archive_command ile kopya asıl sunucunun arşivini ezebilirdi. Deneme amaçlı açılan her kopyada arşivlemeyi kapat.
+
+## tar biçimi
+
+Yedeği başka bir yere taşıyacaksan `-Ft` (tar) ve `-z` (gzip) ile tek dosyalar hâlinde alabilirsin:
+
+<Komut id="25.3.2/tar" title="pg_basebackup -Ft -z" caption="Veri dizini base.tar.gz'de, yedek sırasındaki WAL pg_wal.tar.gz'de." />
+
+`-n` WAL kayıtlarının tek tek çözümlenmesini atlar; dosyaların boyut ve checksum kontrolü yine yapıldı. Tablespace varsa her biri için ayrı bir tar dosyası oluşur.
+
+## Checksum doğrulaması
+
+pg_basebackup kopyaladığı her veri sayfasının checksum'ını da (28.2) kontrol eder. Kaynak sunucuda bozuk bir sayfa varsa yedeği tamamlamaz:
+
+<Komut id="25.3.2/checksum" title="Kaynakta bozuk bir sayfa" caption="Bozuk sayfayı yedeğe taşımak yerine hata verdi." />
+
+Bu, sessiz bozulmanın en erken yakalandığı yerlerden biridir: gece yedeği düştüğünde sebebi disk olabilir. Bu hatayı `--no-verify-checksums` ile susturmak yerine sebebini araştır.
+
+<Tuzak>
+**Çalışan bir sunucunun veri dizinini `cp`, `rsync` ya da disk görüntüsüyle kopyalamak yedek değildir.** Kopyalama sürerken dosyalar değişir; ortaya çıkan kopya tutarsızdır ve çoğu zaman açılır gibi görünüp sessizce bozuk veri verir. Kopyayı tutarlı yapacak WAL'ı ve nereden başlanacağını bilmeyen bir kopyadan sunucu açmak, şansa güvenmektir. pg_basebackup (ya da onu kullanan pgBackRest, Barman gibi araçlar) bunu doğru yapar.
+
+Bir de: yedekten açılan bir sunucuda **`backup_label` dosyasını asla silme.** Bazı kılavuzlar "sunucu açılmazsa backup_label'ı sil" der. Silinirse PostgreSQL kurtarmaya yanlış checkpoint'ten başlar, gereken WAL'ı oynatmaz ve küme sessizce bozulur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- pg_basebackup çalışan kümenin fiziksel yedeğini alır; REPLICATION özelliği ve pg_hba.conf'ta replication satırı ister. `-X stream` yedeği kendi başına açılabilir yapar, `-c fast` beklemeden başlatır.
+- `backup_label` kurtarmanın başlangıcını, `backup_manifest` her dosyanın boyut ve checksum'ını tutar; `pg_verifybackup` yedeği manifestle karşılaştırır.
+- Doğrulama yedeğin bozulmadığını söyler, açıldığını değil: yedeği düzenli olarak başka bir sunucuda aç ve kontrol et. Deneme kopyasında arşivlemeyi kapat.
+- pg_basebackup veri sayfalarının checksum'ını da kontrol eder; checksum hatası bir disk sorununun erken işaretidir.
+- Çalışan sunucunun dizinini cp ile kopyalamak yedek değildir; yedekten açılan sunucuda backup_label'ı silme.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_dump ile pg_basebackup arasındaki fark nedir?"**
+
+"pg_dump mantıksal yedek alır: tek bir veritabanını SQL komutlarına ve veriye dönüştürür. Başka sürüme yüklenebilir ve içinden tek bir tablo seçilebilir, ama büyük veritabanlarında geri yüklemesi yavaştır ve yalnızca alındığı anı içerir. pg_basebackup fiziksel yedek alır: bütün kümenin veri dizinini dosya olarak kopyalar; roller ve bütün veritabanları içindedir. Aynı sürüm ve platformda hızlı açılır ve WAL arşiviyle birlikte yedekten sonraki herhangi bir ana ilerletilebilir. Replika kurmak da pg_basebackup ile yapılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Gece yedekleri hep başarılı görünüyor. Gerçekten işe yarayacaklarından nasıl emin olursun?"**
+
+"Başarılı çıkış kodu yalnızca dosyaların yazıldığını söyler. Önce her yedekten sonra pg_verifybackup ile manifestteki boyut ve checksum'ları kontrol ederim; yedek taşındıktan sonra da tekrar ederim. Ama asıl kanıt geri yüklemedir: düzenli olarak, otomatik bir işle yedeği ayrı bir sunucuya açar, arşivden WAL oynatıp belirli bir ana ilerletir, sonra temel tablolarda satır sayılarını ve son kayıtları kontrol ederim; mümkünse amcheck çalıştırırım. Bu açılışı archive_mode kapalıyken yaparım ki deneme kopyası üretim arşivine yazmasın. Geri yüklemenin ne kadar sürdüğünü ölçer ve RTO hedefiyle karşılaştırırım. pg_basebackup'ın checksum uyarılarını da izlerim; sessiz bozulmayı ilk orada görürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"5 TB'lık bir küme için fiziksel yedekleme altyapısını nasıl kurarsın?"**
+
+"5 TB'ı her gece pg_basebackup ile tam almak hem ağa hem diske ağır gelir ve geri yükleme saatler sürer. pgBackRest gibi bir araçla haftalık tam, günlük artımlı ya da fark yedekleri alırım; paralel kopyalama, sıkıştırma ve yedekleri nesne depolamaya göndermeyi araç yapar. PostgreSQL 17'den beri yerleşik artımlı yedek de bir seçenek (25.3.3). Yedeği birincilin yükünü azaltmak için bir replikadan alırım. WAL arşivi sürekli ve başka bir veri merkezindedir; saklama süresini yedek zinciri ve hukuki gereksinimlere göre belirlerim. Geri yüklemeyi düzenli olarak otomatik test eder, süreyi RTO ile, son geri dönülebilen anı RPO ile karşılaştırırım. Yedekleri şifreler, yedek sunucusuna erişimi üretimden ayırırım; fidye yazılımına karşı değiştirilemez (immutable) bir kopya tutarım."
+</Mulakat>
+
+<Kaynak page="continuous-archiving.html#BACKUP-BASE-BACKUP" label="25.3.2 Making a Base Backup" />
+
+<Gezinti id="25.3.2" />

@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "28.3 Write-Ahead Logging (WAL)",
+  description: "WAL'ın temel fikri: değişiklik önce log'a yazılır, veri dosyaları sonra. pg_wal dizini ve segment dosyaları, her değişiklikle ilerleyen LSN, pg_waldump ile bir para transferinin WAL kayıtları ve çökme kurtarması: ani kapatmadan sonra COMMIT edilen transfer WAL'dan geri geliyor, edilmeyen kayboluyor; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="28.3"
+  lead="COMMIT dönünce verin güvendedir; elektrik o anda kesilse bile. Ama PostgreSQL her COMMIT'te değişen tablo ve indeks sayfalarını diske yazmaz; bu çok yavaş olurdu. Yaptığı şey, değişikliğin kısa bir kaydını önce sıralı bir log'a, WAL'a (Write-Ahead Log, önceden yazılan log) yazmaktır. Veri dosyaları sonra, checkpoint'te yazılır (19.5). Çökmeden sonra PostgreSQL WAL'ı baştan oynatarak eksik kalanı tamamlar."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında Ayşe, Mehmet'e 200 TL gönderiyor. Uygulama "gönderildi" dedikten bir saniye sonra sunucunun elektriği kesiliyor. Para kayboldu mu, iki kez mi gitti?
+</Senaryo>
+
+<Komut id="28.3/kur" title="Cüzdan ve pg_wal dizini" caption="Tek bir WAL segment dosyası; ilk satırdaki ad." />
+
+WAL, veri dizinindeki `pg_wal/` altında, her biri 16 MB'lık **segment** dosyalarında durur. Dolan segmentin yerine bir sonraki açılır; dosya adındaki onaltılık sayı sırasını gösterir (28.6). `archive_status` WAL arşivlemesi (25) için, `summaries` artımlı yedek (25) için kullanılır.
+
+## LSN: WAL'daki konum
+
+WAL'a yazılan her kaydın bir adresi vardır: **LSN** (Log Sequence Number). `pg_current_wal_lsn()` o anki konumu verir; her değişiklik onu ileri taşır:
+
+<Komut id="28.3/lsn" title="Transferden önce ve sonra" caption="İki UPDATE ve COMMIT, WAL'da 184 bayt yer tuttu." />
+
+LSN'ler `0/01BB21B8` biçimindedir ve her zaman artar. İki LSN arasındaki fark bayt cinsinden WAL miktarıdır (`pg_wal_lsn_diff`). Replikasyon gecikmesi de (26) böyle ölçülür: birincildeki LSN ile replikanın ulaştığı LSN arasındaki fark.
+
+## pg_waldump: WAL'ın içi
+
+`pg_waldump` WAL dosyalarını okunur hâle getirir. Mehmet'in hesabından 50 TL düşen bir UPDATE'in kayıtları:
+
+<Komut id="28.3/waldump" title="pg_waldump -s ... -e ..." caption="Satırın yeni hâli (HOT_UPDATE) ve işlemin COMMIT kaydı." />
+
+Komut ilk iki satırda güncellemenin başlangıç ve bitiş LSN'lerini bir dosyaya yazıyor, sonra pg_waldump o aralığı okuyor. `grep` sunucunun arka plandaki, işleme ait olmayan kayıtlarını (`tx: 0`) çıkarıyor; `sed` uzun satırları kısaltıyor. Ham çıktı 28.6'da.
+
+`HOT_UPDATE`, satırın yeni sürümünün aynı sayfaya yazıldığı ve indekse dokunulmadığı güncellemedir (Heap-Only Tuple); 28.6'da başka sayfaya giden güncellemelerle karşılaştırılıyor. Her değişiklik bir WAL kaydıdır ve kaydın ait olduğu işlem (tx) bellidir. Çökmeden sonra önemli olan, işlemin **COMMIT kaydının** WAL'da olup olmadığıdır.
+
+## Çökme ve kurtarma
+
+Önce Ayşe'nin hesabına 300 TL ekleyen ama henüz COMMIT edilmemiş bir işlem başlatıyoruz. Sonra sunucuyu `-m immediate` ile kapatıyoruz: checkpoint yapılmadan, bütün süreçler anında öldürülür; elektrik kesilmesi gibi:
+
+<Komut id="28.3/cokme" title="Açık bir işlem varken ani kapatma" caption="+300 TL'lik UPDATE çalışmış ama COMMIT edilmemiş." />
+
+Sunucu yeniden başlarken:
+
+<Komut id="28.3/kurtarma" title="Yeniden başlatma" caption="200 TL'lik transfer yerinde; COMMIT edilmeyen 300 TL yok." />
+
+Log, kurtarmayı adım adım anlatıyor:
+
+- **not properly shut down:** sunucu düzgün kapanmamış; veri dosyalarında eksik yazılmış sayfalar olabilir.
+- **redo starts at:** son checkpoint'in başladığı yer. Ondan önceki her şey zaten veri dosyalarında.
+- **redo done at:** WAL'ın sonu. Arada kalan bütün kayıtlar veri dosyalarına yeniden uygulandı.
+
+Sonuç: COMMIT kaydı WAL'da olan transfer geri geldi; COMMIT kaydı olmayan işlem hiç yaşanmamış sayıldı. Para ne kayboldu ne iki kez gitti. Bu, ACID'in **D**'si: dayanıklılık (durability).
+
+Kurtarmanın süresi, son checkpoint'ten bu yana biriken WAL miktarına bağlıdır; checkpoint aralığını ayarlamak bu yüzden önemlidir (19.5).
+
+## COMMIT neden hızlı
+
+Bir COMMIT'in tek beklediği şey, WAL kaydının diske yazılmasıdır (fsync). WAL sıralı yazılan küçük kayıtlardır; aynı anda COMMIT eden işlemler tek bir fsync'i paylaşabilir. Değişen tablo ve indeks sayfaları ise rastgele yerlere dağılmıştır ve checkpoint'te toplu olarak yazılır. Bu bekleyişten kısmen vazgeçmek `synchronous_commit = off` (14.5) demektir.
+
+Bir sayfanın diske yarım yazılması (8 kB'lık sayfanın bir kısmı eski, bir kısmı yeni) da WAL ile çözülür: checkpoint'ten sonra bir sayfa ilk kez değiştiğinde WAL'a sayfanın tamamı yazılır (`full_page_writes`, 19.5). Kurtarma, yarım sayfayı bu tam kopyadan yeniden kurar.
+
+<Tuzak>
+**WAL'ın güvencesi, diskin dürüstlüğüne bağlıdır.** PostgreSQL fsync çağırır ve disk "yazdım" dediğinde COMMIT'i onaylar. Bazı diskler ve RAID denetleyicileri veriyi önce kendi önbelleklerine alıp "yazdım" der; elektrik kesilirse önbellekteki veri kaybolur ve COMMIT edilmiş işlemler de gider. Üretim sunucusunda yazma önbelleği ya pil ya da kondansatörle korunmalı ya da kapalı olmalı. Sanal makinelerde ve bulutta, sağlayıcının diski bu güvenceyi verdiğinden emin ol. `pg_test_fsync` aracı diskin fsync hızını ölçer; bir dönen disk saniyede binlerce fsync yapıyorsa, aslında önbelleğe yazıyordur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Değişiklik önce WAL'a yazılır, veri dosyalarına sonra (checkpoint). COMMIT yalnızca WAL'ın diske yazılmasını bekler.
+- WAL, `pg_wal/` altında 16 MB'lık segment dosyalarındadır. LSN, WAL'daki konumdur; her değişiklikle artar, iki LSN'nin farkı bayt cinsinden WAL'dır.
+- Çökmeden sonra kurtarma son checkpoint'ten WAL'ın sonuna kadar kayıtları yeniden uygular. COMMIT kaydı olan işlem geri gelir, olmayan hiç yaşanmamış sayılır.
+- `pg_waldump` WAL'ı okunur gösterir; hangi işlemin hangi kaydı yazdığını görürsün.
+- WAL'ın güvencesi diskin fsync'e dürüst cevap vermesine bağlıdır; korumasız yazma önbelleği COMMIT edilmiş veriyi kaybettirir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"WAL nedir, neden var?"**
+
+"WAL, write-ahead log, PostgreSQL'in her değişikliği veri dosyalarına yazmadan önce sıralı bir log'a yazmasıdır. COMMIT yalnızca bu log kaydı diske yazılınca döner; değişen tablo sayfaları daha sonra checkpoint'te yazılır. Böylece COMMIT hızlı olur, çünkü küçük ve sıralı bir yazma yeterlidir. Sunucu çökerse PostgreSQL yeniden başlarken son checkpoint'ten itibaren WAL'ı yeniden uygular; COMMIT edilmiş hiçbir işlem kaybolmaz, COMMIT edilmemiş olanlar geri alınmış sayılır. WAL, aynı zamanda yedekleme ve replikasyonun da temelidir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Sunucu çöktükten sonra açılması 20 dakika sürdü. Neden olabilir, nasıl kısaltırsın?"**
+
+"Açılışta crash recovery çalışır: son checkpoint'in REDO noktasından WAL'ın sonuna kadar her kayıt yeniden uygulanır. Süre bu aralıktaki WAL miktarına ve diskin rastgele okuma hızına bağlıdır. Log'daki 'redo starts at' ve 'redo done at' LSN'lerinin farkı ne kadar WAL'ın oynatıldığını gösterir. Uzunsa checkpoint'ler seyrek demektir: max_wal_size büyük ya da checkpoint_timeout uzun ayarlanmıştır. pg_stat_checkpointer ve log_checkpoints ile checkpoint sıklığına bakarım. Kurtarma süresini kısaltmak için checkpoint'leri sıklaştırırım; bunun bedeli daha fazla tam sayfa yazımı ve daha fazla WAL'dır, bu yüzden ikisi arasında bir denge kurarım. Yüksek erişilebilirlik gerekiyorsa asıl çözüm, çöken sunucunun açılmasını beklemek yerine bir replikaya geçmektir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir uygulama ekibi 'veritabanı COMMIT'i onayladı ama elektrik kesintisinden sonra son işlemler yoktu' diyor. Nasıl incelersin?"**
+
+"PostgreSQL'in kendisinde bu ancak dayanıklılığı gevşeten bir ayarla olur; önce onlara bakarım: synchronous_commit off mu (son birkaç yüz milisaniye kaybolabilir), fsync ya da full_page_writes kapalı mı (bunlar bütün kümeyi riske atar). Ayarlar doğruysa şüphe depolamaya kayar: disk ya da RAID denetleyicisinin yazma önbelleği korumasız mı, sanallaştırma katmanı fsync'i gerçekten diske iletiyor mu, dosya sistemi bağlama seçenekleri yazma bariyerlerini kapatıyor mu. pg_test_fsync ile ölçülen fsync hızı diskin fiziksel olarak yapabileceğinden çok yüksekse fsync'in önbellekte kaldığını anlarım. Replikasyon varsa replikanın hangi LSN'e kadar aldığına bakar, kaybolan işlemlerin orada olup olmadığını kontrol ederim. Ayrıca uygulamanın gerçekten COMMIT cevabını alıp almadığını, bağlantı kopmasıyla belirsiz kalan işlemleri nasıl ele aldığını sorarım. Kalıcı çözüm olarak donanımın güvencesini belgelendirir, kritik veride senkron replikasyonu değerlendiririm."
+</Mulakat>
+
+<Kaynak page="wal-intro.html" label="28.3 Write-Ahead Logging (WAL)" />
+
+<Gezinti id="28.3" />

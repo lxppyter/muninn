@@ -1,0 +1,107 @@
+export const metadata = {
+  title: "25.1 SQL Dump: pg_dump ve pg_restore",
+  description: "pg_dump ile mantıksal yedek: düz SQL ve custom biçimi, pg_restore --list, yanlışlıkla boşaltılan tek bir tablonun verisini geri yüklemek, roller olmadığı için 'role does not exist' hataları ve pg_dumpall --globals-only, --single-transaction ile geri alınan yarım geri yükleme ve paralel dizin biçimi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="25.1"
+  lead="pg_dump bir veritabanını, onu yeniden oluşturacak SQL komutlarına ve verilere dönüştürür. Buna mantıksal yedek denir: dosyaları değil, içeriği yedekler. Bu yüzden başka bir sunucuya, başka bir PostgreSQL sürümüne geri yüklenebilir, içinden tek bir tablo seçilebilir. Bedeli, yalnızca alındığı anı içermesi ve büyük veritabanlarında geri yüklemenin yavaş olmasıdır."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Doküman yedeklemenin üç yolunu anlatıyor: SQL dump (25.1), dosya sistemi düzeyinde yedek (25.2) ve sürekli arşivleme (25.3). Burada 25.1 ve 25.3'ün dört alt bölümü var: WAL arşivleme, base backup, artımlı yedek ve zamanda geri dönüş (timeline'lar dahil). Menüde olmayanlar: 25.2, sunucu kapalıyken veri dizinini kopyalamaktır; bugün yerini pg_basebackup aldı (25.3.2). 25.3.4 (düşük seviyeli API, `pg_backup_start` / `pg_backup_stop`) yedek araçlarının iç işleyişidir. 25.3.7 ve 25.3.8'deki ipuçları ve kısıtlar ilgili sayfaların tuzaklarında.
+</Derin>
+
+<Senaryo>
+**Sayfa Kitapçısı**'nın veritabanı her gece pg_dump ile yedekleniyor. Bir sabah stajyer, deneme veritabanında çalıştığını sanarak `TRUNCATE satislar` yazıyor. Aynı hafta kitapçı yeni bir sunucuya taşınacak.
+</Senaryo>
+
+<Komut id="25.1/kur" title="Kitapçının veritabanı" caption="Sahibi sayfa_sahibi; kasiyer yalnızca okuyabiliyor." />
+
+## pg_dump
+
+Varsayılan çıktı düz SQL'dir: tabloyu oluşturan komutlar, verisi (`COPY`), sahibi ve yetkileri. Tek bir tablonun yedeğinden önemli satırlar:
+
+<Komut id="25.1/duz" title="pg_dump -t kitaplar" caption="grep yalnızca komutların ilk satırlarını ve veriyi bırakıyor." />
+
+Düz SQL çıktısı `psql -f yedek.sql` ile geri yüklenir. Okunabilir ama esnek değildir: içinden bir parça seçmek zordur.
+
+pg_dump çalışırken veritabanı kullanılmaya devam eder; pg_dump başladığı andaki tutarlı bir görüntüyü (snapshot, 13) yedekler ve kimseyi bekletmez. Yalnızca tabloların yapısını değiştiren işlemler (`ALTER TABLE`, `DROP`) onu bekler.
+
+## Custom biçim ve pg_restore
+
+Üretimde genellikle `-Fc` (custom) biçimi kullanılır: sıkıştırılmıştır ve `pg_restore` ile içinden istenen parça seçilebilir. İçindekiler:
+
+<Komut id="25.1/ozel" title="pg_dump -Fc, pg_restore --list" caption="Her satır yedekteki bir parça: tablo, veri, yetki, kısıt." />
+
+Stajyerin hatası. Bütün veritabanını geri yüklemeye gerek yok; yalnızca o tablonun verisi:
+
+<Komut id="25.1/kaza" title="TRUNCATE, sonra yalnızca satislar'ın verisi" caption="--data-only: tablo zaten var, yalnızca veri geldi." />
+
+Bir gecelik yedekten geri yüklemek, yedekten sonra eklenen satışların kaybolması demektir. Son ana kadar geri dönmek sürekli arşivleme ister (25.3.5).
+
+## Yeni sunucuya geri yüklemek
+
+Yeni sunucuda boş bir veritabanı açıp yedeği yüklüyoruz:
+
+<Komut id="25.1/yeni-sunucu" title="Roller olmadan" caption="Tablolar ve veri geldi; sahiplik ve yetkiler gelmedi." />
+
+pg_dump yalnızca **bir veritabanını** yedekler. Roller ve tablespace'ler bütün kümeye aittir (21.1, 22.6); dump'ta yoktur. pg_restore hataları atlayıp devam etti ve sonunda kaç hata olduğunu söyledi; bu yüzden tablolar postgres'e ait kaldı ve kasiyer onları okuyamıyor.
+
+Kümeye ait nesneler `pg_dumpall --globals-only` ile ayrıca yedeklenir ve önce onlar yüklenir:
+
+<Komut id="25.1/globals" title="Önce roller, sonra veritabanı" caption="postgres rolü yeni sunucuda zaten vardı; bu hata beklenir ve zararsızdır." />
+
+<Tuzak>
+**Geri yükleme hataları atlar ve devam eder.** Yukarıdaki pg_restore dört hata verdi ama veritabanı "geri yüklenmiş" göründü. Gece çalışan bir betikte bu hatalar kimsenin görmediği bir log'da kalır. Ya her hatada durmasını iste ya da hiç yarım kalmasın:
+
+<Komut id="25.1/tek-islem" title="--single-transaction --exit-on-error" caption="İlk hata bütün geri yüklemeyi geri aldı; satislar hâlâ yok, kitaplar dokunulmadan duruyor." />
+
+`--single-transaction` ile geri yükleme ya tamamen olur ya hiç olmaz. Ama daha önemlisi şu: **geri yüklemesi denenmemiş bir yedek, yedek değildir.** Yedekleri düzenli olarak ayrı bir sunucuya geri yükle, satır sayılarını kontrol et ve bunun ne kadar sürdüğünü ölç.
+</Tuzak>
+
+## Büyük veritabanları: dizin biçimi ve paralellik
+
+`-Fd` (directory) biçimi her tabloyu ayrı bir dosyaya yazar; böylece `-j` ile hem yedekleme hem geri yükleme paralel çalışır:
+
+<Komut id="25.1/paralel" title="pg_dump -Fd -j 2, pg_restore -j 2" caption="toc.dat içindekiler listesi; her .dat.gz bir tablonun sıkıştırılmış verisi." />
+
+Büyük veritabanlarında geri yüklemenin uzun süren kısmı veri değil, indekslerin ve yabancı anahtarların yeniden oluşturulmasıdır; `-j` bunları da paralel yapar. Geri yüklenen veritabanında istatistikler yoktur; geri yüklemeden sonra `ANALYZE` (ya da `vacuumdb --analyze-in-stages`) çalıştır.
+
+Diğer bilinmesi gerekenler:
+
+- **Sürümler:** pg_dump'ın yeni sürümü eski bir sunucuyu yedekleyebilir; yedeği yeni sürüme geri yüklemek major sürüm yükseltmenin bir yoludur (18.6). Tersi (yeni yedeği eski sunucuya) garanti değildir.
+- **Veritabanı düzeyi ayarlar:** `pg_dump --create` (geri yüklemede `pg_restore -C`) veritabanını, sahibini ve `ALTER DATABASE ... SET` ayarlarını da oluşturur.
+- **pg_dumpall** bütün kümeyi tek bir düz SQL dosyası olarak alır; büyük kümelerde her veritabanı için ayrı `pg_dump -Fc` ve bir `--globals-only` daha esnektir.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_dump bir veritabanının tutarlı, mantıksal yedeğidir; çalışırken alınır, başka sürüme ve sunucuya yüklenebilir. Yalnızca alındığı anı içerir.
+- Üretimde `-Fc` ya da büyükse `-Fd -j`. `pg_restore --list` içini gösterir; `-t`, `--data-only` ile tek bir tablo ya da yalnızca veri geri yüklenir.
+- Roller ve tablespace'ler dump'ta yoktur: `pg_dumpall --globals-only` ile ayrıca yedekle ve önce onları yükle.
+- pg_restore hataları atlayıp devam eder; `--exit-on-error` ve `--single-transaction` kullan, çıkış kodunu kontrol et.
+- Geri yüklemesi denenmemiş yedek yedek değildir; düzenli olarak geri yükle, süresini ölç, sonra ANALYZE çalıştır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_dump ile alınmış bir yedekten tek bir tabloyu nasıl geri yüklersin?"**
+
+"Yedek custom (-Fc) ya da directory (-Fd) biçimindeyse pg_restore ile seçerek geri yüklerim. Önce pg_restore --list ile yedekte ne olduğuna bakarım. Tablo silinmişse pg_restore -d veritabanı -t tablo yedek ile yapısını ve verisini; tablo duruyor ama verisi silinmişse --data-only ile yalnızca veriyi yüklerim. Yedeğin alındığı andan sonraki değişikliklerin geri gelmeyeceğini bilirim. Emin olmak için önce ayrı bir veritabanına yükleyip kontrol eder, sonra gereken satırları asıl tabloya taşırım. Yedek düz SQL ise seçmek zordur; bu yüzden üretimde custom biçimi tercih ederim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir veritabanını pg_dump ile yeni bir sunucuya taşıdın; uygulama 'permission denied' alıyor. Ne kaçırıldı?"**
+
+"pg_dump yalnızca tek bir veritabanını yedekler; roller kümeye aittir ve dump'ta yoktur. Yeni sunucuda roller oluşturulmadan geri yükleme yapıldıysa pg_restore 'role does not exist' hatalarını atlayıp devam eder: tablolar geri yükleyen kullanıcıya ait kalır, GRANT'ler uygulanmaz. Bunu pg_restore çıktısındaki 'errors ignored on restore' satırından anlarım. Düzeltmek için eski sunucudan pg_dumpall --globals-only ile rolleri alır, yeni sunucuya yükler ve veritabanını yeniden, bu sefer --exit-on-error ile geri yüklerim. Parolaların, pg_hba.conf kurallarının ve veritabanı düzeyi ayarların da taşındığını kontrol ederim; sonuncusu için --create kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"2 TB'lık bir veritabanı için yedekleme stratejisini pg_dump üzerine kurmak doğru mu?"**
+
+"Tek başına değil. 2 TB'lık bir dump saatler sürer, geri yüklemesi indeksler ve kısıtlar yüzünden çok daha uzun sürer; RTO hedefini karşılamaz. Ayrıca yalnızca dump'ın alındığı anı içerir, RPO bir gündür. Ana yedekleme olarak sürekli arşivleme ve base backup kullanırım: pg_basebackup ya da pgBackRest gibi bir araçla, WAL arşiviyle birlikte, istenen ana geri dönebilen fiziksel yedekler. pg_dump'ı tamamlayıcı olarak tutarım: tek bir tabloyu geri getirmek, sürümler arası taşıma, mantıksal bozulmaya karşı farklı türde bir kopya ve uzun süreli saklama için. Hangisini seçersem seçeyim, geri yüklemeyi düzenli olarak ayrı bir ortamda dener, süresini ölçer ve RTO/RPO hedefleriyle karşılaştırırım."
+</Mulakat>
+
+<Kaynak page="backup-dump.html" label="25.1 SQL Dump" />
+
+<Gezinti id="25.1" />

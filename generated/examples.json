@@ -1,6 +1,6 @@
 {
   "version": "19.0 (Debian 19.0-2.pgdg13+1)",
-  "generatedAt": "2026-12-07T16:42:00.751Z",
+  "generatedAt": "2026-12-07T18:56:55.722Z",
   "examples": {
     "10.1/kurulum": {
       "sql": "CREATE TABLE gonderiler (\n  id         bigint PRIMARY KEY,\n  takip      text NOT NULL,\n  posta_kodu text NOT NULL,\n  kg         numeric(6,2) NOT NULL\n);\nINSERT INTO gonderiler\nSELECT g, 'HK-' || g, lpad((g % 81 + 1)::text, 2, '0') || '100', (g % 30) + 0.5\nFROM generate_series(1, 10000) AS g;\nANALYZE gonderiler;\nSELECT * FROM gonderiler WHERE id IN (5, 4242) ORDER BY id;",
@@ -14147,6 +14147,522 @@
       "kind": "shell",
       "command": "mkdir /srv/usb_disk\npsql -c \"CREATE TABLESPACE usb LOCATION '/srv/usb_disk'\"\npsql -d klinik -q -c \"CREATE TABLE faturalar (id int) TABLESPACE usb\" -c \"INSERT INTO faturalar SELECT generate_series(1, 100)\"\npg_ctl -D /srv/klinik/data stop > /dev/null\nrm -rf /srv/usb_disk/*\npg_ctl -D /srv/klinik/data -l /srv/klinik/sunucu.log start > /dev/null\npsql -d klinik -c \"SELECT count(*) FROM faturalar\"",
       "output": "CREATE TABLESPACE\nERROR:  could not open file \"pg_tblspc/16407/PG_19_202610061/16384/16408\": No such file or directory",
+      "exitCode": 1
+    },
+    "25.1/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kitapci/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kitapci/data/postgresql.conf\npg_ctl -D /srv/kitapci/data -l /srv/kitapci/sunucu.log start > /dev/null\npsql -q <<'SQL'\nCREATE ROLE sayfa_sahibi;\nCREATE ROLE kasiyer LOGIN;\nCREATE DATABASE kitapci OWNER sayfa_sahibi;\nSQL\npsql -d kitapci -q <<'SQL'\nSET ROLE sayfa_sahibi;\nCREATE TABLE kitaplar (id int PRIMARY KEY, ad text, yazar text);\nCREATE TABLE satislar (id int PRIMARY KEY, kitap_id int REFERENCES kitaplar, adet int);\nINSERT INTO kitaplar VALUES (1, 'Kürk Mantolu Madonna', 'Sabahattin Ali'), (2, 'Tutunamayanlar', 'Oğuz Atay'), (3, 'İnce Memed', 'Yaşar Kemal');\nINSERT INTO satislar SELECT g, g % 3 + 1, 1 FROM generate_series(1, 1000) g;\nGRANT SELECT ON kitaplar, satislar TO kasiyer;\nSQL\npsql -d kitapci -c \"SELECT (SELECT count(*) FROM kitaplar) AS kitap, (SELECT count(*) FROM satislar) AS satis\"",
+      "output": " kitap | satis \n-------+-------\n     3 |  1000\n(1 row)",
+      "exitCode": 0
+    },
+    "25.1/duz": {
+      "kind": "shell",
+      "command": "pg_dump -d kitapci -t kitaplar | grep -E '^(CREATE|ALTER|COPY|GRANT|[0-9])'",
+      "output": "CREATE TABLE public.kitaplar (\nALTER TABLE public.kitaplar OWNER TO sayfa_sahibi;\nCOPY public.kitaplar (id, ad, yazar) FROM stdin;\n1\tKürk Mantolu Madonna\tSabahattin Ali\n2\tTutunamayanlar\tOğuz Atay\n3\tİnce Memed\tYaşar Kemal\nALTER TABLE ONLY public.kitaplar\nGRANT SELECT ON TABLE public.kitaplar TO kasiyer;",
+      "exitCode": 0
+    },
+    "25.1/ozel": {
+      "kind": "shell",
+      "command": "mkdir /srv/yedek\npg_dump -d kitapci -Fc -f /srv/yedek/kitapci.dump\npg_restore --list /srv/yedek/kitapci.dump | grep -v '^;'",
+      "output": "225; 1259 16387 TABLE public kitaplar sayfa_sahibi\n3478; 0 0 ACL public TABLE kitaplar sayfa_sahibi\n226; 1259 16395 TABLE public satislar sayfa_sahibi\n3479; 0 0 ACL public TABLE satislar sayfa_sahibi\n3470; 0 16387 TABLE DATA public kitaplar sayfa_sahibi\n3471; 0 16395 TABLE DATA public satislar sayfa_sahibi\n3313; 2606 16394 CONSTRAINT public kitaplar kitaplar_pkey sayfa_sahibi\n3315; 2606 16400 CONSTRAINT public satislar satislar_pkey sayfa_sahibi\n3316; 2606 16401 FK CONSTRAINT public satislar satislar_kitap_id_fkey sayfa_sahibi",
+      "exitCode": 0
+    },
+    "25.1/kaza": {
+      "kind": "shell",
+      "command": "psql -d kitapci -c \"TRUNCATE satislar\"\npg_restore -d kitapci --data-only -t satislar /srv/yedek/kitapci.dump\npsql -d kitapci -c \"SELECT count(*) AS satis FROM satislar\"",
+      "output": "TRUNCATE TABLE\n satis \n-------\n  1000\n(1 row)",
+      "exitCode": 0
+    },
+    "25.1/yeni-sunucu": {
+      "kind": "shell",
+      "command": "initdb -D /srv/yeni/data > /dev/null 2>&1\npg_ctl -D /srv/yeni/data -o \"-p 5433\" -l /srv/yeni/sunucu.log start > /dev/null\ncreatedb -p 5433 kitapci\npg_restore -p 5433 -d kitapci /srv/yedek/kitapci.dump",
+      "output": "pg_restore: error: could not execute query: ERROR:  role \"sayfa_sahibi\" does not exist\nCommand was: ALTER TABLE public.kitaplar OWNER TO sayfa_sahibi;\n\npg_restore: error: could not execute query: ERROR:  role \"sayfa_sahibi\" does not exist\nCommand was: ALTER TABLE public.satislar OWNER TO sayfa_sahibi;\n\npg_restore: error: could not execute query: ERROR:  role \"kasiyer\" does not exist\nCommand was: GRANT SELECT ON TABLE public.kitaplar TO kasiyer;\n\n\npg_restore: error: could not execute query: ERROR:  role \"kasiyer\" does not exist\nCommand was: GRANT SELECT ON TABLE public.satislar TO kasiyer;\n\n\npg_restore: warning: errors ignored on restore: 4",
+      "exitCode": 1
+    },
+    "25.1/globals": {
+      "kind": "shell",
+      "command": "pg_dumpall --globals-only -f /srv/yedek/roller.sql\ngrep '^CREATE ROLE' /srv/yedek/roller.sql\npsql -p 5433 -q -f /srv/yedek/roller.sql\ndropdb -p 5433 kitapci\ncreatedb -p 5433 kitapci\npg_restore -p 5433 -d kitapci /srv/yedek/kitapci.dump\npsql -p 5433 -d kitapci -c \"\\dt\"",
+      "output": "CREATE ROLE kasiyer;\nCREATE ROLE postgres;\nCREATE ROLE sayfa_sahibi;\npsql:/srv/yedek/roller.sql:18: ERROR:  role \"postgres\" already exists\n              List of tables\n Schema |   Name   | Type  |    Owner     \n--------+----------+-------+--------------\n public | kitaplar | table | sayfa_sahibi\n public | satislar | table | sayfa_sahibi\n(2 rows)",
+      "exitCode": 0
+    },
+    "25.1/tek-islem": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d kitapci -q -c \"DROP TABLE satislar\"\npg_restore -p 5433 -d kitapci --single-transaction --exit-on-error /srv/yedek/kitapci.dump\nstatus=$?\npsql -p 5433 -d kitapci -c \"\\dt\"\nexit $status",
+      "output": "pg_restore: error: could not execute query: ERROR:  relation \"kitaplar\" already exists\nCommand was: CREATE TABLE public.kitaplar (\n    id integer NOT NULL,\n    ad text,\n    yazar text\n);\n\n\n              List of tables\n Schema |   Name   | Type  |    Owner     \n--------+----------+-------+--------------\n public | kitaplar | table | sayfa_sahibi\n(1 row)",
+      "exitCode": 1
+    },
+    "25.1/paralel": {
+      "kind": "shell",
+      "command": "pg_dump -d kitapci -Fd -j 2 -f /srv/yedek/kitapci.dir\nls /srv/yedek/kitapci.dir\ncreatedb kitapci_kopya\npg_restore -d kitapci_kopya -j 2 /srv/yedek/kitapci.dir\npsql -d kitapci_kopya -c \"SELECT count(*) AS satis FROM satislar\"",
+      "output": "3470.dat.gz\n3471.dat.gz\ntoc.dat\n satis \n-------\n  1000\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.1/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/veteriner/data > /dev/null 2>&1\nmkdir /srv/arsiv\ncat >> /srv/veteriner/data/postgresql.conf <<'CONF'\nlog_line_prefix = ''\narchive_mode = on\narchive_command = 'test ! -f /srv/arsiv/%f && cp %p /srv/arsiv/%f'\nCONF\npg_ctl -D /srv/veteriner/data -l /srv/veteriner/sunucu.log start > /dev/null\npsql -c \"SHOW archive_mode\" -c \"SHOW archive_command\"\npsql -q -c \"CREATE DATABASE veteriner\"\npsql -d veteriner -q -c \"CREATE TABLE asilar (hayvan text, asi text, tarih date)\"",
+      "output": " archive_mode \n--------------\n on\n(1 row)\n\n                archive_command                 \n------------------------------------------------\n test ! -f /srv/arsiv/%f && cp %p /srv/arsiv/%f\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.1/gecis": {
+      "kind": "shell",
+      "command": "psql -d veteriner -q -c \"INSERT INTO asilar VALUES ('Pamuk', 'kuduz', '2026-12-01')\"\npsql -Atc \"SELECT pg_walfile_name(pg_current_wal_lsn())\"\npsql -q -c \"SELECT pg_switch_wal()\" > /dev/null\nuntil [ \"$(psql -Atc 'SELECT archived_count FROM pg_stat_archiver')\" -ge 1 ]; do sleep 0.2; done\nls /srv/arsiv\npsql -c \"SELECT archived_count, last_archived_wal, failed_count FROM pg_stat_archiver\"",
+      "output": "000000010000000000000001\n000000010000000000000001\n archived_count |    last_archived_wal     | failed_count \n----------------+--------------------------+--------------\n              1 | 000000010000000000000001 |            0\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.1/hata": {
+      "kind": "shell",
+      "command": "mv /srv/arsiv /srv/arsiv_takili_degil\nfor i in 1 2 3; do\n  psql -d veteriner -q -c \"INSERT INTO asilar VALUES ('Karabaş', 'karma', '2026-12-0$i')\"\n  psql -q -c \"SELECT pg_switch_wal()\" > /dev/null\ndone\nuntil [ \"$(psql -Atc 'SELECT failed_count FROM pg_stat_archiver')\" -ge 1 ]; do sleep 0.2; done\ngrep -m 2 -A 1 'archive command failed' /srv/veteriner/sunucu.log | head -2\nls /srv/veteriner/data/pg_wal/archive_status\npsql -c \"SELECT archived_count, last_archived_wal, last_failed_wal FROM pg_stat_archiver\"",
+      "output": "LOG:  archive command failed with exit code 1\nDETAIL:  The failed archive command was: test ! -f /srv/arsiv/000000010000000000000002 && cp pg_wal/000000010000000000000002 /srv/arsiv/000000010000000000000002\n000000010000000000000001.done\n000000010000000000000002.ready\n000000010000000000000003.ready\n000000010000000000000004.ready\n archived_count |    last_archived_wal     |     last_failed_wal      \n----------------+--------------------------+--------------------------\n              1 | 000000010000000000000001 | 000000010000000000000002\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.1/duzeldi": {
+      "kind": "shell",
+      "command": "mv /srv/arsiv_takili_degil /srv/arsiv\npsql -d veteriner -q -c \"INSERT INTO asilar VALUES ('Tekir', 'kuduz', '2026-12-05')\"\npsql -q -c \"SELECT pg_switch_wal()\" > /dev/null\nuntil [ \"$(psql -Atc 'SELECT archived_count FROM pg_stat_archiver')\" -ge 5 ]; do sleep 0.2; done\nls /srv/arsiv\nls /srv/veteriner/data/pg_wal/archive_status",
+      "output": "000000010000000000000001\n000000010000000000000002\n000000010000000000000003\n000000010000000000000004\n000000010000000000000005\n000000010000000000000001.done\n000000010000000000000002.done\n000000010000000000000003.done\n000000010000000000000004.done\n000000010000000000000005.done",
+      "exitCode": 0
+    },
+    "25.3.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/otel/data > /dev/null 2>&1\nmkdir /srv/arsiv /srv/yedek\ncat >> /srv/otel/data/postgresql.conf <<'CONF'\nlog_line_prefix = ''\narchive_mode = on\narchive_command = 'test ! -f /srv/arsiv/%f && cp %p /srv/arsiv/%f'\nCONF\npg_ctl -D /srv/otel/data -l /srv/otel/sunucu.log start > /dev/null\npsql -q -c \"CREATE DATABASE otel\"\npsql -d otel -q <<'SQL'\nCREATE TABLE rezervasyonlar (id int PRIMARY KEY, misafir text, giris date);\nINSERT INTO rezervasyonlar SELECT g, 'misafir ' || g, date '2026-12-01' + g % 30 FROM generate_series(1, 5000) g;\nSQL\npsql -d otel -c \"SELECT count(*) FROM rezervasyonlar\"",
+      "output": " count \n-------\n  5000\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.2/al": {
+      "kind": "shell",
+      "command": "pg_basebackup -D /srv/yedek/taban -X stream -c fast\nls /srv/yedek/taban",
+      "output": "PG_VERSION\nbackup_label\nbackup_manifest\nbase\nglobal\npg_commit_ts\npg_dynshmem\npg_hba.conf\npg_hosts.conf\npg_ident.conf\npg_logical\npg_multixact\npg_notify\npg_replslot\npg_serial\npg_snapshots\npg_stat\npg_stat_tmp\npg_subtrans\npg_tblspc\npg_twophase\npg_wal\npg_xact\npostgresql.auto.conf\npostgresql.conf",
+      "exitCode": 0
+    },
+    "25.3.2/etiket": {
+      "kind": "shell",
+      "command": "grep -v 'TIME' /srv/yedek/taban/backup_label",
+      "output": "START WAL LOCATION: 0/02000028 (file 000000010000000000000002)\nCHECKPOINT LOCATION: 0/02000080\nBACKUP METHOD: streamed\nBACKUP FROM: primary\nLABEL: pg_basebackup base backup",
+      "exitCode": 0
+    },
+    "25.3.2/dogrula": {
+      "kind": "shell",
+      "command": "pg_verifybackup /srv/yedek/taban",
+      "output": "backup successfully verified",
+      "exitCode": 0
+    },
+    "25.3.2/bozuk-yedek": {
+      "kind": "shell",
+      "command": "cp -r /srv/yedek/taban /srv/yedek/kurcalanmis\ndosya=$(psql -d otel -Atc \"SELECT pg_relation_filepath('rezervasyonlar')\")\nprintf 'x' >> /srv/yedek/kurcalanmis/$dosya\npg_verifybackup /srv/yedek/kurcalanmis",
+      "output": "pg_verifybackup: error: \"base/16384/16385\" has size 262145 on disk but size 262144 in the manifest",
+      "exitCode": 1
+    },
+    "25.3.2/calistir": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/yedek/taban -o \"-p 5433 -c archive_mode=off\" -l /srv/yedek/kopya.log start -w > /dev/null\npsql -p 5433 -d otel -c \"SELECT count(*) FROM rezervasyonlar\"\npg_ctl -D /srv/yedek/taban stop > /dev/null",
+      "output": " count \n-------\n  5000\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.2/tar": {
+      "kind": "shell",
+      "command": "pg_basebackup -D /srv/yedek/tar -Ft -z -X stream -c fast\nls /srv/yedek/tar\npg_verifybackup -n /srv/yedek/tar",
+      "output": "backup_manifest\nbase.tar.gz\npg_wal.tar.gz\nbackup successfully verified",
+      "exitCode": 0
+    },
+    "25.3.2/checksum": {
+      "kind": "shell",
+      "command": "dosya=$(psql -d otel -Atc \"SELECT pg_relation_filepath('rezervasyonlar')\")\npsql -q -c \"CHECKPOINT\"\nprintf 'x' | dd of=/srv/otel/data/$dosya bs=1 seek=5000 conv=notrunc status=none\npg_basebackup -D /srv/yedek/bozuk -X stream -c fast",
+      "output": "WARNING:  checksum verification failed in file \"./base/16384/16385\", block 0: calculated 4941 but expected 82BA\nWARNING:  file \"./base/16384/16385\" has a total of 1 checksum verification failure\nWARNING:  1 total checksum verification failure\npg_basebackup: error: checksum error occurred",
+      "exitCode": 1
+    },
+    "25.3.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kuyumcu/data > /dev/null 2>&1\nmkdir /srv/yedek\ncat >> /srv/kuyumcu/data/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nsummarize_wal = on\nCONF\npg_ctl -D /srv/kuyumcu/data -l /srv/kuyumcu/sunucu.log start > /dev/null\npsql -q -c \"CREATE DATABASE kuyumcu\"\npsql -d kuyumcu -q <<'SQL'\nCREATE TABLE urunler (id int PRIMARY KEY, ad text, gram numeric);\nINSERT INTO urunler SELECT g, 'bilezik ' || g, 10 + g % 20 FROM generate_series(1, 200000) g;\nCREATE TABLE satislar (id int, urun_id int, tarih date);\nSQL\npsql -c \"SHOW summarize_wal\"",
+      "output": " summarize_wal \n---------------\n on\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.3/tam": {
+      "kind": "shell",
+      "command": "pg_basebackup -D /srv/yedek/pazartesi -c fast\ndu -sh --apparent-size /srv/yedek/pazartesi/base /srv/yedek/pazartesi/pg_wal",
+      "output": "44M\t/srv/yedek/pazartesi/base\n16M\t/srv/yedek/pazartesi/pg_wal",
+      "exitCode": 0
+    },
+    "25.3.3/artimli": {
+      "kind": "shell",
+      "command": "psql -d kuyumcu -q -c \"INSERT INTO satislar VALUES (1, 42, '2026-12-08'), (2, 7, '2026-12-08')\"\npg_basebackup -D /srv/yedek/sali -c fast --incremental=/srv/yedek/pazartesi/backup_manifest\ndu -sh --apparent-size /srv/yedek/sali/base /srv/yedek/sali/pg_wal\ngrep 'INCREMENTAL' /srv/yedek/sali/backup_label",
+      "output": "3.6M\t/srv/yedek/sali/base\n16M\t/srv/yedek/sali/pg_wal\nINCREMENTAL FROM LSN: 0/04000028\nINCREMENTAL FROM TLI: 1",
+      "exitCode": 0
+    },
+    "25.3.3/birlestir": {
+      "kind": "shell",
+      "command": "pg_combinebackup /srv/yedek/pazartesi /srv/yedek/sali -o /srv/yedek/birlesik\npg_verifybackup /srv/yedek/birlesik\npg_ctl -D /srv/yedek/birlesik -o \"-p 5433\" -l /srv/yedek/birlesik.log start -w > /dev/null\npsql -p 5433 -d kuyumcu -c \"SELECT (SELECT count(*) FROM urunler) AS urun, (SELECT count(*) FROM satislar) AS satis\"\npg_ctl -D /srv/yedek/birlesik stop > /dev/null",
+      "output": "backup successfully verified\n  urun  | satis \n--------+-------\n 200000 |     2\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.3/tek-basina": {
+      "kind": "shell",
+      "command": "pg_combinebackup /srv/yedek/sali -o /srv/yedek/yalniz",
+      "output": "pg_combinebackup: error: backup at \"/srv/yedek/sali\" is an incremental backup, but the first backup should be a full backup",
+      "exitCode": 1
+    },
+    "25.3.3/kapali": {
+      "kind": "shell",
+      "command": "psql -q -c \"ALTER SYSTEM SET summarize_wal = off\" -c \"SELECT pg_reload_conf()\"\nsleep 1\npg_basebackup -D /srv/yedek/carsamba -c fast --incremental=/srv/yedek/sali/backup_manifest",
+      "output": " pg_reload_conf \n----------------\n t\n(1 row)\n\npg_basebackup: error: could not initiate base backup: ERROR:  incremental backups cannot be taken unless WAL summarization is enabled\npg_basebackup: removing data directory \"/srv/yedek/carsamba\"",
+      "exitCode": 1
+    },
+    "25.3.5/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/defter/data > /dev/null 2>&1\nmkdir /srv/arsiv /srv/yedek\ncat >> /srv/defter/data/postgresql.conf <<'CONF'\nlog_line_prefix = ''\narchive_mode = on\narchive_command = 'test ! -f /srv/arsiv/%f && cp %p /srv/arsiv/%f'\nCONF\npg_ctl -D /srv/defter/data -l /srv/defter/sunucu.log start > /dev/null\npsql -q -c \"CREATE DATABASE defter\"\npsql -d defter -q <<'SQL'\nCREATE TABLE faturalar (no int PRIMARY KEY, musteri text, tutar numeric);\nCREATE TABLE tahsilatlar (fatura_no int, tutar numeric);\nINSERT INTO faturalar SELECT g, 'müşteri ' || g, 1000 + g FROM generate_series(1, 100) g;\nSQL\npg_basebackup -D /srv/yedek/gece -c fast\npsql -d defter -c \"SELECT count(*) AS fatura FROM faturalar\"",
+      "output": " fatura \n--------\n    100\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.5/gun": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"INSERT INTO faturalar SELECT g, 'müşteri ' || g, 1000 + g FROM generate_series(101, 150) g\"\npsql -d defter -c \"SELECT count(*) AS fatura FROM faturalar\"\npsql -d defter -c \"DROP TABLE faturalar\"\npsql -d defter -q -c \"INSERT INTO tahsilatlar VALUES (42, 1042)\"\npsql -q -c \"SELECT pg_switch_wal()\" > /dev/null\nuntil [ -z \"$(ls /srv/defter/data/pg_wal/archive_status | grep ready)\" ]; do sleep 0.2; done\nls /srv/arsiv",
+      "output": " fatura \n--------\n    150\n(1 row)\n\nDROP TABLE\n000000010000000000000001\n000000010000000000000002\n000000010000000000000002.00000028.backup\n000000010000000000000003",
+      "exitCode": 0
+    },
+    "25.3.5/bul": {
+      "kind": "shell",
+      "command": "for f in /srv/arsiv/0000*; do pg_waldump \"$f\" 2>/dev/null; done \\\n  | grep 'desc: COMMIT.*rels:' \\\n  | sed -E 's/.*tx: +([0-9]+), lsn: ([^,]+),.*/tx=\\1  lsn=\\2/'",
+      "output": "tx=667  lsn=0/03013910",
+      "exitCode": 0
+    },
+    "25.3.5/dahil": {
+      "kind": "shell",
+      "command": "xid=$(for f in /srv/arsiv/0000*; do pg_waldump \"$f\" 2>/dev/null; done | grep 'desc: COMMIT.*rels:' | sed -E 's/.*tx: +([0-9]+),.*/\\1/')\ncp -r /srv/yedek/gece /srv/geri1\ncat >> /srv/geri1/postgresql.conf <<CONF\nport = 5433\narchive_mode = off\nrestore_command = 'cp /srv/arsiv/%f %p'\nrecovery_target_xid = '$xid'\nCONF\ntouch /srv/geri1/recovery.signal\npg_ctl -D /srv/geri1 -l /srv/geri1.log start -w > /dev/null\ngrep 'recovery stopping' /srv/geri1.log | sed 's/, time .*//'\npsql -p 5433 -d defter -c \"SELECT count(*) FROM faturalar\"\nstatus=$?\npg_ctl -D /srv/geri1 stop -m fast > /dev/null\nexit $status",
+      "output": "LOG:  recovery stopping after commit of transaction 667\nERROR:  relation \"faturalar\" does not exist\nLINE 1: SELECT count(*) FROM faturalar\n                             ^",
+      "exitCode": 1
+    },
+    "25.3.5/geri-yukle": {
+      "kind": "shell",
+      "command": "xid=$(for f in /srv/arsiv/0000*; do pg_waldump \"$f\" 2>/dev/null; done | grep 'desc: COMMIT.*rels:' | sed -E 's/.*tx: +([0-9]+),.*/\\1/')\ncp -r /srv/yedek/gece /srv/geri2\ncat >> /srv/geri2/postgresql.conf <<CONF\nport = 5434\narchive_mode = off\nrestore_command = 'cp /srv/arsiv/%f %p'\nrecovery_target_xid = '$xid'\nrecovery_target_inclusive = off\nCONF\ntouch /srv/geri2/recovery.signal\npg_ctl -D /srv/geri2 -l /srv/geri2.log start -w > /dev/null\ngrep -E 'starting point-in-time|recovery stopping|pausing|pg_wal_replay_resume' /srv/geri2.log | sed 's/, time .*//'\npsql -p 5434 -d defter -c \"SELECT pg_is_in_recovery(), (SELECT count(*) FROM tahsilatlar) AS tahsilat\"",
+      "output": "LOG:  starting point-in-time recovery to XID 667\nLOG:  recovery stopping before commit of transaction 667\nLOG:  pausing at the end of recovery\nHINT:  Execute pg_wal_replay_resume() to promote.\n pg_is_in_recovery | tahsilat \n-------------------+----------\n t                 |        0\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.5/kilit": {
+      "kind": "shell",
+      "command": "psql -p 5434 -d defter -c \"SELECT locktype, mode, granted FROM pg_locks WHERE relation = 'faturalar'::regclass\"\npsql -p 5434 -d defter -c \"SET lock_timeout = '2s'\" -c \"SELECT count(*) FROM faturalar\"",
+      "output": " locktype |        mode         | granted \n----------+---------------------+---------\n relation | AccessExclusiveLock | t\n(1 row)\n\nSET\nERROR:  canceling statement due to lock timeout\nLINE 1: SELECT count(*) FROM faturalar\n                             ^\nCONTEXT:  waiting for AccessShareLock on relation 16385 of database 16384",
+      "exitCode": 1
+    },
+    "25.3.5/promote": {
+      "kind": "shell",
+      "command": "psql -p 5434 -q -c \"SELECT pg_wal_replay_resume()\" > /dev/null\nuntil [ \"$(psql -p 5434 -Atc 'SELECT pg_is_in_recovery()')\" = \"f\" ]; do sleep 0.2; done\ngrep -E 'selected new timeline|archive recovery complete|ready to accept connections' /srv/geri2.log\npsql -p 5434 -d defter -c \"SELECT pg_is_in_recovery(), (SELECT count(*) FROM faturalar) AS fatura, (SELECT count(*) FROM tahsilatlar) AS tahsilat\"",
+      "output": "LOG:  selected new timeline ID: 2\nLOG:  archive recovery complete\nLOG:  database system is ready to accept connections\n pg_is_in_recovery | fatura | tahsilat \n-------------------+--------+----------\n f                 |    150 |        0\n(1 row)",
+      "exitCode": 0
+    },
+    "25.3.5/timeline": {
+      "kind": "shell",
+      "command": "ls /srv/geri2/pg_wal | grep -v -E 'archive_status|summaries'\ncat /srv/geri2/pg_wal/00000002.history\npg_controldata /srv/geri2 | grep \"Latest checkpoint's TimeLineID\"",
+      "output": "000000010000000000000003\n00000002.history\n000000020000000000000003\n000000020000000000000004\n1\t0/03013910\tbefore transaction 667\nLatest checkpoint's TimeLineID:       2",
+      "exitCode": 0
+    },
+    "25.3.5/tasi": {
+      "kind": "shell",
+      "command": "pg_dump -p 5434 -d defter -t faturalar | psql -q -d defter > /dev/null\npsql -d defter -c \"SELECT (SELECT count(*) FROM faturalar) AS fatura, (SELECT count(*) FROM tahsilatlar) AS tahsilat\"",
+      "output": " fatura | tahsilat \n--------+----------\n    150 |        1\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.5/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kargo/birincil > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kargo/birincil/postgresql.conf\necho \"host replication replikator 127.0.0.1/32 scram-sha-256\" >> /srv/kargo/birincil/pg_hba.conf\npg_ctl -D /srv/kargo/birincil -l /srv/kargo/birincil.log start > /dev/null\npsql -q <<'SQL'\nCREATE ROLE replikator REPLICATION LOGIN PASSWORD 'deneme-repl';\nCREATE DATABASE kargo;\nSQL\npsql -d kargo -q -c \"CREATE TABLE gonderiler (takip_no int PRIMARY KEY, durum text)\" -c \"INSERT INTO gonderiler SELECT g, 'yolda' FROM generate_series(1, 1000) g\"\npsql -c \"SHOW wal_level\" -c \"SHOW max_wal_senders\"",
+      "output": " wal_level \n-----------\n replica\n(1 row)\n\n max_wal_senders \n-----------------\n 10\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.5/replika": {
+      "kind": "shell",
+      "command": "PGPASSWORD=deneme-repl pg_basebackup -h 127.0.0.1 -U replikator -D /srv/kargo/replika -R -c fast\nls /srv/kargo/replika | grep signal\ngrep -o \"user=[a-z]*\\|host=[0-9.]*\\|port=[0-9]*\" /srv/kargo/replika/postgresql.auto.conf\npg_ctl -D /srv/kargo/replika -o \"-p 5433\" -l /srv/kargo/replika.log start -w > /dev/null\ngrep -E 'entering standby|consistent recovery|started streaming|read-only' /srv/kargo/replika.log | sed 's/ at 0.*//'",
+      "output": "standby.signal\nuser=replikator\nhost=127.0.0.1\nport=5432\nLOG:  entering standby mode\nLOG:  consistent recovery state reached\nLOG:  database system is ready to accept read-only connections\nLOG:  started streaming WAL from primary",
+      "exitCode": 0
+    },
+    "26.2.5/durum": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT usename, application_name, client_addr, state, sync_state FROM pg_stat_replication\"\npsql -p 5433 -c \"SELECT pg_is_in_recovery(), status, sender_host, sender_port FROM pg_stat_wal_receiver\"",
+      "output": "  usename   | application_name | client_addr |   state   | sync_state \n------------+------------------+-------------+-----------+------------\n replikator | walreceiver      | 127.0.0.1   | streaming | async\n(1 row)\n\n pg_is_in_recovery |  status   | sender_host | sender_port \n-------------------+-----------+-------------+-------------\n t                 | streaming | 127.0.0.1   |        5432\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.5/akis": {
+      "kind": "shell",
+      "command": "psql -d kargo -q -c \"UPDATE gonderiler SET durum = 'teslim edildi' WHERE takip_no <= 300\"\nuntil [ \"$(psql -Atc \"SELECT replay_lsn = pg_current_wal_lsn() FROM pg_stat_replication\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d kargo -c \"SELECT durum, count(*) FROM gonderiler GROUP BY durum ORDER BY durum\"",
+      "output": "     durum     | count \n---------------+-------\n teslim edildi |   300\n yolda         |   700\n(2 rows)",
+      "exitCode": 0
+    },
+    "26.2.5/yazma": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d kargo -c \"UPDATE gonderiler SET durum = 'kayıp' WHERE takip_no = 1\"",
+      "output": "ERROR:  cannot execute UPDATE in a read-only transaction",
+      "exitCode": 1
+    },
+    "26.2.5/gecikme": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/kargo/replika stop > /dev/null\npsql -d kargo -q -c \"INSERT INTO gonderiler SELECT g, 'yolda' FROM generate_series(1001, 6000) g\"\npsql -c \"SELECT count(*) AS bagli_replika FROM pg_stat_replication\"\npg_ctl -D /srv/kargo/replika -o \"-p 5433\" -l /srv/kargo/replika.log start -w > /dev/null\nuntil [ \"$(psql -Atc \"SELECT replay_lsn = pg_current_wal_lsn() FROM pg_stat_replication\")\" = \"t\" ]; do sleep 0.2; done\npsql -c \"SELECT application_name, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS gecikme_bayt FROM pg_stat_replication\"\npsql -p 5433 -d kargo -c \"SELECT count(*) FROM gonderiler\"",
+      "output": " bagli_replika \n---------------\n             0\n(1 row)\n\n application_name | gecikme_bayt \n------------------+--------------\n walreceiver      |            0\n(1 row)\n\n count \n-------\n  6000\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.6/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/lokanta/birincil > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/lokanta/birincil/postgresql.conf\npg_ctl -D /srv/lokanta/birincil -l /srv/lokanta/birincil.log start > /dev/null\npsql -q -c \"CREATE DATABASE lokanta\"\npsql -d lokanta -q -c \"CREATE TABLE siparisler (id serial PRIMARY KEY, masa int, tutar numeric)\"\npg_basebackup -D /srv/lokanta/replika -R -C -S sube_replika -c fast\ngrep -o \"primary_slot_name = '[a-z_]*'\" /srv/lokanta/replika/postgresql.auto.conf\npg_ctl -D /srv/lokanta/replika -o \"-p 5433\" -l /srv/lokanta/replika.log start -w > /dev/null\nuntil [ \"$(psql -Atc \"SELECT active FROM pg_replication_slots\")\" = \"t\" ]; do sleep 0.2; done\npsql -c \"SELECT slot_name, slot_type, active, wal_status FROM pg_replication_slots\"",
+      "output": "primary_slot_name = 'sube_replika'\n  slot_name   | slot_type | active | wal_status \n--------------+-----------+--------+------------\n sube_replika | physical  | t      | reserved\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.6/tutma": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/lokanta/replika stop > /dev/null\nfor i in $(seq 1 6); do\n  psql -d lokanta -q -c \"INSERT INTO siparisler (masa, tutar) SELECT g % 20, 100 FROM generate_series(1, 1000) g\"\n  psql -q -c \"SELECT pg_switch_wal()\" > /dev/null\ndone\npsql -q -c \"CHECKPOINT\"\npsql -c \"SELECT slot_name, active, wal_status, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS tutulan_wal FROM pg_replication_slots\"",
+      "output": "  slot_name   | active | wal_status | tutulan_wal \n--------------+--------+------------+-------------\n sube_replika | f      | reserved   | 96 MB\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.6/sinir": {
+      "kind": "shell",
+      "command": "psql -q -c \"ALTER SYSTEM SET max_slot_wal_keep_size = '64MB'\" -c \"SELECT pg_reload_conf()\"\nfor i in $(seq 1 4); do\n  psql -d lokanta -q -c \"INSERT INTO siparisler (masa, tutar) SELECT g % 20, 100 FROM generate_series(1, 1000) g\"\n  psql -q -c \"SELECT pg_switch_wal()\" > /dev/null\ndone\npsql -q -c \"CHECKPOINT\"\ngrep -A 1 'invalidating obsolete replication slot' /srv/lokanta/birincil.log\npsql -c \"SELECT slot_name, active, wal_status, restart_lsn FROM pg_replication_slots\"",
+      "output": " pg_reload_conf \n----------------\n t\n(1 row)\n\nLOG:  invalidating obsolete replication slot \"sube_replika\"\nDETAIL:  The slot's restart_lsn 0/03000000 exceeds the limit by 100663296 bytes.\n  slot_name   | active | wal_status | restart_lsn \n--------------+--------+------------+-------------\n sube_replika | f      | lost       | \n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.6/kopuk": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/lokanta/replika -o \"-p 5433\" -l /srv/lokanta/replika2.log start -w > /dev/null\nuntil grep -q 'FATAL' /srv/lokanta/replika2.log; do sleep 0.2; done\ngrep -m 1 'FATAL' /srv/lokanta/replika2.log\npg_ctl -D /srv/lokanta/replika stop > /dev/null\nexit 1",
+      "output": "FATAL:  could not start WAL streaming: ERROR:  can no longer access replication slot \"sube_replika\"",
+      "exitCode": 1
+    },
+    "26.2.6/sil": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT pg_drop_replication_slot('sube_replika')\"\npsql -c \"SELECT count(*) AS slot FROM pg_replication_slots\"",
+      "output": " pg_drop_replication_slot \n--------------------------\n \n(1 row)\n\n slot \n------\n    0\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.8/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/cuzdan/birincil > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/cuzdan/birincil/postgresql.conf\npg_ctl -D /srv/cuzdan/birincil -l /srv/cuzdan/birincil.log start > /dev/null\npsql -q -c \"CREATE DATABASE cuzdan\"\npsql -d cuzdan -q -c \"CREATE TABLE transferler (id int PRIMARY KEY, gonderen text, alan text, tutar int)\"\npg_basebackup -D /srv/cuzdan/replika -R -c fast\necho \"cluster_name = 'yedek'\" >> /srv/cuzdan/replika/postgresql.conf\npg_ctl -D /srv/cuzdan/replika -o \"-p 5433\" -l /srv/cuzdan/replika.log start -w > /dev/null\npsql -q -c \"ALTER SYSTEM SET synchronous_standby_names = 'yedek'\" -c \"SELECT pg_reload_conf()\"\nuntil [ \"$(psql -Atc \"SELECT sync_state FROM pg_stat_replication\")\" = \"sync\" ]; do sleep 0.2; done\npsql -c \"SELECT application_name, state, sync_state FROM pg_stat_replication\"",
+      "output": " pg_reload_conf \n----------------\n t\n(1 row)\n\n application_name |   state   | sync_state \n------------------+-----------+------------\n yedek            | streaming | sync\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.8/remote-apply": {
+      "kind": "shell",
+      "command": "psql -d cuzdan <<'SQL'\nSET synchronous_commit = remote_apply;\nINSERT INTO transferler VALUES (1, 'Ayşe', 'Mehmet', 200);\nSQL\npsql -p 5433 -d cuzdan -c \"SELECT * FROM transferler\"",
+      "output": "SET\nINSERT 0 1\n id | gonderen |  alan  | tutar \n----+----------+--------+-------\n  1 | Ayşe     | Mehmet |   200\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.8/bekleyen": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/cuzdan/replika stop > /dev/null\npsql -d cuzdan -c \"INSERT INTO transferler VALUES (2, 'Mehmet', 'Zeynep', 50)\" > /srv/cuzdan/oturum.txt 2>&1 &\nsleep 2\npsql -c \"SELECT state, wait_event_type, wait_event, query FROM pg_stat_activity WHERE wait_event = 'SyncRep'\"\npsql -q -c \"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE wait_event = 'SyncRep'\" > /dev/null\nwait\ncat /srv/cuzdan/oturum.txt\npsql -d cuzdan -c \"SELECT * FROM transferler ORDER BY id\"",
+      "output": " state  | wait_event_type | wait_event |                           query                            \n--------+-----------------+------------+------------------------------------------------------------\n active | IPC             | SyncRep    | INSERT INTO transferler VALUES (2, 'Mehmet', 'Zeynep', 50)\n(1 row)\n\nWARNING:  canceling wait for synchronous replication due to user request\nDETAIL:  The transaction has already committed locally, but might not have been replicated to the standby.\nINSERT 0 1\n id | gonderen |  alan  | tutar \n----+----------+--------+-------\n  1 | Ayşe     | Mehmet |   200\n  2 | Mehmet   | Zeynep |    50\n(2 rows)",
+      "exitCode": 0
+    },
+    "26.2.8/birak": {
+      "kind": "shell",
+      "command": "psql -d cuzdan -c \"INSERT INTO transferler VALUES (3, 'Zeynep', 'Ayşe', 75)\" > /srv/cuzdan/oturum2.txt 2>&1 &\nsleep 2\npsql -Atc \"SELECT count(*) AS bekleyen FROM pg_stat_activity WHERE wait_event = 'SyncRep'\"\npsql -q -c \"ALTER SYSTEM RESET synchronous_standby_names\" -c \"SELECT pg_reload_conf()\"\nwait\ncat /srv/cuzdan/oturum2.txt",
+      "output": "1\n pg_reload_conf \n----------------\n t\n(1 row)\n\nINSERT 0 1",
+      "exitCode": 0
+    },
+    "26.2.9/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/otel/birincil > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/otel/birincil/postgresql.conf\npg_ctl -D /srv/otel/birincil -l /srv/otel/birincil.log start > /dev/null\npsql -q -c \"CREATE DATABASE otel\"\npsql -d otel -q -c \"CREATE TABLE rezervasyonlar (id int PRIMARY KEY, misafir text, oda int)\"\npg_basebackup -D /srv/otel/replika -R -c fast\necho \"recovery_min_apply_delay = '5s'\" >> /srv/otel/replika/postgresql.conf\npg_ctl -D /srv/otel/replika -o \"-p 5433\" -l /srv/otel/replika.log start -w > /dev/null\nuntil [ \"$(psql -Atc \"SELECT state FROM pg_stat_replication\")\" = \"streaming\" ]; do sleep 0.2; done\npsql -p 5433 -c \"SHOW recovery_min_apply_delay\"",
+      "output": " recovery_min_apply_delay \n--------------------------\n 5s\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.9/gormuyor": {
+      "kind": "shell",
+      "command": "psql -d otel -c \"INSERT INTO rezervasyonlar VALUES (1, 'Elif Kaya', 204)\"\npsql -p 5433 -d otel -c \"SELECT * FROM rezervasyonlar\"",
+      "output": "INSERT 0 1\n id | misafir | oda \n----+---------+-----\n(0 rows)",
+      "exitCode": 0
+    },
+    "26.2.9/bekle": {
+      "kind": "shell",
+      "command": "LSN=$(psql -d otel -Atq <<'SQL'\nINSERT INTO rezervasyonlar VALUES (2, 'Can Demir', 310);\nSELECT pg_current_wal_insert_lsn();\nSQL\n)\necho \"uygulama LSN'i sakladı\"\npsql -p 5433 -d otel <<SQL\nWAIT FOR LSN '$LSN';\nSELECT * FROM rezervasyonlar ORDER BY id;\nSQL",
+      "output": "uygulama LSN'i sakladı\n status  \n---------\n success\n(1 row)\n\n id |  misafir  | oda \n----+-----------+-----\n  1 | Elif Kaya | 204\n  2 | Can Demir | 310\n(2 rows)",
+      "exitCode": 0
+    },
+    "26.2.9/zaman-asimi": {
+      "kind": "shell",
+      "command": "LSN=$(psql -d otel -Atq <<'SQL'\nINSERT INTO rezervasyonlar VALUES (3, 'Deniz Ak', 112);\nSELECT pg_current_wal_insert_lsn();\nSQL\n)\npsql -p 5433 -d otel -c \"WAIT FOR LSN '$LSN' WITH (TIMEOUT '1s')\" 2>&1 | sed -E 's|[0-9A-F]+/[0-9A-F]{8}|X/XXXXXXXX|g'\nexit 1",
+      "output": "ERROR:  timed out while waiting for target LSN X/XXXXXXXX to be replayed; current standby_replay LSN X/XXXXXXXX",
+      "exitCode": 1
+    },
+    "26.2.9/no-throw": {
+      "kind": "shell",
+      "command": "LSN=$(psql -d otel -Atq <<'SQL'\nINSERT INTO rezervasyonlar VALUES (4, 'Ozan Er', 115);\nSELECT pg_current_wal_insert_lsn();\nSQL\n)\npsql -p 5433 -d otel -c \"WAIT FOR LSN '$LSN' WITH (TIMEOUT '1s', NO_THROW)\"\npsql -p 5433 -d otel -c \"WAIT FOR LSN '$LSN' WITH (TIMEOUT '10s', NO_THROW)\"\npsql -d otel -c \"WAIT FOR LSN '$LSN' WITH (NO_THROW)\"",
+      "output": " status  \n---------\n timeout\n(1 row)\n\n status  \n---------\n success\n(1 row)\n\n     status      \n-----------------\n not in recovery\n(1 row)",
+      "exitCode": 0
+    },
+    "26.2.9/kilit": {
+      "kind": "shell",
+      "command": "LSN=$(psql -d otel -Atq <<'SQL'\nINSERT INTO rezervasyonlar VALUES (5, 'Selin Uz', 401);\nSELECT pg_current_wal_insert_lsn();\nSQL\n)\npsql -p 5433 -d otel <<SQL\n\\set ON_ERROR_STOP on\nBEGIN;\nSELECT count(*) FROM rezervasyonlar;\nWAIT FOR LSN '$LSN';\nSQL",
+      "output": "BEGIN\n count \n-------\n     4\n(1 row)\n\nERROR:  cannot wait for a standby LSN while holding locks\nDETAIL:  This session holds a lock on relation 16391 of database 16384, which could make recovery wait for this session while this session waits for recovery.\nHINT:  Release the locks, or execute WAIT before acquiring them.",
+      "exitCode": 3
+    },
+    "26.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/vet/a > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/vet/a/postgresql.conf\necho \"wal_keep_size = '128MB'\" >> /srv/vet/a/postgresql.conf\npg_ctl -D /srv/vet/a -l /srv/vet/a.log start > /dev/null\npsql -q -c \"CREATE DATABASE klinik\"\npsql -d klinik -q -c \"CREATE TABLE randevular (id int PRIMARY KEY, hasta text, saat text)\" -c \"INSERT INTO randevular VALUES (1, 'Pamuk', '09:00'), (2, 'Karabaş', '09:30')\"\npg_basebackup -D /srv/vet/b -R -c fast\npg_ctl -D /srv/vet/b -o \"-p 5433\" -l /srv/vet/b.log start -w > /dev/null\nuntil [ \"$(psql -Atc \"SELECT state FROM pg_stat_replication\")\" = \"streaming\" ]; do sleep 0.2; done\npsql -Atc \"SELECT 'A (5432) replika mı: ' || pg_is_in_recovery()\"\npsql -p 5433 -Atc \"SELECT 'B (5433) replika mı: ' || pg_is_in_recovery()\"",
+      "output": "A (5432) replika mı: false\nB (5433) replika mı: true",
+      "exitCode": 0
+    },
+    "26.3/cokme": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/vet/a -m immediate stop > /dev/null\npsql -d klinik -c \"SELECT 1\" 2>&1 | grep -o 'Connection refused\\|No such file or directory' | head -1\npsql -p 5433 -d klinik -c \"INSERT INTO randevular VALUES (3, 'Boncuk', '10:00')\"",
+      "output": "No such file or directory\nERROR:  cannot execute INSERT in a read-only transaction",
+      "exitCode": 1
+    },
+    "26.3/terfi": {
+      "kind": "shell",
+      "command": "psql -p 5433 -c \"SELECT pg_promote()\"\npsql -p 5433 -c \"SELECT pg_is_in_recovery(), timeline_id FROM pg_control_checkpoint()\"\ngrep -E 'selected new timeline|archive recovery complete|ready to accept' /srv/vet/b.log | tail -3\npsql -p 5433 -d klinik -c \"INSERT INTO randevular VALUES (3, 'Boncuk', '10:00')\"",
+      "output": " pg_promote \n------------\n t\n(1 row)\n\n pg_is_in_recovery | timeline_id \n-------------------+-------------\n f                 |           2\n(1 row)\n\nLOG:  selected new timeline ID: 2\nLOG:  archive recovery complete\nLOG:  database system is ready to accept connections\nINSERT 0 1",
+      "exitCode": 0
+    },
+    "26.3/iki-birincil": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/vet/a -l /srv/vet/a.log start -w > /dev/null\npsql -d klinik -c \"INSERT INTO randevular VALUES (3, 'Zeytin', '10:00')\"\npsql -d klinik -Atc \"SELECT 'A: ' || string_agg(id || ' ' || hasta, ', ' ORDER BY id) FROM randevular\"\npsql -p 5433 -d klinik -Atc \"SELECT 'B: ' || string_agg(id || ' ' || hasta, ', ' ORDER BY id) FROM randevular\"",
+      "output": "INSERT 0 1\nA: 1 Pamuk, 2 Karabaş, 3 Zeytin\nB: 1 Pamuk, 2 Karabaş, 3 Boncuk",
+      "exitCode": 0
+    },
+    "26.3/takip": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/vet/a stop > /dev/null\ntouch /srv/vet/a/standby.signal\necho \"primary_conninfo = 'port=5433'\" >> /srv/vet/a/postgresql.auto.conf\npg_ctl -D /srv/vet/a -l /srv/vet/a2.log start > /dev/null\nuntil grep -q 'is not a child\\|forked off' /srv/vet/a2.log; do sleep 0.2; done\ngrep -m 1 'forked off' /srv/vet/a2.log | sed -E 's|[0-9A-F]+/[0-9A-F]{8}|X/XXXXXXXX|g'\npg_ctl -D /srv/vet/a stop > /dev/null 2>&1\nexit 1",
+      "output": "LOG:  new timeline 2 forked off current database system timeline 1 before current recovery point X/XXXXXXXX",
+      "exitCode": 1
+    },
+    "26.3/rewind": {
+      "kind": "shell",
+      "command": "pg_rewind --target-pgdata=/srv/vet/a --source-server=\"port=5433 dbname=postgres\" -R 2>&1 | sed -E \"s|[0-9A-F]+/[0-9A-F]{8}|X/XXXXXXXX|g\"\npg_ctl -D /srv/vet/a -l /srv/vet/a3.log start -w > /dev/null\nuntil [ \"$(psql -p 5433 -Atc \"SELECT state FROM pg_stat_replication\")\" = \"streaming\" ]; do sleep 0.2; done\ngrep -E \"read-only connections|started streaming\" /srv/vet/a3.log | sed -E \"s|[0-9A-F]+/[0-9A-F]{8}|X/XXXXXXXX|g\"\npsql -Atc \"SELECT 'A replika mı: ' || pg_is_in_recovery()\"\npsql -d klinik -Atc \"SELECT 'A: ' || string_agg(id || ' ' || hasta, ', ' ORDER BY id) FROM randevular\"",
+      "output": "pg_rewind: servers diverged at WAL location X/XXXXXXXX on timeline 1\npg_rewind: rewinding from last common checkpoint at X/XXXXXXXX on timeline 1\npg_rewind: Done!\nLOG:  database system is ready to accept read-only connections\nLOG:  started streaming WAL from primary at X/XXXXXXXX on timeline 2\nA replika mı: true\nA: 1 Pamuk, 2 Karabaş, 3 Boncuk",
+      "exitCode": 0
+    },
+    "26.4/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/okul/birincil > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/okul/birincil/postgresql.conf\necho \"autovacuum = off\" >> /srv/okul/birincil/postgresql.conf\npg_ctl -D /srv/okul/birincil -l /srv/okul/birincil.log start > /dev/null\npsql -q -c \"CREATE DATABASE okul\"\npsql -d okul -q -c \"CREATE TABLE notlar (id int PRIMARY KEY, ogrenci text, ders text, puan int)\" -c \"INSERT INTO notlar SELECT g, 'öğrenci ' || g, 'Matematik', 50 + g % 50 FROM generate_series(1, 10000) g\" -c \"CREATE TABLE duyurular (id int, metin text)\" -c \"INSERT INTO duyurular VALUES (1, 'Veli toplantısı cuma')\"\npg_basebackup -D /srv/okul/replika -R -c fast\necho \"max_standby_streaming_delay = '3s'\" >> /srv/okul/replika/postgresql.conf\npg_ctl -D /srv/okul/replika -o \"-p 5433\" -l /srv/okul/replika.log start -w > /dev/null\nuntil [ \"$(psql -Atc \"SELECT state FROM pg_stat_replication\")\" = \"streaming\" ]; do sleep 0.2; done\npsql -p 5433 -d okul -c \"SELECT count(*), round(avg(puan), 1) AS ortalama FROM notlar\"\npsql -p 5433 -c \"SHOW hot_standby\" -c \"SHOW max_standby_streaming_delay\"",
+      "output": " count | ortalama \n-------+----------\n 10000 |     74.5\n(1 row)\n\n hot_standby \n-------------\n on\n(1 row)\n\n max_standby_streaming_delay \n-----------------------------\n 3s\n(1 row)",
+      "exitCode": 0
+    },
+    "26.4/yasak": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d okul -c \"CREATE TEMP TABLE rapor AS SELECT * FROM notlar\"\npsql -p 5433 -d okul -c \"SELECT * FROM notlar WHERE id = 1 FOR UPDATE\"\nexit 1",
+      "output": "ERROR:  cannot execute CREATE TABLE AS in a read-only transaction\nERROR:  cannot execute SELECT FOR UPDATE in a read-only transaction",
+      "exitCode": 1
+    },
+    "26.4/snapshot": {
+      "kind": "shell",
+      "command": "cat > /srv/okul/rapor.sql <<'SQL'\n\\set ON_ERROR_STOP on\nBEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT count(*) AS once FROM notlar;\nSELECT pg_sleep(15);\nSELECT count(*) AS sonra FROM notlar;\nCOMMIT;\nSQL\npsql -p 5433 -d okul -f /srv/okul/rapor.sql > /srv/okul/rapor1.txt 2>&1 &\nsleep 1\npsql -d okul -c \"DELETE FROM notlar WHERE id > 5000\" -c \"VACUUM notlar\"\nwait\ncat /srv/okul/rapor1.txt\nexit 1",
+      "output": "DELETE 5000\nVACUUM\nBEGIN\n once  \n-------\n 10000\n(1 row)\n\npsql:/srv/okul/rapor.sql:4: ERROR:  canceling statement due to conflict with recovery\nDETAIL:  User query might have needed to see row versions that must be removed.",
+      "exitCode": 1
+    },
+    "26.4/kilit": {
+      "kind": "shell",
+      "command": "cat > /srv/okul/duyuru.sql <<'SQL'\n\\set ON_ERROR_STOP on\nBEGIN;\nSELECT metin FROM duyurular;\nSELECT pg_sleep(15);\nCOMMIT;\nSQL\npsql -p 5433 -d okul -f /srv/okul/duyuru.sql > /srv/okul/duyuru.txt 2>&1 &\nsleep 1\npsql -d okul -c \"DROP TABLE duyurular\"\nwait\ncat /srv/okul/duyuru.txt\nexit 1",
+      "output": "DROP TABLE\nBEGIN\n        metin         \n----------------------\n Veli toplantısı cuma\n(1 row)\n\npsql:/srv/okul/duyuru.sql:4: ERROR:  canceling statement due to conflict with recovery\nDETAIL:  User was holding a relation lock for too long.",
+      "exitCode": 1
+    },
+    "26.4/sayac": {
+      "kind": "shell",
+      "command": "psql -p 5433 -c \"SELECT pg_stat_force_next_flush()\" > /dev/null\npsql -p 5433 -c \"SELECT datname, confl_snapshot, confl_lock FROM pg_stat_database_conflicts WHERE datname = 'okul'\"",
+      "output": " datname | confl_snapshot | confl_lock \n---------+----------------+------------\n okul    |              1 |          1\n(1 row)",
+      "exitCode": 0
+    },
+    "26.4/feedback": {
+      "kind": "shell",
+      "command": "psql -p 5433 -q -c \"ALTER SYSTEM SET hot_standby_feedback = on\" -c \"SELECT pg_reload_conf()\" > /dev/null\npsql -p 5433 -d okul -f /srv/okul/rapor.sql > /srv/okul/rapor2.txt 2>&1 &\nuntil [ -n \"$(psql -Atc \"SELECT backend_xmin FROM pg_stat_replication\")\" ]; do sleep 0.2; done\npsql -Atc \"SELECT 'backend_xmin dolu: ' || (backend_xmin IS NOT NULL) FROM pg_stat_replication\"\npsql -d okul -c \"DELETE FROM notlar WHERE id > 2500\"\npsql -d okul -c \"VACUUM (VERBOSE) notlar\" 2>&1 | grep -m 1 -o \"tuples: .*\"\nwait\ncat /srv/okul/rapor2.txt",
+      "output": "backend_xmin dolu: true\nDELETE 2500\ntuples: 0 removed, 5000 remain, 2500 are dead but not yet removable\nBEGIN\n once \n------\n 5000\n(1 row)\n\n pg_sleep \n----------\n \n(1 row)\n\n sonra \n-------\n  5000\n(1 row)\n\nCOMMIT",
+      "exitCode": 0
+    },
+    "28.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/noter/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/noter/data/postgresql.conf\npg_ctl -D /srv/noter/data -l /srv/noter/sunucu.log start > /dev/null\npsql -c \"SHOW data_checksums\"\npsql -q -c \"CREATE DATABASE noter\"\npsql -d noter -q <<'SQL'\nCREATE TABLE senetler (no int, belge text);\nINSERT INTO senetler VALUES\n  (1, 'Tapu satış senedi, bedel 1.250.000 TL'),\n  (2, 'Kira sözleşmesi, aylık 18.000 TL'),\n  (3, 'Vekaletname');\nSQL\npsql -d noter -c \"SELECT * FROM senetler\"\npsql -d noter -Atc \"SELECT pg_relation_filepath('senetler')\" | tee /srv/noter/dosya",
+      "output": " data_checksums \n----------------\n on\n(1 row)\n\n no |                 belge                 \n----+---------------------------------------\n  1 | Tapu satış senedi, bedel 1.250.000 TL\n  2 | Kira sözleşmesi, aylık 18.000 TL\n  3 | Vekaletname\n(3 rows)\n\nbase/16384/16385",
+      "exitCode": 0
+    },
+    "28.2/bozul": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/noter/data stop > /dev/null\ndosya=/srv/noter/data/$(cat /srv/noter/dosya)\nyer=$(grep -boa '1.250.000' \"$dosya\" | cut -d: -f1)\nprintf '9' | dd of=\"$dosya\" bs=1 seek=\"$yer\" conv=notrunc status=none\npg_ctl -D /srv/noter/data -l /srv/noter/sunucu.log start > /dev/null\npsql -d noter -c \"SELECT * FROM senetler\"",
+      "output": "ERROR:  invalid page in block 0 of relation \"base/16384/16385\"",
+      "exitCode": 1
+    },
+    "28.2/sayac": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT datname, checksum_failures FROM pg_stat_database WHERE datname = 'noter'\"",
+      "output": " datname | checksum_failures \n---------+-------------------\n noter   |                 1\n(1 row)",
+      "exitCode": 0
+    },
+    "28.2/calisirken": {
+      "kind": "shell",
+      "command": "pg_checksums --check -D /srv/noter/data",
+      "output": "pg_checksums: error: cluster must be shut down",
+      "exitCode": 1
+    },
+    "28.2/kontrol": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/noter/data stop > /dev/null\npg_checksums --check -D /srv/noter/data\nstatus=$?\npg_ctl -D /srv/noter/data -l /srv/noter/sunucu.log start > /dev/null\nexit $status",
+      "output": "pg_checksums: error: checksum verification failed in file \"/srv/noter/data/base/16384/16385\", block 0: calculated checksum 33C9 but block contains 1FC1\nChecksum operation completed\nFiles scanned:   1251\nBlocks scanned:  3854\nBad checksums:  1\nData checksum version: 1",
+      "exitCode": 1
+    },
+    "28.2/yoksay": {
+      "kind": "shell",
+      "command": "psql -d noter <<'SQL'\nSET ignore_checksum_failure = on;\nSELECT * FROM senetler;\nSQL",
+      "output": "SET\nWARNING:  ignoring checksum failure in block 0 of relation \"base/16384/16385\"\n no |                 belge                 \n----+---------------------------------------\n  1 | Tapu satış senedi, bedel 9.250.000 TL\n  2 | Kira sözleşmesi, aylık 18.000 TL\n  3 | Vekaletname\n(3 rows)",
+      "exitCode": 0
+    },
+    "28.2/etkinlestir": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/noter/data stop > /dev/null\ninitdb --no-data-checksums -D /srv/eski/data > /dev/null 2>&1\npg_ctl -D /srv/eski/data -l /srv/eski/sunucu.log start > /dev/null\npsql -c \"SHOW data_checksums\"\npg_ctl -D /srv/eski/data stop > /dev/null\npg_checksums --enable -D /srv/eski/data\npg_ctl -D /srv/eski/data -l /srv/eski/sunucu.log start > /dev/null\npsql -c \"SHOW data_checksums\"",
+      "output": " data_checksums \n----------------\n off\n(1 row)\n\nChecksum operation completed\nFiles scanned:   950\nBlocks scanned:  2905\nFiles written:  781\nBlocks written: 2905\npg_checksums: syncing data directory\npg_checksums: updating control file\nChecksums enabled in cluster\n data_checksums \n----------------\n on\n(1 row)",
+      "exitCode": 0
+    },
+    "28.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/cuzdan/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/cuzdan/data/postgresql.conf\npg_ctl -D /srv/cuzdan/data -l /srv/cuzdan/sunucu.log start > /dev/null\npsql -q -c \"CREATE DATABASE cuzdan\"\npsql -d cuzdan -q <<'SQL'\nCREATE TABLE hesaplar (ad text PRIMARY KEY, bakiye int);\nINSERT INTO hesaplar VALUES ('Ayşe', 1000), ('Mehmet', 500);\nSQL\nls /srv/cuzdan/data/pg_wal",
+      "output": "000000010000000000000001\narchive_status\nsummaries",
+      "exitCode": 0
+    },
+    "28.3/lsn": {
+      "kind": "shell",
+      "command": "psql -d cuzdan <<'SQL'\nSELECT pg_current_wal_lsn() AS once \\gset\nBEGIN;\nUPDATE hesaplar SET bakiye = bakiye - 200 WHERE ad = 'Ayşe';\nUPDATE hesaplar SET bakiye = bakiye + 200 WHERE ad = 'Mehmet';\nCOMMIT;\nSELECT :'once' AS once, pg_current_wal_lsn() AS sonra,\n       pg_wal_lsn_diff(pg_current_wal_lsn(), :'once') AS bayt;\nSQL",
+      "output": "BEGIN\nUPDATE 1\nUPDATE 1\nCOMMIT\n    once    |   sonra    | bayt \n------------+------------+------\n 0/01BB2100 | 0/01BB21B8 |  184\n(1 row)",
+      "exitCode": 0
+    },
+    "28.3/waldump": {
+      "kind": "shell",
+      "command": "psql -d cuzdan -Atq <<'SQL' > /srv/cuzdan/aralik\nSELECT pg_current_wal_lsn();\nUPDATE hesaplar SET bakiye = bakiye - 50 WHERE ad = 'Mehmet';\nSELECT pg_current_wal_lsn();\nSQL\npg_waldump -p /srv/cuzdan/data/pg_wal -s $(sed -n 1p /srv/cuzdan/aralik) -e $(sed -n 2p /srv/cuzdan/aralik) 2>/dev/null \\\n  | grep -v 'tx: *0,' \\\n  | sed -E 's/^rmgr: (\\S+) .*tx: +([0-9]+), lsn: (\\S+),.*desc: (\\S+).*/\\1  tx=\\2  lsn=\\3  \\4/'",
+      "output": "Heap  tx=666  lsn=0/01BB21B8  HOT_UPDATE\nTransaction  tx=666  lsn=0/01BB2200  COMMIT",
+      "exitCode": 0
+    },
+    "28.3/cokme": {
+      "kind": "shell",
+      "command": "psql -d cuzdan -c \"BEGIN; UPDATE hesaplar SET bakiye = bakiye + 300 WHERE ad = 'Ayşe'; SELECT pg_sleep(30);\" > /dev/null 2>&1 &\nsleep 1\npsql -d cuzdan -c \"SELECT state, query FROM pg_stat_activity WHERE datname = 'cuzdan' AND pid <> pg_backend_pid()\"\npsql -d cuzdan -c \"SELECT ad, bakiye FROM hesaplar ORDER BY ad\"\npg_ctl -D /srv/cuzdan/data stop -m immediate\nwait",
+      "output": " state  |                                          query                                           \n--------+------------------------------------------------------------------------------------------\n active | BEGIN; UPDATE hesaplar SET bakiye = bakiye + 300 WHERE ad = 'Ayşe'; SELECT pg_sleep(30);\n(1 row)\n\n   ad   | bakiye \n--------+--------\n Ayşe   |    800\n Mehmet |    650\n(2 rows)\n\nwaiting for server to shut down.... done\nserver stopped",
+      "exitCode": 0
+    },
+    "28.3/kurtarma": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/cuzdan/data -l /srv/cuzdan/sunucu.log start -w > /dev/null\ngrep -E 'not properly shut down|redo starts|redo done|ready to accept' /srv/cuzdan/sunucu.log | tail -4 | sed 's/ system usage.*//'\npsql -d cuzdan -c \"SELECT ad, bakiye FROM hesaplar ORDER BY ad\"",
+      "output": "LOG:  database system was not properly shut down; automatic recovery in progress\nLOG:  redo starts at 0/0175F280\nLOG:  redo done at 0/01BB2200\nLOG:  database system is ready to accept connections\n   ad   | bakiye \n--------+--------\n Ayşe   |    800\n Mehmet |    650\n(2 rows)",
+      "exitCode": 0
+    },
+    "28.6/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kargo/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kargo/data/postgresql.conf\npg_ctl -D /srv/kargo/data -l /srv/kargo/sunucu.log start > /dev/null\npsql -q -c \"CREATE DATABASE kargo\"\npsql -d kargo -q <<'SQL'\nCREATE TABLE gonderiler (takip_no int PRIMARY KEY, durum text);\nINSERT INTO gonderiler SELECT g, 'yolda' FROM generate_series(1, 10000) g;\nSQL\npsql -c \"SHOW wal_segment_size\"",
+      "output": " wal_segment_size \n------------------\n 16MB\n(1 row)",
+      "exitCode": 0
+    },
+    "28.6/dosya-adi": {
+      "kind": "shell",
+      "command": "psql -d kargo <<'SQL'\nSELECT pg_current_wal_lsn() AS lsn,\n       pg_walfile_name(pg_current_wal_lsn()) AS dosya,\n       (pg_walfile_name_offset(pg_current_wal_lsn())).file_offset AS dosyadaki_yer;\nSQL",
+      "output": "    lsn     |          dosya           | dosyadaki_yer \n------------+--------------------------+---------------\n 0/01D040C8 | 000000010000000000000001 |      13648072\n(1 row)",
+      "exitCode": 0
+    },
+    "28.6/ham": {
+      "kind": "shell",
+      "command": "psql -d kargo -Atq <<'SQL' > /srv/kargo/aralik\nSELECT pg_current_wal_lsn();\nINSERT INTO gonderiler VALUES (10001, 'şubede');\nSELECT pg_current_wal_lsn();\nSQL\npg_waldump -p /srv/kargo/data/pg_wal -s $(sed -n 1p /srv/kargo/aralik) -e $(sed -n 2p /srv/kargo/aralik) 2>/dev/null \\\n  | grep -v 'tx: *0,' | grep -v 'desc: COMMIT'",
+      "output": "rmgr: Heap        len (rec/tot):     67/    67, tx:        665, lsn: 0/01D040C8, prev 0/01D040A0, desc: INSERT off: 11, flags: 0x00, blkref #0: rel 1663/16384/16385 blk 54\nrmgr: Btree       len (rec/tot):     64/    64, tx:        665, lsn: 0/01D04110, prev 0/01D040C8, desc: INSERT_LEAF off: 119, blkref #0: rel 1663/16384/16391 blk 29",
+      "exitCode": 0
+    },
+    "28.6/istatistik": {
+      "kind": "shell",
+      "command": "psql -d kargo -Atq <<'SQL' > /srv/kargo/aralik\nCHECKPOINT;\nSELECT pg_current_wal_lsn();\nUPDATE gonderiler SET durum = 'teslim edildi' WHERE takip_no <= 5000;\nSELECT pg_current_wal_lsn();\nSQL\npg_waldump --stats=record -p /srv/kargo/data/pg_wal -s $(sed -n 1p /srv/kargo/aralik) -e $(sed -n 2p /srv/kargo/aralik) 2>/dev/null \\\n  | awk '$2 != \"0\"'",
+      "output": "WAL statistics between 0/01D04250 and 0/01EA6380:\nType                                           N      (%)          Record size      (%)             FPI size      (%)        Combined size      (%)\n----                                           -      ---          -----------      ---             --------      ---        -------------      ---\nXLOG/FPI_FOR_HINT                             55 (  0.36)                 2695 (  0.24)               449048 ( 80.05)               451743 ( 26.94)\nTransaction/COMMIT                             1 (  0.01)                   34 (  0.00)                    0 (  0.00)                   34 (  0.00)\nHeap/UPDATE                                 4969 ( 32.85)               457129 ( 40.95)                  560 (  0.10)               457689 ( 27.29)\nHeap/LOCK                                   5000 ( 33.06)               270000 ( 24.19)                    0 (  0.00)               270000 ( 16.10)\nHeap/UPDATE+INIT                              31 (  0.20)                 2852 (  0.26)                    0 (  0.00)                 2852 (  0.17)\nBtree/INSERT_LEAF                           4986 ( 32.97)               319093 ( 28.59)                 7400 (  1.32)               326493 ( 19.47)\nBtree/INSERT_UPPER                            14 (  0.09)                  997 (  0.09)                  612 (  0.11)                 1609 (  0.10)\nBtree/SPLIT_L                                 14 (  0.09)                47446 (  4.25)               103320 ( 18.42)               150766 (  8.99)\nBtree/DEDUP                                   55 (  0.36)                15944 (  1.43)                    0 (  0.00)                15944 (  0.95)\n                                        --------                      --------                      --------                      --------\nTotal                                      15125                       1116190 [66.55%]               560940 [33.45%]              1677130 [100%]",
+      "exitCode": 0
+    },
+    "28.6/kontrol": {
+      "kind": "shell",
+      "command": "psql -q -c \"CHECKPOINT\"\npg_controldata /srv/kargo/data | grep -E \"cluster state|TimeLineID|Latest checkpoint location|REDO location|REDO WAL file\"",
+      "output": "Database cluster state:               in production\nLatest checkpoint location:           0/01EA63D8\nLatest checkpoint's REDO location:    0/01EA6380\nLatest checkpoint's REDO WAL file:    000000010000000000000001\nLatest checkpoint's TimeLineID:       1\nLatest checkpoint's PrevTimeLineID:   1",
+      "exitCode": 0
+    },
+    "28.6/silinen": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/kargo/data stop > /dev/null\nrm /srv/kargo/data/pg_wal/0000*\npg_ctl -D /srv/kargo/data -l /srv/kargo/sunucu.log start -w > /dev/null\nstatus=$?\ngrep -E \"PANIC|could not locate\" /srv/kargo/sunucu.log\nexit $status",
+      "output": "pg_ctl: could not start server\nExamine the log output.\nFATAL:  could not locate a valid checkpoint record at 0/01EA6458",
       "exitCode": 1
     },
     "4.0/kurulum": {

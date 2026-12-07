@@ -1,0 +1,116 @@
+export const metadata = {
+  title: "25.3.5 Zamanda Geri Dönüş (PITR)",
+  description: "Point-in-time recovery: base backup ve WAL arşiviyle yanlışlıkla silinen bir tablodan hemen önceki ana dönmek. Silen işlemi arşivlenmiş WAL'da pg_waldump ile bulmak, recovery_target_xid ve recovery_target_inclusive, recovery.signal ve restore_command, duraklatılmış kurtarmada kontrol ve açık kalan kilit, pg_wal_replay_resume ile promote, yeni timeline ve history dosyası, kurtarılan tabloyu canlı sunucuya taşımak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="25.3.5"
+  lead="Bir DBA'nın en önemli işlerinden biri, yanlış giden bir şeyi geri almaktır. Base backup (25.3.2) ve WAL arşivi (25.3.1) birlikte, kümeyi yedekten sonraki herhangi bir ana götürebilir: yedeği geri yükleyip arşivdeki WAL'ı istenen ana kadar oynatarak. Buna point-in-time recovery (PITR), zamanda geri dönüş denir. 'Dün geceye dön' değil, 'silmeden bir işlem öncesine dön'."
+/>
+
+<Senaryo>
+**Defter Muhasebe Bürosu**'nda gece yedeği alındı. Gün içinde 50 fatura daha girildi. Öğleden sonra bir çalışan, deneme veritabanında olduğunu sanarak `DROP TABLE faturalar` yazıyor. Fark edilene kadar bir tahsilat da girilmiş. Gece yedeğine dönmek 50 faturayı, bütün kümeyi geri sarmak tahsilatı kaybettirir. İkisini de kaybetmemek gerekiyor.
+</Senaryo>
+
+<Komut id="25.3.5/kur" title="Arşivleme açık, gece yedeği alındı" caption="Yedekte 100 fatura var." />
+
+<Komut id="25.3.5/gun" title="Gün içinde: 50 fatura, kaza, bir tahsilat" caption="Hepsi arşivde. .backup dosyası, gece yedeğinin başladığı ve bittiği yeri kaydeder." />
+
+## Ne zamana dönülecek?
+
+Kurtarmanın nerede duracağı **recovery target** ile verilir:
+
+| Ayar | Ne zaman kullanılır |
+|---|---|
+| `recovery_target_time` | En yaygını: "14:05'ten hemen önce". Olayın saati biliniyorsa. |
+| `recovery_target_xid` | Zararı veren işlemin numarası (xid) biliniyorsa; tam o işlemden önce durur. |
+| `recovery_target_lsn` | WAL'daki bir konum biliniyorsa. |
+| `recovery_target_name` | Riskli bir işten önce `pg_create_restore_point('ad')` ile konmuş bir isim. |
+| `recovery_target = 'immediate'` | Yedeğin tutarlı olduğu ilk an; daha ileri gitmez. |
+
+Saat yaklaşıktır; aynı saniyede başka işlemler de olabilir. Zararı veren işlemi bulabilirsen ondan tam önce durursun. Arşivlenmiş WAL'da bir tabloyu silen işlemin COMMIT kaydı, silinen dosyaları (`rels:`) listeler (28.6):
+
+<Komut id="25.3.5/bul" title="DROP TABLE'ı yapan işlemi bulmak" caption="667 numaralı işlem bir tablo dosyasını sildi." />
+
+Komut arşivdeki her dosyayı pg_waldump ile okuyor, `grep` dosya silen COMMIT'leri bırakıyor, `sed` işlem numarasını ve konumu ayıklıyor. Gerçek hayatta birden fazla satır çıkabilir; doğru olanı zaman damgasından ve log'lardan (`log_statement = 'ddl'`, 19.8) bulursun.
+
+## Geri yükleme: asıl sunucuya dokunmadan
+
+Asıl sunucu çalışmaya devam ediyor; içinde yeni tahsilatlar var. Bu yüzden yedeği **ayrı bir dizine** açıyoruz. Adımlar:
+
+1. Base backup'ı yeni bir dizine kopyala.
+2. `postgresql.conf`'a ekle: `restore_command` (arşivden bir WAL dosyasını nasıl getireceği: `%f` dosya adı, `%p` hedef yol), hedef (`recovery_target_xid`), farklı bir `port` ve `archive_mode = off` (kopya üretim arşivine yazmasın, 25.3.2).
+3. Veri dizinine boş bir **`recovery.signal`** dosyası koy. Bu dosya PostgreSQL'e "normal açılma, arşivden kurtarma yap" der.
+4. Başlat.
+
+İlk deneme:
+
+<Komut id="25.3.5/dahil" title="recovery_target_xid, başka ayar olmadan" caption="'after commit': DROP da oynatıldı." />
+
+<Tuzak>
+**`recovery_target_inclusive` varsayılan olarak açıktır: hedef işlem de dahil edilir.** Hedef "667'ye kadar" demek, 667'nin kendisini de uygulamak demek; yani DROP TABLE yeniden yapıldı. Zarar veren işlemden önce durmak için `recovery_target_inclusive = off` gerekir. Aynı şey `recovery_target_time` için de geçerlidir: verilen saniyedeki işlemler dahil edilir.
+</Tuzak>
+
+İkinci deneme, aynı yedekten, yeni bir dizine:
+
+<Komut id="25.3.5/geri-yukle" title="recovery_target_inclusive = off" caption="'before commit': DROP'tan hemen önce durdu ve bekliyor." />
+
+`recovery_target_action` varsayılan olarak **`pause`**'dur: sunucu hedefte durur, salt okunur bağlantı kabul eder ve senin kontrol etmeni bekler. Hedef yanlışsa sunucuyu durdurup başka bir hedefle yeniden deneyebilirsin; yedek ve arşiv değişmedi. Kontrol etmeden ilerlemek (`promote`) bu şansı ortadan kaldırır.
+
+Ama faturalar tablosunu okumak istediğimizde:
+
+<Komut id="25.3.5/kilit" title="Duraklamışken faturalar'ı okumak" caption="lock_timeout olmasaydı sorgu sonsuza kadar beklerdi." />
+
+Kurtarma 667'nin COMMIT'inden önce durdu; yani 667 numaralı işlem, kurtarmanın gözünde **hâlâ açık**. O işlem DROP TABLE için tabloyu en güçlü kilitle kilitlemişti (13) ve kilit hâlâ tutuluyor. Tablo okunamaz; sorgu sessizce bekler. Diğer tabloları ve satır sayılarını kontrol edebilirsin; bu tablo için promote etmen gerekir.
+
+## Promote ve yeni timeline
+
+Kontrol bitince kurtarma sonlandırılır ve sunucu normal, yazılabilir bir sunucuya dönüşür:
+
+<Komut id="25.3.5/promote" title="pg_wal_replay_resume()" caption="Açık kalan 667 iptal sayıldı; 150 fatura geri geldi." />
+
+Sunucu promote edilince **yeni bir timeline** başlattı (25.3.6). Neden? Bu noktadan sonra iki farklı geçmiş var: asıl sunucuda DROP TABLE oldu ve tahsilat girildi; kurtarılan kopyada olmadı. İkisi de 0/03013910'dan sonra WAL yazar. Aynı adlı WAL dosyaları birbirini ezmesin diye kopya timeline 2'ye geçer; dosya adları artık `00000002` ile başlar:
+
+<Komut id="25.3.5/timeline" title="Timeline 2 ve history dosyası" caption="History dosyası: timeline 1'den, 0/03013910'da, 667'den önce ayrıldı." />
+
+`.history` dosyası her timeline'ın nereden ayrıldığını kaydeder ve arşive de gönderilir. Kurtarma, varsayılan olarak (`recovery_target_timeline = 'latest'`) arşivdeki en yeni timeline'ı izler. Aynı yedekten birçok kez geri dönmek gerektiğinde timeline'lar dallanan bir ağaç oluşturur; history dosyaları bu ağacın haritasıdır. Kopya `archive_mode = off` ile açıldığı için burada üretim arşivine hiçbir şey yazılmadı.
+
+## Tabloyu canlı sunucuya taşımak
+
+Bütün kümeyi geri sarmak, DROP'tan sonra girilen tahsilatı kaybettirirdi. Bunun yerine kurtarılan kopyadan yalnızca tabloyu alıyoruz (25.1):
+
+<Komut id="25.3.5/tasi" title="pg_dump kopyadan, psql canlı sunucuya" caption="150 fatura geri geldi, tahsilat da yerinde." />
+
+Bu, PITR'nin en sık kullanılış biçimidir: kümeyi değil, zarar gören veriyi geri getirmek. Bütün kümenin bozulduğu durumlarda (disk kaybı, yanlış toplu güncelleme her yere yayıldıysa) aynı adımlar yeni sunucunun kendisi için yapılır ve uygulama ona yönlendirilir.
+
+## Akılda kalsın
+
+<Ozet>
+- PITR = base backup + arşivlenmiş WAL + bir hedef. Hedef saat, xid, LSN, adlandırılmış nokta ya da `immediate` olabilir; zarar veren işlemi pg_waldump ile bulmak en kesin olanıdır.
+- Asıl sunucuya dokunma: yedeği ayrı bir dizine aç, farklı port, `archive_mode = off`, `restore_command`, hedef ve `recovery.signal`.
+- `recovery_target_inclusive` varsayılan olarak açıktır; zarar veren işlemi dışarıda bırakmak için `off` yap.
+- Varsayılan `recovery_target_action = pause`: hedefte dur, kontrol et, doğruysa `pg_wal_replay_resume()` ile promote et. Hedef işlem öncesinde durulduysa o işlemin kilitleri promote'a kadar tutulur.
+- Promote yeni bir timeline başlatır; `.history` dosyası ayrılma noktasını kaydeder. Çoğu zaman en iyisi kümeyi değil, kurtarılan tabloyu canlı sunucuya taşımaktır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Point-in-time recovery nedir, ne gerektirir?"**
+
+"PITR, veritabanını yedekten sonraki belirli bir ana geri getirmektir; örneğin yanlışlıkla silinen bir tablodan hemen öncesine. İki şey gerekir: bir base backup ve o yedekten sonraki bütün WAL'ın arşivi. Yedeği yeni bir dizine açar, postgresql.conf'a arşivden WAL getirecek restore_command'ı ve recovery_target_time gibi bir hedef yazar, recovery.signal dosyasını koyar ve sunucuyu başlatırım. PostgreSQL arşivdeki WAL'ı hedefe kadar oynatır ve durur. Kontrol ettikten sonra pg_wal_replay_resume() ile kurtarmayı bitirir, sunucuyu normal kullanıma açarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Biri 14:05'te üretimde bir tabloyu sildi. Adım adım ne yaparsın?"**
+
+"Önce zararın yayılmasını durdurur ve son base backup ile WAL arşivinin 14:05'i kapsadığını kontrol ederim. Asıl sunucuya dokunmam; yedeği ayrı bir sunucuya ya da dizine açarım. Silme işlemini log'lardan ya da arşivde pg_waldump ile COMMIT kaydındaki 'rels:' alanından bulup recovery_target_xid ile o işleme, bilmiyorsam recovery_target_time ile 14:05'in biraz öncesine hedeflerim; her iki durumda da recovery_target_inclusive = off yaparım. archive_mode'u kapatır, farklı port verir, recovery.signal'i koyarım. Kurtarma varsayılan olarak hedefte duraklar; kontrol ederim. Silinen işlemin kilidi duraklamada tutulduğu için tabloyu ancak promote ettikten sonra okuyabilirim. Sonra tabloyu pg_dump ile alıp canlı sunucuya yüklerim; böylece 14:05'ten sonraki diğer değişiklikler kaybolmaz. Yabancı anahtarlarla bağlı tablolar varsa onların tutarlılığını da kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir PITR sürecini kurum için nasıl tasarlar ve güvenilir hâle getirirsin?"**
+
+"Önce hedefleri yazılı hâle getiririm: RPO, yani kabul edilen en fazla veri kaybı, ve RTO, yani geri dönüş süresi. Arşivlemeyi archive_timeout ve izlemeyle RPO'ya göre, base backup sıklığını ve artımlı yedekleri oynatılacak WAL miktarı üzerinden RTO'ya göre ayarlarım; çünkü kurtarma süresi büyük ölçüde son yedekten sonraki WAL'ın oynatılmasıdır. Riskli bakım işlerinden önce pg_create_restore_point ile isimli noktalar koymayı süreç hâline getiririm. Kurtarmayı pgBackRest gibi bir araçla ve yazılı bir runbook ile yaparım; runbook hedef seçimini, inclusive ayarını, ayrı ortama açmayı, pause'da kontrolü ve kısmi geri taşımayı içerir. En önemlisi düzenli tatbikat: belli aralıklarla rastgele bir ana geri dönüp süreyi ölçer, sonucu doğrularım. Timeline'ları da yönetirim: aynı arşive birden fazla kez promote edilmiş kopyalar yazarsa geçmiş karışır; bu yüzden deneme kopyaları arşive yazmaz, gerçek bir geri dönüşten sonra yeni bir base backup alırım."
+</Mulakat>
+
+<Kaynak page="continuous-archiving.html#BACKUP-PITR-RECOVERY" label="25.3.5 Recovering Using a Continuous Archive Backup" />
+
+<Gezinti id="25.3.5" />

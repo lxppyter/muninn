@@ -1,98 +1,105 @@
 # Muninn
 
-**Read the docs. Draw the picture in your mind.**
+**Dokümanı oku. Resmini zihnine çiz.**
 
 > *Just the source.* — lxppyter
 
-Muninn is a Turkish walkthrough of the official PostgreSQL 19 documentation. It follows the docs chapter by chapter, in the same order, and explains every topic with a real-world scenario, interactive visuals and query outputs taken from a real PostgreSQL 19 server.
+Muninn, resmi PostgreSQL 19 dokümanının Türkçe anlatımıdır. Dokümanı bölüm bölüm, aynı sırayla izler ve her konuyu gerçek bir senaryo, etkileşimli görseller ve gerçek bir PostgreSQL 19 sunucusundan alınmış sorgu çıktılarıyla anlatır.
 
-*Muninn is Odin's raven of memory in Norse mythology: every day it flies over the world and brings back what it has seen.*
+*Muninn, İskandinav mitolojisinde Odin'in hafızayı temsil eden kuzgunudur: her gün dünyayı dolaşır ve gördüklerini geri getirir.*
 
-Muninn stays with the source: it does not invent its own curriculum, it follows the official documentation and shows what the server really returns.
+Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı izler ve sunucunun gerçekten ne döndürdüğünü gösterir.
 
-> **Desktop only.** Muninn is not built for phones. For the best experience, open it on a computer screen; the layout needs a window at least 768px wide.
+**Türkçe bir kaynak.** Muninn yalnızca Türkçe yazılır ve Türkçe okurlar için hazırlanır; sitenin İngilizce bir sürümü yoktur. Teknik terimler, hata mesajları ve çıktılar sektörde kullanıldığı gibi, özgün hâlleriyle kalır. Amaç, Türkçe teknik literatüre gerçek çıktılarla doğrulanmış, kaliteli bir kaynak kazandırmaktır.
 
-[Türkçe](README.tr.md)
+> **Yalnızca bilgisayar için.** Muninn mobil uyumlu değildir. En iyi deneyim için siteyi bilgisayar ekranında açın; sayfa düzeni en az 768px genişliğinde bir pencere ister.
 
-![Muninn home page](docs/screenshots/ana-sayfa.png)
+[English](README.en.md)
 
-## What is inside
+![Muninn ana sayfa](docs/screenshots/ana-sayfa.png)
 
-- **Scenario first.** Every section opens with a real situation: an error, a question, a business request. Five recurring scenarios carry the examples: a bookshop (Sayfa kitapçısı), a wallet app (Cüzdan), a vet clinic (Patili Veteriner), a hotel (Martı Otel) and a courier company (Hızlı Kargo).
-- **Real outputs only.** No result is typed by hand. Every query on the site runs on PostgreSQL 19 and its output, including error messages, is saved and shown as is. Command-line tools (initdb, pg_ctl, psql) are run the same way.
-- **Interactive visuals.** More than 30 visuals (joins, set operations, recursion, time zones, row-level security, partition pruning…) let you change the input and see what PostgreSQL does.
-- **Pitfalls and interview questions.** Each section ends with a common mistake, a short summary and an interview question with a model answer.
-- **Curated where the docs are huge.** From chapter 9 on, sections are chosen by what is used daily and asked in interviews; the menu keeps the documentation's numbering. Installation (chapters 16–17) and Regression Tests (31) are left out.
+## Neler var?
 
-![Chapters on the home page](docs/screenshots/ana-sayfa-bolumler.png)
+- **Önce senaryo.** Her bölüm gerçek bir durumla açılır: bir hata, bir soru, bir iş isteği. Örnekleri beş sabit senaryo taşır: Sayfa kitapçısı, Cüzdan, Patili Veteriner, Martı Otel ve Hızlı Kargo.
+- **Yalnızca gerçek çıktı.** Hiçbir sonuç elle yazılmaz. Sitedeki her sorgu PostgreSQL 19'da çalıştırılır; çıktısı, hata mesajları dahil, olduğu gibi kaydedilip gösterilir. Komut satırı araçları (initdb, pg_ctl, psql) da aynı şekilde çalıştırılır.
+- **Etkileşimli görseller.** 30'dan fazla görsel (birleştirmeler, küme işlemleri, özyineleme, saat dilimleri, satır güvenliği, bölüm budama…) girdiyi değiştirip PostgreSQL'in ne yaptığını görmeni sağlar.
+- **Tuzaklar ve mülakat soruları.** Her bölüm sık yapılan bir hata, kısa bir özet ve örnek cevaplı bir mülakat sorusuyla biter.
+- **Doküman çok genişse seçerek.** 9. bölümden itibaren başlıklar, günlük işte kullanılan ve mülakatlarda sorulanlara göre seçilir; menü dokümanın numaralarını korur. Kurulum (16–17. bölümler) ve Regresyon Testleri (31) yer almıyor.
 
-![A lesson page: 8.5 Date/Time Types](docs/screenshots/ders-sayfasi.png)
+![Ana sayfadaki bölümler](docs/screenshots/ana-sayfa-bolumler.png)
 
-## Progress
+![Bir ders sayfası: 8.5 Tarih ve Saat Tipleri](docs/screenshots/ders-sayfasi.png)
 
-| Part | Chapter | Status |
+## Durum
+
+| Kısım | Bölüm | Durum |
 |---|---|---|
-| II. The SQL Language | 4 SQL Syntax | 4 / 4 |
-| | 5 Data Definition | 16 / 16 |
-| | 6 Data Manipulation | 4 / 4 |
-| | 7 Queries | 8 / 8 |
-| | 8 Data Types | 22 / 22 |
-| | 9 Functions and Operators | 18 / 18 (curated) |
-| | 10 Type Conversion | 4 / 4 (curated) |
-| | 11 Indexes | 11 / 11 (curated) |
-| | 12 Full Text Search | 7 / 7 (curated) |
-| | 13 Concurrency Control | 5 / 5 (curated) |
-| | 14 Performance Tips | 4 / 4 (curated) |
-| | 15 Parallel Query | 4 / 4 (curated) |
-| III. Server Administration | 18 Server Setup and Operation | 6 / 6 (curated) |
-| | 19 Server Configuration | 8 / 8 (curated) |
-| | 20 Client Authentication | 6 / 6 (curated) |
-| | 21 Database Roles | 6 / 6 |
-| | 22 Managing Databases | 4 / 4 (curated) |
-| | 23–30 | planned |
+| II. SQL Dili | 4 SQL Sözdizimi | 4 / 4 |
+| | 5 Veri Tanımlama | 16 / 16 |
+| | 6 Veri İşleme | 4 / 4 |
+| | 7 Sorgular | 8 / 8 |
+| | 8 Veri Tipleri | 22 / 22 |
+| | 9 Fonksiyonlar ve Operatörler | 18 / 18 (seçilmiş) |
+| | 10 Tip Dönüşümü | 4 / 4 (seçilmiş) |
+| | 11 İndeksler | 11 / 11 (seçilmiş) |
+| | 12 Tam Metin Arama | 7 / 7 (seçilmiş) |
+| | 13 Eşzamanlılık Kontrolü | 5 / 5 (seçilmiş) |
+| | 14 Performans İpuçları | 4 / 4 (seçilmiş) |
+| | 15 Paralel Sorgu | 4 / 4 (seçilmiş) |
+| III. Sunucu Yönetimi | 18 Sunucu Kurulumu ve İşletimi | 6 / 6 (seçilmiş) |
+| | 19 Sunucu Yapılandırması | 8 / 8 (seçilmiş) |
+| | 20 İstemci Kimlik Doğrulama | 6 / 6 (seçilmiş) |
+| | 21 Veritabanı Rolleri | 6 / 6 |
+| | 22 Veritabanlarını Yönetmek | 4 / 4 (seçilmiş) |
+| | 23–24 | planlandı |
+| | 25 Yedekleme ve Geri Yükleme | 5 / 5 (seçilmiş) |
+| | 26 Yüksek Erişilebilirlik, Yük Dengeleme ve Replikasyon | 6 / 6 (seçilmiş) |
+| | 27 | planlandı |
+| | 28 Güvenilirlik ve WAL | 3 / 3 (seçilmiş) |
+| | 29–30 | planlandı |
 
-## Tech stack
+## Teknolojiler
 
-- [Next.js 16](https://nextjs.org) with static export: the site is plain HTML, CSS and JS, no server or database at runtime
-- [MDX](https://mdxjs.com) for lesson pages, [Tailwind CSS v4](https://tailwindcss.com) for styling
-- [node-postgres](https://node-postgres.com) and a local PostgreSQL 19 Docker container to produce the outputs
+- [Next.js 16](https://nextjs.org), statik export ile: site düz HTML, CSS ve JS'tir; çalışırken sunucu ya da veritabanı gerekmez
+- Ders sayfaları için [MDX](https://mdxjs.com), stil için [Tailwind CSS v4](https://tailwindcss.com)
+- Çıktıları üretmek için [node-postgres](https://node-postgres.com) ve yerel bir PostgreSQL 19 Docker konteyneri
 
-## Project structure
+## Proje yapısı
 
 ```text
-app/bolum/<chapter>/<section>/page.mdx   lesson pages
-examples/<section>.sql                   every query shown on the site
-examples/<section>.sh                    every command-line example (initdb, pg_ctl, psql)
-generated/                               outputs saved from PostgreSQL 19
-components/                              page blocks and interactive visuals
-scripts/                                 run examples, build and check visual data
-lib/toc.ts                               table of contents
+app/bolum/<bölüm>/<başlık>/page.mdx   ders sayfaları
+examples/<başlık>.sql                 sitede gösterilen bütün sorgular
+examples/<başlık>.sh                  bütün komut satırı örnekleri (initdb, pg_ctl, psql)
+generated/                            PostgreSQL 19'dan kaydedilen çıktılar
+components/                           sayfa blokları ve etkileşimli görseller
+scripts/                              örnekleri çalıştırma, görsel verisini üretme ve kontrol
+lib/toc.ts                            içindekiler
 ```
 
-## Running locally
+## Yerelde çalıştırmak
 
-Requirements: Node.js 20+ and Docker (only for regenerating outputs).
+Gerekenler: Node.js 20+ ve Docker (yalnızca çıktıları yeniden üretmek için).
 
 ```bash
 npm ci
 npm run dev          # http://localhost:3000
 ```
 
-The site builds from the saved outputs in `generated/`, so Docker is not needed to read or build it.
+Site `generated/` içindeki kayıtlı çıktılardan derlenir; okumak ya da derlemek için Docker gerekmez.
 
-### Regenerating outputs
-
-```bash
-npm run examples -- 8.5   # run one section's examples
-npm run data              # run all examples, build and check visual data
-```
-
-`npm run data` starts a `postgres:19` container bound to `127.0.0.1:55419` if it is not running, runs every example in a fresh database, and fails if any query behaves differently from what the page expects. Command-line examples run in a second container from the same image (`pg19-guide-shell`), so servers they start or stop never touch the first one.
-
-### Building
+### Çıktıları yeniden üretmek
 
 ```bash
-npm run build        # writes the static site to out/
+npm run examples -- 8.5   # tek bir başlığın örneklerini çalıştır
+npm run data              # bütün örnekleri çalıştır, görsel verisini üret ve kontrol et
 ```
 
-Deploy the `out/` folder to any static host.
+`npm run data`, çalışmıyorsa `127.0.0.1:55419` adresine bağlı bir `postgres:19` konteyneri başlatır, her örneği temiz bir veritabanında çalıştırır ve bir sorgu sayfanın beklediğinden farklı davranırsa hata verir. Komut satırı örnekleri aynı imajdan ikinci bir konteynerde (`pg19-guide-shell`) çalışır; başlatıp durdurdukları sunucular ilkine hiç dokunmaz.
+
+### Derlemek
+
+```bash
+npm run build        # statik siteyi out/ klasörüne yazar
+```
+
+`out/` klasörü herhangi bir statik barındırma hizmetine yüklenebilir.

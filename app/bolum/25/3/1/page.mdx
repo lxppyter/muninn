@@ -1,0 +1,85 @@
+export const metadata = {
+  title: "25.3.1 WAL Arşivleme",
+  description: "Sürekli arşivlemenin ilk adımı: archive_mode ve archive_command, pg_switch_wal ile dolan segmentin arşive gitmesi, pg_stat_archiver, hata veren bir archive_command yüzünden .ready dosyalarının ve pg_wal'ın birikmesi ve arşiv geri gelince arşivleyicinin yetişmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="25.3.1"
+  lead="pg_dump yalnızca alındığı anı yedekler (25.1). Son ana kadar geri dönebilmek için iki şey gerekir: veri dizininin bir kopyası (base backup, 25.3.2) ve o andan sonraki bütün WAL (28.3). WAL arşivleme, dolan her WAL segmentini sunucunun dışında güvenli bir yere kopyalamaktır. Kopyayı PostgreSQL değil, senin verdiğin bir komut yapar."
+/>
+
+<Senaryo>
+**Patili Veteriner** kliniğinde aşı kayıtları gün içinde sürekli giriliyor. Gece alınan yedek, gün içinde girilen aşıları kurtarmaz. Klinik, kayıtların dakikasına kadar geri getirilebilmesini istiyor.
+</Senaryo>
+
+<Komut id="25.3.1/kur" title="archive_mode ve archive_command" />
+
+- **archive_mode = on:** arşivlemeyi açar. Değiştirmek sunucuyu yeniden başlatmayı gerektirir; bu yüzden üretim sunucusunu kurarken baştan açmak iyi bir alışkanlıktır. `wal_level` en az `replica` olmalı (varsayılan, 19.5).
+- **archive_command:** her segment için çalıştırılan kabuk komutu. `%p` segmentin yolu (veri dizinine göre), `%f` dosya adıdır.
+
+Buradaki komut iki iş yapıyor: `test ! -f` arşivde aynı adlı dosya varsa **üzerine yazmayı reddediyor**, yoksa `cp` kopyalıyor. PostgreSQL komutun çıkış koduna bakar: 0 ise segment arşivlendi sayılır, değilse tekrar dener.
+
+## Bir segmentin arşive gitmesi
+
+Bir segment, 16 MB dolunca ya da `pg_switch_wal()` ile kapatılınca arşivlenir:
+
+<Komut id="25.3.1/gecis" title="pg_switch_wal()" caption="Az önce yazılan segment arşivde." />
+
+`until` döngüsü, arşivleyici işini bitirene kadar bekliyor; arşivleme arka planda, ayrı bir süreç tarafından yapılır. Sonucu `pg_stat_archiver` gösterir: kaç segment arşivlendi, sonuncusu hangisi, kaç kez başarısız olundu.
+
+Az kayıt giren bir sistemde 16 MB'ın dolması saatler sürebilir; o süre boyunca son değişiklikler yalnızca sunucudadır. `archive_timeout` (örneğin `5min`) segmenti en geç o süre sonunda kapatıp arşive gönderir ve kaybedilebilecek veri miktarına bir üst sınır koyar.
+
+<Tuzak>
+**Arşivleme hata verirse WAL birikir ve sonunda sunucu durur.** Arşiv diski bağlantısı koptu:
+
+<Komut id="25.3.1/hata" title="Arşiv dizini yok" caption="Üç segment .ready: arşivlenmeyi bekliyor." />
+
+Arşivlenemeyen segment pg_wal'dan **silinmez**; `archive_status` altında `.ready` dosyasıyla bekler. Arşiv sorunu çözülmezse pg_wal büyür, disk dolar ve PostgreSQL yazamadığı için durur (28.6). Hata sessizdir: uygulama hiçbir şey fark etmez. `pg_stat_archiver`'daki `failed_count` ve `last_failed_time`'ı, pg_wal'ın boyutunu izle.
+
+Arşiv geri gelince arşivleyici kaldığı yerden devam eder; bekleyen bütün segmentler gönderilir ve `.ready` dosyaları `.done` olur:
+
+<Komut id="25.3.1/duzeldi" title="Arşiv geri geldi" />
+</Tuzak>
+
+## İyi bir archive_command
+
+Doküman bu basit `cp` komutunu örnek olarak verir, ama üretimde yetmez:
+
+- **0 yalnızca gerçekten kopyalandıysa dönmeli.** `archive_command = 'true'` gibi her zaman başarılı dönen bir komut, PostgreSQL'e segmentlerin güvende olduğunu söyler ve hiçbir şey arşivlenmez.
+- **Kopya kalıcı olmalı.** `cp` dosyayı diske yazılmadan (fsync) bitmiş sayabilir; elektrik kesilirse arşivdeki dosya eksik kalır.
+- **Arşiv başka bir yerde olmalı.** Aynı diskteki arşiv, o diskle birlikte kaybolur.
+- **Asla üzerine yazmamalı.** İki sunucu yanlışlıkla aynı arşive yazarsa, `test ! -f` bir kümenin WAL'ını diğerininkiyle ezmeyi önler.
+
+Bu yüzden üretimde genellikle bunları hazır yapan bir araç kullanılır: pgBackRest, Barman, WAL-G. PostgreSQL 15'ten beri komut yerine `archive_library` ile bir modül de verilebilir (örneğin `basic_archive`).
+
+## Akılda kalsın
+
+<Ozet>
+- Sürekli arşivleme = base backup + o andan sonraki bütün WAL. WAL arşivleme, dolan her segmenti sunucunun dışına kopyalamaktır.
+- `archive_mode = on` yeniden başlatma ister; baştan aç. `archive_command`'da `%p` yol, `%f` dosya adıdır; komut yalnızca başarıda 0 dönmeli ve üzerine yazmamalı.
+- Segment dolunca ya da `pg_switch_wal()` ile arşivlenir; `archive_timeout` kayıp süresine üst sınır koyar.
+- Arşivlenemeyen segment pg_wal'da `.ready` olarak bekler; arşiv bozuksa pg_wal disk dolana kadar büyür. `pg_stat_archiver`'ı izle.
+- Üretimde arşivi başka bir diske ya da sunucuya, tercihen pgBackRest, Barman ya da WAL-G gibi bir araçla gönder.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"WAL arşivleme nedir, nasıl açılır?"**
+
+"WAL arşivleme, dolan her WAL segment dosyasının sunucunun dışında bir yere kopyalanmasıdır. Bir base backup ile birlikte, veritabanını yedekten sonraki herhangi bir ana geri getirmeyi sağlar. Açmak için postgresql.conf'ta archive_mode = on yapıp sunucuyu yeniden başlatırım ve archive_command'a segmenti kopyalayacak bir komut veririm; komutta %p segmentin yolu, %f dosya adıdır. Komut yalnızca kopyalama başarılıysa 0 dönmeli. Çalışıp çalışmadığını pg_stat_archiver'dan, archived_count ve failed_count kolonlarıyla kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_wal dizini sürekli büyüyor ve pg_wal/archive_status altında çok sayıda .ready dosyası var. Ne oluyor?"**
+
+"Segmentler arşivlenemiyor; .ready, arşivlenmeyi bekleyen segment demektir ve PostgreSQL arşivlenmemiş segmenti silmez. pg_stat_archiver'da last_failed_wal ve last_failed_time'a, sunucu log'unda 'archive command failed' satırlarına bakarım; DETAIL hangi komutun hangi çıkış koduyla düştüğünü söyler. Sebep genellikle arşiv hedefinin dolması, ağ ya da yetki sorunudur. Sorunu düzeltince arşivleyici bekleyen segmentleri sırayla gönderir ve pg_wal kendiliğinden küçülür. Dosyaları elle silmem ve .done olarak işaretlemem; o zaman arşivde boşluk kalır ve o aralığa geri dönülemez. Kalıcı olarak failed_count ve pg_wal boyutu için uyarı kurarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemin RPO hedefi 5 dakika. WAL arşivlemeyi buna göre nasıl tasarlarsın?"**
+
+"RPO, kaybedilebilecek en fazla veri süresidir. Yalnızca dolan segmentler arşivlenirse, sessiz saatlerde bir segment saatlerce açık kalabilir; archive_timeout'u 5 dakikanın altında, örneğin 1 dakika ayarlarım. Bunun bedeli, her zorlanan geçişin 16 MB'lık bir dosya üretmesidir; araçların sıkıştırması bunu küçültür. Daha sıkı bir hedef için arşive ek olarak pg_receivewal ile WAL'ı akış olarak başka bir sunucuya alırım ya da senkron bir replika kurarım; bunlar segment dolmasını beklemez. Arşivi pgBackRest gibi, kopyayı doğrulayan, sıkıştıran ve başka bir veri merkezine ya da nesne depolamaya gönderen bir araçla yaparım. Son olarak arşiv gecikmesini ölçerim: son arşivlenen segment ile şu anki segment arasındaki fark ve last_archived_time izlenir; RPO kâğıt üstünde değil, ölçülerek doğrulanır."
+</Mulakat>
+
+<Kaynak page="continuous-archiving.html#BACKUP-ARCHIVING-WAL" label="25.3.1 Setting Up WAL Archiving" />
+
+<Gezinti id="25.3.1" />

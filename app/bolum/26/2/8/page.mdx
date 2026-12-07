@@ -1,0 +1,119 @@
+export const metadata = {
+  title: "26.2.8 Senkron Replikasyon",
+  description: "Senkron replikasyon: synchronous_standby_names ve cluster_name, pg_stat_replication'da sync_state, synchronous_commit seviyeleri (off, local, remote_write, on, remote_apply), remote_apply ile replikada anında görünen satır, senkron replika kapalıyken SyncRep bekleyişinde asılı kalan COMMIT, iptal edilince 'already committed locally' uyarısı ve ayarı sıfırlayarak bekleyenleri bırakmak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="26.2.8"
+  lead="Varsayılan replikasyon asenkrondur: birincil COMMIT'i onaylar, replika birkaç milisaniye sonra gelir. Birincil tam o arada çökerse onaylanmış son işlemler replikaya hiç ulaşmamış olabilir; failover'dan sonra kaybolurlar. Senkron replikasyonda birincil, COMMIT'i onaylamadan önce replikanın WAL'ı aldığını bekler. Kayıp riski kalkar; bedeli her COMMIT'e eklenen ağ gecikmesi ve replika giderse duran yazmalardır."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında para transferleri tutuluyor. "Transfer tamamlandı" mesajı gördükten sonra birincilin çökmesiyle kaybolan bir transfer kabul edilemez. Replika senkron yapılacak; ama ekip önce bunun yazmaları nasıl etkilediğini görmek istiyor.
+</Senaryo>
+
+## Senkron replikayı tanımlamak
+
+<Komut id="26.2.8/kur" title="synchronous_standby_names = 'yedek'" caption="Replika artık senkron: sync_state sync." />
+
+Senkron replikasyon birincilde tek bir ayarla açılır: **synchronous_standby_names**. Buraya replikaların adı yazılır. Ad, replikanın bağlanırken bildirdiği `application_name`'dir; replikada `cluster_name` ayarlıysa varsayılan olarak o kullanılır. Örnekte replikaya `cluster_name = 'yedek'` eklendi, birincilde de bu ad senkron olarak tanımlandı.
+
+Ayar reload ile geçerli olur, yeniden başlatma gerekmez. `until` döngüsü, pg_stat_replication'daki `sync_state` kolonunun `async`'ten `sync`'e dönmesini bekliyor. Bu kolonun değerleri:
+
+- **async:** asenkron replika; COMMIT onu beklemez.
+- **sync:** senkron replika; COMMIT onu bekler.
+- **potential:** şu an senkron değil, ama senkron olan giderse yerini alacak aday.
+- **quorum:** `ANY` sözdiziminde (aşağıda) adaylardan biri.
+
+## synchronous_commit seviyeleri
+
+Senkron replika tanımlı olduğunda COMMIT'in **neyi** beklediğini `synchronous_commit` belirler. Oturum, kullanıcı ya da tek bir işlem için ayrı ayarlanabilir:
+
+| Değer | COMMIT neyi bekler | Birincil çökerse |
+| --- | --- | --- |
+| `off` | Yerel diske yazmayı bile beklemez (14.5) | Son işlemler kaybolabilir |
+| `local` | Yerel diske yazmayı | Replikaya gitmemiş olabilir |
+| `remote_write` | Replikanın WAL'ı işletim sistemine vermesini | Kaybolmaz* |
+| `on` (varsayılan) | Replikanın WAL'ı diske yazmasını | Kaybolmaz |
+| `remote_apply` | Replikanın WAL'ı oynatmasını | Kaybolmaz; replikada hemen görünür |
+
+\* `remote_write`'ta birincil ve replikanın işletim sistemi birlikte çökerse son işlemler kaybolabilir; WAL replikanın diskine henüz yazılmamıştır.
+
+Senkron replika yoksa `on`, `remote_write` ve `remote_apply` yalnızca yerel diske yazmayı bekler; yani `local` gibi davranır. `on`, replika WAL'ı diske yazdığında onaylanır ama replika onu henüz oynatmamış olabilir. Replikadan okunduğunda satırın hemen görünmesi gerekiyorsa `remote_apply` kullanılır:
+
+<Komut id="26.2.8/remote-apply" title="SET synchronous_commit = remote_apply" caption="COMMIT döndüğünde satır replikada zaten var; bekleme döngüsü gerekmedi." />
+
+26.2.5'te replikanın yetişmesini bir `until` döngüsüyle beklemek zorundaydık. Burada INSERT, replika satırı oynatana kadar dönmedi; bu yüzden hemen ardından replikadan okunan sorgu satırı görüyor. Bedeli en yüksek seviyedir: her COMMIT, replikadaki oynatmayı da bekler.
+
+Bu ayarın en iyi kullanımı **seçici** olmaktır: transferler `on` ya da `remote_apply` ile, log ve önbellek tabloları gibi kaybı önemsiz yazmalar `local` ile çalışabilir. `ALTER ROLE ... SET synchronous_commit` ya da işlem içinde `SET LOCAL synchronous_commit` ile ayarlanır.
+
+## Senkron replika giderse
+
+Senkron replikasyonun en çok şaşırtan yüzü: replika kapanır ve birincildeki yazmalar durur.
+
+<Komut id="26.2.8/bekleyen" title="Replika kapalıyken INSERT" caption="COMMIT SyncRep bekleyişinde asılı; iptal edilince uyarı veriyor ama satır zaten yazılmış." />
+
+Örnekte INSERT arka planda (`&`) başlatıldı, çünkü asılı kalacağını biliyoruz; çıktısı bir dosyaya yönlendirildi. `sleep 2` ona başlama zamanı veriyor. Ardından:
+
+- **pg_stat_activity**, oturumun `IPC` türünde `SyncRep` bekleyişinde olduğunu gösteriyor. Üretimde "yazmalar neden dondu?" sorusunun cevabı genellikle bu satırdır.
+- **pg_cancel_backend** bekleyişi iptal ediyor. `wait`, arka plandaki psql'in bitmesini bekliyor; sonra `cat` onun çıktısını gösteriyor.
+
+Uyarıyı dikkatle oku: **işlem yerelde zaten commit edildi**. Senkron replikasyon COMMIT'i geri almaz; WAL birincilin diskine yazılmıştır ve satır oradadır. Yalnızca istemciye onay verilmesini bekletir. Bekleyiş iptal edilirse istemci satırın yazıldığını öğrenir, ama replikaya gittiğinin garantisi yoktur.
+
+<Tuzak>
+**Tek senkron replika, tek bir arıza noktasıdır.** Replika çöktüğünde, ağ koptuğunda ya da bakım için kapatıldığında birincildeki her yazma asılı kalır; uygulama için bu, birincilin durması kadar kötüdür. Yüksek erişilebilirlik için kurulan sistem, erişilebilirliği düşürür.
+
+Çözümler:
+
+- **En az iki senkron aday:** `synchronous_standby_names = 'ANY 1 (yedek1, yedek2)'`. Herhangi birinin onayı yeterlidir; biri giderse diğeri taşır.
+- **Bilinçli olarak asenkrona dönmek:** replika uzun süre gelmeyecekse ayarı boşaltmak. Bu, kayıp riskini kabul etmek demektir; otomatik değil, bir kararla yapılmalıdır.
+
+Ayrıca: bekleyen bir COMMIT'i iptal etmek ya da istemcinin bağlantısının kopması, işlemi geri almaz. Uygulama "hata aldım, öyleyse yazılmadı" diye düşünüp transferi tekrarlarsa aynı transfer iki kez yapılır. Tekrar denemeler, bir işlem kimliğiyle kontrol edilmelidir.
+</Tuzak>
+
+Bekleyen yazmaları bırakmanın yolu, senkron gereksinimini kaldırmaktır:
+
+<Komut id="26.2.8/birak" title="ALTER SYSTEM RESET synchronous_standby_names" caption="Bir COMMIT bekliyordu; reload'dan sonra INSERT 0 1 ile döndü." />
+
+Önce yeni bir INSERT arka planda asılı kaldı; sayım, `SyncRep` bekleyişindeki bir oturumu gösteriyor. Ayar sıfırlanıp reload edilince birincil artık kimseyi beklemiyor; asılı olan INSERT kendiliğinden tamamlanıp `INSERT 0 1` döndürüyor. Replika geri geldiğinde ayar yeniden açılır. Patroni gibi araçlar bu kararı, kurala bağlı olarak otomatik verebilir (`synchronous_mode`); kuralı bilmek yine DBA'nın işidir.
+
+## FIRST ve ANY
+
+`synchronous_standby_names` birden fazla replikayı iki şekilde tanımlar:
+
+- **FIRST n (a, b, c):** listedeki ilk `n` bağlı replika senkrondur, gerisi `potential` adaydır. Öncelik sırası vardır. Yalnızca adlar yazılırsa (`'a, b'`) bu, `FIRST 1 (a, b)` demektir.
+- **ANY n (a, b, c):** listedekilerden herhangi `n` tanesinin onayı yeterlidir (quorum). Sıra yoktur; en hızlı yanıt verenler COMMIT'i onaylar.
+
+`'*'` her replikayı aday yapar. Senkron replikalar birincile yakın tutulur: her COMMIT, en yavaş gerekli replikanın gidiş dönüş süresi kadar uzar.
+
+## Akılda kalsın
+
+<Ozet>
+- Senkron replikasyon, COMMIT onayını replikanın WAL'ı almasına bağlar; onaylanmış bir işlem failover'da kaybolmaz.
+- `synchronous_standby_names` replikanın `application_name`'ini (genellikle `cluster_name`) kullanır; reload ile açılır, durumu `sync_state`'te görünür.
+- `synchronous_commit` neyin bekleneceğini seçer: `local`, `remote_write`, `on` (flush), `remote_apply` (oynatma). İşlem bazında ayarlanabilir.
+- Senkron replika giderse COMMIT'ler `SyncRep` bekleyişinde asılı kalır; iptal etmek işlemi geri almaz, satır yerelde yazılmıştır.
+- Tek senkron replika kullanma: `ANY 1 (a, b)` ile en az iki aday tut; asenkrona dönmek kayıp riskini kabul eden bilinçli bir karardır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Senkron ve asenkron replikasyon arasındaki fark nedir?"**
+
+"Asenkron replikasyonda birincil COMMIT'i replikayı beklemeden onaylar; replika biraz geriden gelir. Birincil çökerse replikaya ulaşmamış son işlemler kaybolabilir. Senkron replikasyonda birincil, replika WAL'ı aldığını bildirmeden COMMIT'i onaylamaz; onaylanmış hiçbir işlem kaybolmaz. Bedeli, her COMMIT'in ağ gidiş dönüşü kadar yavaşlaması ve senkron replika giderse yazmaların durmasıdır. Birincilde synchronous_standby_names ayarıyla açılır; pg_stat_replication'daki sync_state kolonunda sync olarak görünür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Birincilde tüm yazmalar aniden dondu, okumalar çalışıyor. Ne düşünürsün, ne yaparsın?"**
+
+"İlk aklıma gelen senkron replikasyondur. pg_stat_activity'de wait_event SyncRep olan oturumlara bakarım; varsa COMMIT'ler senkron replikanın onayını bekliyordur. pg_stat_replication'da senkron replikanın bağlı olup olmadığına, sync_state değerlerine bakarım. Replika çökmüş ya da ağ kopmuşsa, önce onu geri getirmeye çalışırım. Kısa sürede gelmeyecekse, iş birimiyle kayıp riskini konuşup synchronous_standby_names'i boşaltır ya da başka bir adaya çevirir, reload ederim; bekleyen COMMIT'ler bırakılır. Bekleyişleri iptal etmenin işlemleri geri almadığını, uygulamanın bunları hata sanıp tekrarlayabileceğini de ekibe söylerim. Kalıcı çözüm olarak ANY 1 ile ikinci bir senkron aday eklerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ödeme sistemi için veri kaybı sıfır, erişilebilirlik yüksek olsun. Senkron replikasyonu nasıl tasarlarsın?"**
+
+"Tek senkron replika ikisini birden sağlayamaz; o yüzden en az iki senkron aday kurarım: synchronous_standby_names = 'ANY 1 (r1, r2)', üç düğümlü bir küme. İkisi de birincile düşük gecikmeli ama farklı arıza alanlarında olur; uzak bölgedeki replika asenkron kalır, felaket kurtarma içindir. synchronous_commit'i her yerde en yüksek seviyeye çekmem: ödeme işlemleri on, okumaya hemen yansıması gereken akışlar remote_apply ya da WAIT FOR LSN (26.2.9), log ve oturum verisi local. Failover'ı Patroni gibi bir araca bırakır ve senkron moda göre yalnızca senkron olan replikayı terfi ettiririm; aksi halde senkronluk anlamını yitirir (26.3). Uygulamada idempotent işlem kimlikleri kullanırım, çünkü iptal edilen ya da bağlantısı kopan bir COMMIT yerelde yazılmış olabilir. Son olarak COMMIT gecikmesini ve SyncRep bekleyişlerini izler, failover ve replika kaybını düzenli tatbikatla denerim."
+</Mulakat>
+
+<Kaynak page="warm-standby.html#SYNCHRONOUS-REPLICATION" label="26.2.8 Synchronous Replication" />
+
+<Gezinti id="26.2.8" />

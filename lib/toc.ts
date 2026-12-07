@@ -318,17 +318,52 @@ export const PARTS: Part[] = [
       },
       { no: 23, title: "Localization", tr: "Yerelleştirme", docs: "charset.html" },
       { no: 24, title: "Routine Database Maintenance Tasks", tr: "Rutin Bakım İşleri", docs: "maintenance.html" },
-      { no: 25, title: "Backup and Restore", tr: "Yedekleme ve Geri Yükleme", docs: "backup.html" },
-      { no: 26, title: "High Availability, Load Balancing, and Replication", tr: "Yüksek Erişilebilirlik, Yük Dengeleme ve Replikasyon", docs: "high-availability.html" },
+      {
+        no: 25,
+        title: "Backup and Restore",
+        tr: "Yedekleme ve Geri Yükleme",
+        docs: "backup.html",
+        sections: [
+          { id: "25.1", title: "SQL Dump", tr: "SQL Dump: pg_dump ve pg_restore", docs: "backup-dump.html", ready: true },
+          { id: "25.3.1", title: "Setting Up WAL Archiving", tr: "WAL Arşivleme", docs: "continuous-archiving.html#BACKUP-ARCHIVING-WAL", ready: true },
+          { id: "25.3.2", title: "Making a Base Backup", tr: "Base Backup Almak", docs: "continuous-archiving.html#BACKUP-BASE-BACKUP", ready: true },
+          { id: "25.3.3", title: "Making an Incremental Backup", tr: "Artımlı Yedek", docs: "continuous-archiving.html#BACKUP-INCREMENTAL-BACKUP", ready: true },
+          { id: "25.3.5", title: "Recovering Using a Continuous Archive Backup", tr: "Zamanda Geri Dönüş (PITR)", docs: "continuous-archiving.html#BACKUP-PITR-RECOVERY", ready: true },
+        ],
+      },
+      {
+        no: 26,
+        title: "High Availability, Load Balancing, and Replication",
+        tr: "Yüksek Erişilebilirlik, Yük Dengeleme ve Replikasyon",
+        docs: "high-availability.html",
+        sections: [
+          { id: "26.2.5", title: "Streaming Replication", tr: "Streaming Replikasyon", docs: "warm-standby.html#STREAMING-REPLICATION", ready: true },
+          { id: "26.2.6", title: "Replication Slots", tr: "Replikasyon Slotları", docs: "warm-standby.html#STREAMING-REPLICATION-SLOTS", ready: true },
+          { id: "26.2.8", title: "Synchronous Replication", tr: "Senkron Replikasyon", docs: "warm-standby.html#SYNCHRONOUS-REPLICATION", ready: true },
+          { id: "26.2.9", title: "Read-Your-Writes Consistency", tr: "Kendi Yazdığını Okumak", docs: "warm-standby.html#READ-YOUR-WRITES-CONSISTENCY", ready: true },
+          { id: "26.3", title: "Failover", tr: "Failover", docs: "warm-standby-failover.html", ready: true },
+          { id: "26.4", title: "Hot Standby", tr: "Hot Standby", docs: "hot-standby.html", ready: true },
+        ],
+      },
       { no: 27, title: "Monitoring Database Activity", tr: "Veritabanı Etkinliğini İzleme", docs: "monitoring.html" },
-      { no: 28, title: "Reliability and the Write-Ahead Log", tr: "Güvenilirlik ve WAL", docs: "wal.html" },
+      {
+        no: 28,
+        title: "Reliability and the Write-Ahead Log",
+        tr: "Güvenilirlik ve WAL",
+        docs: "wal.html",
+        sections: [
+          { id: "28.2", title: "Data Checksums", tr: "Veri Checksum'ları", docs: "checksums.html", ready: true },
+          { id: "28.3", title: "Write-Ahead Logging (WAL)", tr: "Write-Ahead Logging (WAL)", docs: "wal-intro.html", ready: true },
+          { id: "28.6", title: "WAL Internals", tr: "WAL'ın İç Yapısı", docs: "wal-internals.html", ready: true },
+        ],
+      },
       { no: 29, title: "Logical Replication", tr: "Mantıksal Replikasyon", docs: "logical-replication.html" },
       { no: 30, title: "Just-in-Time Compilation (JIT)", tr: "Anında Derleme (JIT)", docs: "jit.html" },
     ],
   },
 ];
 
-export const sectionHref = (id: string) => `/bolum/${id.replace(".", "/")}/`;
+export const sectionHref = (id: string) => `/bolum/${id.replaceAll(".", "/")}/`;
 
 export function findSection(id: string) {
   for (const part of PARTS)

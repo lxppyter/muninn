@@ -1,0 +1,104 @@
+export const metadata = {
+  title: "26.2.5 Streaming Replikasyon",
+  description: "Fiziksel streaming replikasyon kurmak: replikasyon rolü ve pg_hba.conf satırı, pg_basebackup -R ile replika, standby.signal ve primary_conninfo, birincilde pg_stat_replication, replikada pg_stat_wal_receiver, değişikliklerin replikaya akması, replikada yazmanın reddedilmesi, bayt cinsinden gecikme ve kapatılan replikanın yetişmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="26.2.5"
+  lead="Replika (standby), birincil sunucunun WAL'ını sürekli alıp oynatan ikinci bir sunucudur. 28.3'teki çökme kurtarmasını ve 25.3.5'teki kurtarmayı düşün: replika, hiç bitmeyen bir kurtarmadır. WAL'ı arşivden dosya dosya değil, birincilden bir bağlantı üzerinden, yazıldığı anda alırsa buna streaming replikasyon denir. Replika okumaya açıktır; birincil çökerse onun yerine geçebilir (26.3)."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 26. bölümünden altı sayfa: streaming replikasyon (26.2.1–26.2.4'teki kurulum adımlarıyla), replikasyon slotları, senkron replikasyon, kendi yazdığını okumak, failover ve hot standby. Menüde olmayanlar: 26.1, paylaşımlı disk, dosya sistemi kopyalama, mantıksal replikasyon ve ara katman çözümlerini karşılaştırır; bu bölüm PostgreSQL'in yerleşik fiziksel replikasyonunu anlatıyor, mantıksal replikasyon 29'da. 26.2.7 (kademeli replikasyon), bir replikanın başka bir replikayı beslemesidir; kurulumu aynıdır, yalnızca `primary_conninfo` birincil yerine bir replikayı gösterir. 26.2.10, replikada `archive_mode = always` ile arşivlemedir (25.3.1).
+</Derin>
+
+<Senaryo>
+**Hızlı Kargo**'nun gün sonu raporları birincil sunucuyu yoruyor; şubeler gönderi sorgularken yavaşlık hissediyor. Raporlar ikinci bir sunucuya, birincilin canlı bir kopyasına taşınacak. O sunucu bir gün birincilin yerine de geçebilecek.
+</Senaryo>
+
+## Birincili hazırlamak
+
+<Komut id="26.2.5/kur" title="Replikasyon rolü ve pg_hba.conf satırı" caption="Varsayılanlar replikasyona hazır: wal_level replica, 10 WAL gönderici." />
+
+Birincilde üç şey gerekir:
+
+- **Bir replikasyon rolü:** `REPLICATION` özelliği olan, yalnızca bu iş için kullanılan bir rol (21.2). Süper kullanıcı kullanma.
+- **pg_hba.conf'ta bir `replication` satırı:** veritabanı sütununa `replication` yazılır; normal veritabanı satırları replikasyon bağlantılarını kapsamaz (20.1). Gerçek kurulumda adres replikanın IP'sidir.
+- **wal_level = replica** ve yeterli **max_wal_senders**: PostgreSQL 10'dan beri varsayılanlar bunlar. Her replika ve her pg_basebackup bir WAL göndericisi kullanır.
+
+Fiziksel replikada birincil ve replika **aynı major sürümde** ve aynı platformda olmalıdır; replika birincilin blok blok kopyasıdır (26.2.1).
+
+## Replikayı kurmak
+
+<Komut id="26.2.5/replika" title="pg_basebackup -R" caption="Bağlantı bilgisi postgresql.auto.conf'ta; replika WAL'ı akış olarak almaya başladı." />
+
+`-R`, base backup'ı (25.3.2) alıp replika olması için gereken iki şeyi ekler:
+
+- **standby.signal:** sunucuya "kurtarmayı hiç bitirme, replika olarak çalış" der. 25.3.5'teki `recovery.signal`'in kardeşidir.
+- **primary_conninfo:** birincile nasıl bağlanılacağı, `postgresql.auto.conf`'ta. Parolayı (`PGPASSWORD` ile verilen) da buraya yazar; dosyayı yalnızca postgres okuyabilir. Parolayı ayar dosyasında tutmak istemiyorsan replika sunucusunda `~/.pgpass` kullan.
+
+Replikayı başlatınca log'da sırayla: replika moduna girdi, tutarlı duruma ulaştı, okumaya açıldı, birincilden akış başladı.
+
+## Durumu görmek
+
+<Komut id="26.2.5/durum" title="pg_stat_replication ve pg_stat_wal_receiver" caption="Birincilde her replika bir satır; replikada alıcının durumu." />
+
+Birincilde **pg_stat_replication**, bağlı her replikayı gösterir: hangi rolle, nereden, hangi durumda (`streaming`: normal akış; `catchup`: geride kalmış, yetişiyor) ve senkron mu (26.2.8). Replikada **pg_stat_wal_receiver** hangi birincile bağlı olduğunu söyler. `pg_is_in_recovery()` bir sunucunun replika olup olmadığını anlamanın en kısa yoludur.
+
+## Değişiklikler akıyor
+
+Birincilde 300 gönderi teslim edildi:
+
+<Komut id="26.2.5/akis" title="Birincilde UPDATE, replikada SELECT" caption="until döngüsü replikanın birincilin konumuna gelmesini bekliyor." />
+
+Replikasyon varsayılan olarak **asenkrondur**: birincil COMMIT'i replikayı beklemeden onaylar, replika birkaç milisaniye geriden gelir. Bu yüzden örnek, replikanın birincilin LSN'ine ulaşmasını bekliyor. Bir uygulama birincile yazıp hemen replikadan okursa kendi yazdığını göremeyebilir (26.2.9).
+
+Replika yalnızca okunur:
+
+<Komut id="26.2.5/yazma" title="Replikada UPDATE" />
+
+Raporlar replikaya, yazan her şey birincile gider. Bunu ayırmak uygulamanın ya da bağlantı havuzunun işidir; PostgreSQL yazma sorgularını kendiliğinden birincile yönlendirmez. libpq'nun `target_session_attrs=read-write` ayarı, birden fazla adres verildiğinde yazılabilir olana bağlanmayı sağlar.
+
+## Gecikme ve yetişmek
+
+Replikayı bir süre kapatıp birincile 5000 gönderi ekleyelim, sonra replikayı yeniden açalım:
+
+<Komut id="26.2.5/gecikme" title="Kapalı replika geri geliyor" caption="Replika eksik WAL'ı birincilden aldı ve yetişti; gecikme 0 bayt." />
+
+Gecikme, birincilin konumu ile replikanın oynattığı konum arasındaki farktır (28.3): `pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)`. pg_stat_replication'daki `write_lag`, `flush_lag`, `replay_lag` kolonları aynı şeyi süre olarak verir. İzleme sistemine ikisinden birini ekle.
+
+<Tuzak>
+**Replika ancak birincil eksik WAL'ı hâlâ tutuyorsa yetişebilir.** Burada replika birkaç saniye kapalı kaldı ve gereken WAL birincilin pg_wal'ında duruyordu. Replika saatlerce kapalı kalırsa birincil checkpoint'lerde eski WAL'ı siler (28.6) ve replika açıldığında şu hatayla takılır: `requested WAL segment ... has already been removed`. O noktada replikayı sıfırdan, yeni bir pg_basebackup ile kurmak gerekir. Bunu önlemenin yolları: replikaya arşivden okuma imkânı vermek (`restore_command`, 25.3.5) ya da birincilin, replikanın henüz almadığı WAL'ı silmemesini sağlamak: replikasyon slotu (26.2.6). İkincisinin de kendi tehlikesi var.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Replika, birincilin WAL'ını sürekli oynatan bir sunucudur; aynı major sürüm ve platform gerektirir, okumaya açık ve yazmaya kapalıdır.
+- Birincilde: REPLICATION özellikli ayrı bir rol, pg_hba.conf'ta `replication` satırı; wal_level ve max_wal_senders varsayılanları yeterli.
+- `pg_basebackup -R` yedeği alır, `standby.signal` ve `primary_conninfo` ekler; parola auto.conf'a yazılır, istemiyorsan .pgpass kullan.
+- Durumu birincilde `pg_stat_replication`, replikada `pg_stat_wal_receiver` gösterir; gecikmeyi LSN farkı ya da `replay_lag` ile izle.
+- Varsayılan replikasyon asenkrondur; replika uzun süre kapalı kalırsa birincil eksik WAL'ı silebilir ve replika yeniden kurulmak zorunda kalır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de bir streaming replika nasıl kurulur?"**
+
+"Birincilde REPLICATION özelliği olan bir rol oluşturur, pg_hba.conf'a replikanın adresi için veritabanı sütununda replication yazan bir satır eklerim. wal_level replica ve max_wal_senders varsayılanları genellikle yeterlidir. Replika sunucusunda pg_basebackup -h birincil -U rol -D veri_dizini -R çalıştırırım; -R, standby.signal dosyasını ve birincile bağlantı bilgisini (primary_conninfo) ekler. Sonra replikayı başlatırım. Birincilde pg_stat_replication'da state streaming olarak görünmesi, replikada pg_is_in_recovery()'nin true dönmesi kurulumun çalıştığını gösterir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Replika birincilden geride kalıyor. Nasıl ölçer, nereye bakarsın?"**
+
+"Birincilde pg_stat_replication'da pg_current_wal_lsn() ile sent_lsn, write_lsn, flush_lsn ve replay_lsn arasındaki farklara, ayrıca write_lag, flush_lag ve replay_lag sürelerine bakarım. Fark sent_lsn'de ise sorun birincilin gönderiminde ya da ağdadır; flush ile replay arasındaysa replika WAL'ı almış ama oynatamıyordur. İkinci durumda replikadaki uzun sorguların oynatmayı beklettiğini (26.4), replikanın disk ya da işlemci darboğazını kontrol ederim. Birincilde büyük toplu işler, örneğin bir indeks oluşturma ya da toplu güncelleme, kısa süreli büyük WAL üretir; onları zamanlamaya bakarım. Gecikme için bayt ve süre cinsinden uyarı kurar, replikadan okuyan uygulamaların bu gecikmeye toleransını öğrenirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir uygulama için okuma ölçeklendirmesi ve yüksek erişilebilirlik amacıyla replikasyon mimarisi tasarla."**
+
+"En az bir replikayı birincille aynı bölgede ama farklı bir arıza alanında, failover adayı olarak tutarım; okuma yükü için ayrı replikalar eklerim, gerekirse uzaktaki replikaları kademeli replikasyonla bir replikadan beslerim. Veri kaybı toleransına göre failover adayı replikayı senkron yaparım (26.2.8). Replikaların birincilden kopmaması için slot kullanır, ama max_slot_wal_keep_size ile birincilin diskini korurum (26.2.6); WAL arşivini de yedek yol olarak tutarım. Uygulama tarafında yazma ve okuma bağlantılarını ayırırım; replikadan okuyan ve kendi yazdığını görmesi gereken akışlar için WAIT FOR LSN ya da birincilden okuma kullanırım (26.2.9). Failover'ı Patroni gibi bir araçla otomatikleştiririm ki iki birincil oluşmasın (26.3). Replikalardaki uzun rapor sorgularının çatışmalarını hot_standby_feedback ve gecikme ayarlarıyla dengelerim (26.4). Hepsini izleme ve düzenli failover tatbikatıyla doğrularım."
+</Mulakat>
+
+<Kaynak page="warm-standby.html#STREAMING-REPLICATION" label="26.2.5 Streaming Replication" />
+
+<Gezinti id="26.2.5" />

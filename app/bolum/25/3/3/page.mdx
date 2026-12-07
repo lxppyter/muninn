@@ -1,0 +1,85 @@
+export const metadata = {
+  title: "25.3.3 Artımlı Yedek",
+  description: "PostgreSQL 17'den beri yerleşik artımlı yedek: summarize_wal, bir tam yedek ve yalnızca değişen blokları içeren artımlı yedek, pg_combinebackup ile tam bir veri dizini oluşturup açmak, tam yedeği olmayan artımlı yedeğin işe yaramaması ve WAL özetleme kapalıyken artımlı yedeğin reddedilmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="25.3.3"
+  lead="Her gece bütün kümeyi baştan kopyalamak, verinin çoğu değişmese bile aynı süreyi ve aynı yeri harcar. Artımlı yedek yalnızca son yedekten bu yana değişen blokları alır. PostgreSQL 17'den beri bu pg_basebackup'ın içinde: hangi blokların değiştiğini WAL'dan çıkarılan özetlerden bilir. Geri yüklerken artımlı yedek tek başına işe yaramaz; tam yedekle birleştirilir."
+/>
+
+<Senaryo>
+**Altın Kuyumculuk**'un ürün kataloğu büyük ve neredeyse hiç değişmiyor; her gün yalnızca birkaç satış ekleniyor. Her gece kataloğun tamamını yeniden yedeklemek boşa harcanan zaman ve disk. Pazartesi tam yedek, diğer günler yalnızca değişenler.
+</Senaryo>
+
+<Komut id="25.3.3/kur" title="summarize_wal = on" caption="Büyük, sabit bir ürün tablosu ve boş bir satış tablosu." />
+
+`summarize_wal` açıkken arka planda çalışan bir süreç WAL'ı okur ve hangi blokların değiştiğini `pg_wal/summaries/` altına özet olarak yazar (28.3'teki `summaries` dizini). Artımlı yedek bu özetlere dayanır; tam yedekten önce açılmış olmalı. `wal_summary_keep_time` (varsayılan 10 gün) özetlerin ne kadar tutulacağını belirler; daha eski bir tam yedeğe göre artımlı yedek alınamaz.
+
+## Tam yedek, sonra artımlı yedek
+
+Pazartesi tam yedek:
+
+<Komut id="25.3.3/tam" title="Pazartesi: tam yedek" caption="Veri 44 MB, yedek sırasındaki WAL 16 MB." />
+
+Salı iki satış eklendi. Artımlı yedek, referans olarak önceki yedeğin **manifestini** alır:
+
+<Komut id="25.3.3/artimli" title="Salı: --incremental" caption="Veri kısmı 44 MB yerine 3,6 MB." />
+
+Artımlı yedekte değişen ilişkiler için yalnızca değişen bloklar (`INCREMENTAL.` önekli dosyalar) bulunur; katalog dosyaları ve ilişki olmayan dosyalar tam kopyalanır. Bu yüzden iki satır için bile birkaç MB tutar, ama büyük ve değişmeyen ürün tablosu hiç kopyalanmadı. 16 MB'lık WAL her iki yedekte de aynı: `-X stream` her yedeğe kendi WAL'ını koyar. `backup_label`'daki `INCREMENTAL FROM LSN`, bu yedeğin hangi noktadan sonrasını içerdiğini söyler.
+
+Çarşamba yeni bir artımlı yedek, salının manifestine göre alınır; böylece bir **yedek zinciri** oluşur: pazartesi ← salı ← çarşamba.
+
+## pg_combinebackup
+
+Artımlı yedekten doğrudan sunucu açılmaz. Önce zincir, en eskiden en yeniye sırayla verilerek tam bir veri dizinine birleştirilir:
+
+<Komut id="25.3.3/birlestir" title="pazartesi + salı → birlesik" caption="Birleşik yedek doğrulandı ve açıldı; salının iki satışı içinde." />
+
+Birleştirme, geri yükleme anında yapılabileceği gibi gece de yapılabilir: eski tam yedek ile artımlıları birleştirip yeni bir tam yedek elde etmek, zinciri kısa tutar.
+
+<Tuzak>
+**Artımlı yedek, zincirindeki her halka kadar sağlamdır.** Tam yedek silinirse, bozulursa ya da saklama politikası yanlışlıkla onu temizlerse, ona dayanan bütün artımlı yedekler işe yaramaz:
+
+<Komut id="25.3.3/tek-basina" title="Yalnızca salı" />
+
+Saklama politikasını zincire göre kur: bir tam yedek, ona bağlı son artımlı yedek silinmeden silinmemeli. Zincir uzadıkça geri yükleme de uzar ve bir halkanın bozulma riski artar; birkaç günde bir yeni tam yedek al ya da zinciri birleştir. Her halkayı `pg_verifybackup` ile doğrula.
+
+WAL özetlemesi kapatılırsa da zincir kopar:
+
+<Komut id="25.3.3/kapali" title="summarize_wal = off" caption="pg_basebackup yarım yedeği kendisi sildi." />
+
+Özetleme bir süre kapalı kaldıysa aradaki değişikliklerin özeti yoktur; yeniden açıldıktan sonra yeni bir tam yedekle başla.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Artımlı yedek (PostgreSQL 17+) yalnızca son yedekten bu yana değişen blokları alır; `summarize_wal = on` gerektirir ve önceki yedeğin manifestini referans alır.
+- Değişmeyen büyük tablolar hiç kopyalanmaz; katalog ve ilişki olmayan dosyalar her seferinde tam kopyalanır.
+- Artımlı yedekten doğrudan açılmaz: `pg_combinebackup tam artımlı1 artımlı2 -o hedef` ile birleştir, sonra aç.
+- Zincirdeki her halka gereklidir; tam yedeği, ona bağlı artımlılar dururken silme. Zinciri kısa tut, her halkayı doğrula.
+- WAL özetleme kapalı kalırsa artımlı yedek alınamaz; yeniden açınca yeni bir tam yedekle başla.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Tam yedek ile artımlı yedek arasındaki fark nedir?"**
+
+"Tam yedek kümenin bütün dosyalarının kopyasıdır ve tek başına geri yüklenebilir. Artımlı yedek yalnızca bir önceki yedekten bu yana değişen blokları içerir; çok daha küçüktür ve daha hızlı alınır, ama tek başına işe yaramaz. PostgreSQL 17'den beri pg_basebackup --incremental ile yerleşik olarak alınabilir; bunun için summarize_wal açık olmalıdır. Geri yüklerken pg_combinebackup ile tam yedek ve artımlı yedekler sırayla birleştirilir ve ortaya çıkan veri dizininden sunucu açılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Haftalık tam, günlük artımlı yedek planlıyorsun. Saklama ve geri yüklemede nelere dikkat edersin?"**
+
+"Her artımlı yedek bir öncekine dayanır, bu yüzden saklamayı tek tek dosyalara değil zincirlere göre düşünürüm: bir tam yedek, ona bağlı son artımlı yedek saklandığı sürece silinmez. Pazar günü geri yüklemek altı artımlı yedeği birleştirmek demek; bu süreyi ölçer, RTO'yu aşıyorsa zinciri kısaltırım ya da gece pg_combinebackup ile birleştirip yeni bir tam yedek üretirim. summarize_wal'ın açık kaldığını ve wal_summary_keep_time'ın en uzun zincirden uzun olduğunu izlerim. Her halkayı pg_verifybackup ile doğrular, düzenli olarak bütün zinciri birleştirip açarak test ederim. Point-in-time recovery için artımlı yedeklerin yanında WAL arşivi de tutarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yerleşik artımlı yedek mi, pgBackRest gibi bir araç mı? Nasıl karar verirsin?"**
+
+"Yerleşik artımlı yedek, blok düzeyinde değişiklikleri WAL özetlerinden bildiği için doğru ve verimlidir, ek araç gerektirmez; küçük ve orta ölçekli, tek sunuculu kurulumlar için yeterli olabilir. Ama yedekleme sadece dosya almak değildir: saklama politikası, zincirlerin yönetimi, sıkıştırma ve şifreleme, nesne depolamaya gönderme, paralel geri yükleme, WAL arşivinin aynı araçla yönetilmesi ve bunların izlenmesi gerekir. Yerleşik araçlarla bunları betiklerle kendim kurmam gerekir; her betik de bir hata kaynağıdır. Büyük ya da kritik sistemlerde bunları hazır yapan ve yaygın kullanılan pgBackRest ya da Barman'ı tercih ederim. Kararı geri yükleme süresi, ekibin bakım kapasitesi ve denetim gereksinimlerine göre veririm; hangisi seçilirse seçilsin geri yükleme düzenli test edilir."
+</Mulakat>
+
+<Kaynak page="continuous-archiving.html#BACKUP-INCREMENTAL-BACKUP" label="25.3.3 Making an Incremental Backup" />
+
+<Gezinti id="25.3.3" />

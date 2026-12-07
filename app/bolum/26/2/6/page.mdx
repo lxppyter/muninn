@@ -1,0 +1,77 @@
+export const metadata = {
+  title: "26.2.6 Replikasyon Slotları",
+  description: "Fiziksel replikasyon slotları: pg_basebackup -C -S ile slotlu replika, pg_replication_slots, replika kapalıyken slotun WAL'ı tutması ve birincilde pg_wal'ın büyümesi, max_slot_wal_keep_size ile slotun geçersiz kalması (lost), replikanın 'can no longer access replication slot' hatasıyla kopması ve slotu silmek; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="26.2.6"
+  lead="26.2.5'in sonundaki sorun: replika uzun süre kapalı kalırsa birincil eksik WAL'ı silebilir ve replika bir daha yetişemez. Replikasyon slotu, birincilin bir replikayı hatırlamasıdır: 'bu replika şu konuma kadar aldı, ondan sonrasını silme'. Replika kopmaz; ama bedeli, replika gelmezse WAL'ın birincilde sınırsızca birikmesidir."
+/>
+
+<Senaryo>
+**Lezzet Lokantası** zincirinin her şubesinde merkezin bir replikası çalışıyor. Şubelerin internet bağlantısı bazen saatlerce kesiliyor; bağlantı gelince replikanın kendiliğinden yetişmesi gerekiyor. Bir gün bir şube kapanıyor, replikası da kapatılıyor ve unutuluyor.
+</Senaryo>
+
+<Komut id="26.2.6/kur" title="Slotlu bir replika" caption="Slot birincilde; replika primary_slot_name ile ona bağlanıyor." />
+
+`pg_basebackup -C -S ad` hem slotu birincilde oluşturur hem de replikanın ayarlarına `primary_slot_name` yazar. Slot, `pg_create_physical_replication_slot('ad')` ile elle de oluşturulabilir. **active** replikanın şu an bağlı olup olmadığını, **wal_status** slotun ihtiyaç duyduğu WAL'ın durumunu gösterir: `reserved` her şey yolunda demektir.
+
+## Slot WAL'ı tutar
+
+Şubenin bağlantısı kesildi; bu sırada merkezde siparişler girilmeye devam ediyor:
+
+<Komut id="26.2.6/tutma" title="Replika kapalıyken" caption="Checkpoint'ten sonra bile 96 MB WAL silinmedi: replika onları henüz almadı." />
+
+Slot olmasaydı checkpoint bu WAL'ın çoğunu silerdi (28.6) ve replika geri geldiğinde yetişemezdi. Slot sayesinde bağlantı gelince replika kaldığı yerden devam eder. `restart_lsn` replikanın ihtiyaç duyduğu en eski konumdur; birincilin şu anki konumuyla farkı, slotun tuttuğu WAL miktarıdır.
+
+<Tuzak>
+**Unutulmuş bir slot, birincilin diskini doldurur.** Şube kapandı, replikası kapatıldı ama slotu silinmedi. Slot, gelmeyecek bir replika için WAL'ı tutmaya devam eder. pg_wal her gün büyür ve sonunda disk dolar; birincil durur (28.6). Bu, üretimde en sık karşılaşılan replikasyon arızalarından biridir ve uyarısı sessizdir: slotun `active` kolonu `f` olur, başka hiçbir şey olmaz.
+
+Korunmanın yolu, bir slotun tutabileceği WAL'a üst sınır koymaktır:
+
+<Komut id="26.2.6/sinir" title="max_slot_wal_keep_size = 64MB" caption="Sınır aşıldı; slot geçersiz sayıldı ve WAL serbest bırakıldı." />
+
+Sınır aşılınca slot **lost** olur: birincil artık onun için WAL tutmaz, `restart_lsn` boşalır. Disk kurtuldu; ama o replika da artık yetişemez:
+
+<Komut id="26.2.6/kopuk" title="Replika geri geliyor" caption="Replika slotsuz kaldı; sıfırdan yeniden kurulmalı." />
+
+Seçim bilinçli yapılır: sınır yoksa disk, sınır varsa replika risk altındadır. Sınırı diskin kaldırabileceği ve bir replikanın makul bir süre kapalı kalabileceği bir değere ayarla; `wal_status` `extended` ya da `unreserved` olduğunda (sınıra yaklaşıldığında) uyarı veren bir izleme kur.
+</Tuzak>
+
+PostgreSQL 18'den beri `idle_replication_slot_timeout`, belirli bir süre hiç kullanılmayan slotları da geçersiz sayabilir. Artık kullanılmayacak bir slotu silmek ise elle yapılır:
+
+<Komut id="26.2.6/sil" title="pg_drop_replication_slot" />
+
+Bir replikayı kalıcı olarak kaldırırken slotunu da silmek, o işin parçasıdır. Mantıksal replikasyonun da slotları vardır (29); aynı tehlike orada da geçerlidir ve `pg_replication_slots`'ta `slot_type = 'logical'` olarak görünürler.
+
+## Akılda kalsın
+
+<Ozet>
+- Slot, birincilin bir replikanın aldığı konumu hatırlamasıdır; replika kapalıyken gereken WAL silinmez ve replika geri gelince yetişir.
+- `pg_basebackup -C -S ad` slotu oluşturur ve replikaya `primary_slot_name` yazar; durum `pg_replication_slots`'ta (`active`, `wal_status`, `restart_lsn`).
+- Bağlanmayan bir slot WAL'ı sınırsızca tutar ve birincilin diskini doldurabilir. Replikayı kaldırırken slotunu da sil.
+- `max_slot_wal_keep_size` slotun tutabileceği WAL'ı sınırlar; aşılınca slot `lost` olur ve replika yeniden kurulmalıdır.
+- `active = f` olan slotları ve slot başına tutulan WAL'ı izle; mantıksal slotlar için de aynısı geçerli.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Replikasyon slotu nedir, neden kullanılır?"**
+
+"Replikasyon slotu, birincil sunucunun bir replikanın WAL'da nereye kadar geldiğini kaydetmesidir. Birincil, replikanın henüz almadığı WAL dosyalarını silmez. Böylece replika bir süre kapalı kalsa ya da ağ kopsa bile geri geldiğinde kaldığı yerden devam eder; slot olmasaydı birincil eski WAL'ı silebilir ve replikanın sıfırdan kurulması gerekebilirdi. Slotlar pg_replication_slots görünümünde listelenir. Riski, bağlanmayan bir slotun WAL'ı sonsuza kadar tutmasıdır; bu yüzden kullanılmayan slotları silerim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Birincilde pg_wal dizini birkaç günde 200 GB'a çıktı. Slotlarla ilgili neye bakarsın?"**
+
+"pg_replication_slots'ta her slotun active, wal_status ve restart_lsn değerlerine, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) ile her slotun ne kadar WAL tuttuğuna bakarım. active = f ve tuttuğu WAL büyük olan slot genellikle sebeptir: kapatılmış bir replika ya da bırakılmış bir mantıksal replikasyon aboneliği. Slotun sahibi olan sistemin gerçekten kullanılmadığını doğrularsam pg_drop_replication_slot ile silerim ve bir sonraki checkpoint'te WAL temizlenir. Slot kullanılıyor ama geride kalmışsa replikanın neden yetişemediğini araştırırım. Kalıcı çözüm olarak max_slot_wal_keep_size ile bir sınır koyar, slot başına tutulan WAL ve inaktif slotlar için uyarı kurarım. Arşivleme hatası da pg_wal'ı büyütür (25.3.1); pg_stat_archiver'ı da kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Slot kullanmak mı, wal_keep_size mı, arşivden okumak mı? Replikaların kopmaması için nasıl bir strateji kurarsın?"**
+
+"Üçü farklı bedellerle aynı sorunu çözer. wal_keep_size sabit bir miktar WAL tutar; basittir ama replika o miktardan uzun süre kapalı kalırsa yine kopar. Slot tam olarak gereken WAL'ı tutar ama bağlanmayan bir replika birincilin diskini tehdit eder. Arşivden okuma (restore_command) birincilin diskini hiç kullanmaz ama arşivin her replikadan erişilebilir ve hızlı olmasını gerektirir. Genellikle birleşimini kullanırım: failover adayı replikalar için slot ve diskin taşıyabileceği bir max_slot_wal_keep_size; arşivden okumayı da yedek yol olarak tanımlarım ki slot geçersiz kalsa bile replika arşivden yetişebilsin. Patroni gibi araçların slotları kendisi yönettiğini ve failover sonrası yeni birincilde slotların yeniden oluşturulması gerektiğini hesaba katarım. Mantıksal slotlar için de aynı sınırları ve failover'da slot senkronizasyonunu planlarım."
+</Mulakat>
+
+<Kaynak page="warm-standby.html#STREAMING-REPLICATION-SLOTS" label="26.2.6 Replication Slots" />
+
+<Gezinti id="26.2.6" />

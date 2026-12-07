@@ -1,0 +1,109 @@
+export const metadata = {
+  title: "26.2.9 Kendi Yazdığını Okumak",
+  description: "Read-your-writes tutarlılığı: birincile yazıp asenkron replikadan okuyan uygulamanın kendi yazdığını görememesi, recovery_min_apply_delay ile tekrarlanabilir gecikme, PostgreSQL 19'la gelen WAIT FOR LSN komutu, pg_current_wal_insert_lsn ile LSN saklamak, TIMEOUT ve NO_THROW, success/timeout/not in recovery durumları ve kilit tutarken beklemenin reddedilmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="26.2.9"
+  lead="Okumaları replikaya, yazmaları birincile gönderen bir uygulama düşün. Kullanıcı bir kayıt ekler, sayfa yenilenir, okuma replikaya gider ve kayıt yoktur: replika henüz o kadar ilerlememiştir. Kayıt kaybolmadı, yalnızca birkaç milisaniye geride. Kullanıcı için ise 'kaydettim ama yok' demektir. PostgreSQL 19, bu soruna yerleşik bir çözüm getiriyor: WAIT FOR LSN."
+/>
+
+<Senaryo>
+**Martı Otel**'in rezervasyon sitesi okumaları replikadan yapıyor. Misafir rezervasyonunu tamamlıyor, "Rezervasyonlarım" sayfasına geçiyor ve listesi boş. Birkaç saniye sonra yenileyince rezervasyon görünüyor. Müşteri hizmetlerine "rezervasyonum silindi" diye arayanlar var.
+</Senaryo>
+
+## Gecikmeyi görünür kılmak
+
+Gerçek bir replikada gecikme milisaniyelerdir; örnek her çalıştığında farklı sonuç verir. Gecikmeyi sabitlemek için replikaya **recovery_min_apply_delay** ekliyoruz: replika WAL'ı hemen alır ama her işlemi, birincildeki COMMIT zamanından 5 saniye sonra oynatır.
+
+<Komut id="26.2.9/kur" title="Replika 5 saniye geriden oynatıyor" caption="Gecikme her çalıştırmada aynı; sorunu tekrar tekrar gösterebiliriz." />
+
+Bu ayarın gerçek kullanımı başkadır: birincilde yanlışlıkla bir tablo silinirse, birkaç saat geriden gelen bir replikada o tablo hâlâ durur (25.3.5'teki kurtarmaya göre çok daha hızlı bir dönüş yolu).
+
+<Komut id="26.2.9/gormuyor" title="Birincile yaz, replikadan oku" caption="Satır birincilde var; replika onu henüz oynatmadı." />
+
+Misafirin gördüğü tam olarak bu: `INSERT 0 1` döndü, okuma boş geldi.
+
+## WAIT FOR LSN
+
+Çözümün fikri basittir. Uygulama yazdıktan sonra birincilin WAL'da **nereye kadar geldiğini** (LSN, 28.3) saklar. Replikadan okumadan önce, replikaya "bu konuma kadar oynatana kadar bekle" der:
+
+<Komut id="26.2.9/bekle" title="LSN'i sakla, replikada bekle" caption="WAIT yaklaşık 5 saniye bekledi ve success döndü; sonraki SELECT iki satırı da görüyor." />
+
+Örnekte neler oluyor:
+
+- **`LSN=$(psql ... <<'SQL' ... SQL)`:** INSERT ile `pg_current_wal_insert_lsn()` aynı psql çağrısında çalışıyor; `-Atq` yalnızca LSN değerini yazdırıyor ve `$( )` onu `LSN` değişkenine alıyor. INSERT kendi başına commit edildiği için, LSN commit kaydının sonrasını gösterir.
+- **`<<SQL` (tırnaksız):** replikaya giden heredoc'ta `$LSN` kabuk tarafından değerle değiştirilir. Birincildekinde `<<'SQL'` tırnaklı, orada yerine koyulacak bir şey yok.
+- **`WAIT FOR LSN '...'`:** replika o konumu oynatana kadar bekler, sonra `status` kolonunda `success` döner. Ardından gelen SELECT, beklenen satırı görür.
+
+Gerçek bir uygulamada LSN, kullanıcının oturumunda ya da bağlantı havuzunda tutulur; sonraki okuma isteği replikada önce WAIT çalıştırır. Gecikme milisaniyelerse bekleme de o kadardır.
+
+LSN'in ne zaman alındığı önemlidir: `pg_current_wal_insert_lsn()`, işlemin **commit kaydından sonra** alınmalıdır. İşlemin içinde, COMMIT'ten önce alınan bir LSN'e ulaşmak, commit'in oynatıldığını garanti etmez.
+
+## Sonsuza kadar beklememek
+
+Varsayılan olarak WAIT süresiz bekler. Replika kopmuşsa uygulama da asılı kalır. Bu yüzden her zaman bir süre verilir:
+
+<Komut id="26.2.9/zaman-asimi" title="WITH (TIMEOUT '1s')" caption="Replika 5 saniye geride; 1 saniyede ulaşamadı. LSN değerleri X ile maskelendi." />
+
+Zaman aşımı bir hatadır; açık bir işlemin içindeyse işlem iptal olur. Uygulama bu durumu bekliyor ve kendisi ele almak istiyorsa **NO_THROW** kullanılır; WAIT hata yerine bir durum döndürür:
+
+<Komut id="26.2.9/no-throw" title="NO_THROW ile üç durum" caption="Kısa sürede timeout, uzun sürede success, birincilde not in recovery." />
+
+Üç durum ve uygulamanın tepkisi:
+
+- **success:** replika yetişti; okuma replikadan yapılır.
+- **timeout:** replika geride; okumayı birincile yönlendir ya da kullanıcıya "işleniyor" göster.
+- **not in recovery:** komut bir birincilde çalıştı, ya da replika beklerken terfi etti (26.3). Hedefin hâlâ anlamlı olup olmadığını yeniden değerlendir.
+
+`NO_THROW` yalnızca bu iki sonucun bildirilme şeklini değiştirir; yanlış yazılmış bir LSN gibi hatalar yine hata verir.
+
+<Tuzak>
+**WAIT, işlemin başında çalıştırılır.** Bir oturum replikada kilit tutarken beklerse, replikanın oynatması o kilidi bekleyebilir; oturum oynatmayı, oynatma oturumu bekler. Bu döngüyü deadlock dedektörü görmez. PostgreSQL bu yüzden bekleyişi baştan reddeder:
+
+<Komut id="26.2.9/kilit" title="BEGIN; SELECT; WAIT" caption="SELECT tablo üzerinde bir kilit aldı; WAIT reddedildi." />
+
+READ COMMITTED'da bile, önceki SELECT'in aldığı kilit işlem bitene kadar tutulur. REPEATABLE READ ya da SERIALIZABLE'da ise ilk sorgudan sonra alınan snapshot da beklemeyi engeller. Kural basit: önce WAIT, sonra o yazıyı görmesi gereken sorgular. WAIT bir fonksiyon, prosedür ya da DO bloğu içinde de çalışmaz; üst seviye bir komuttur.
+</Tuzak>
+
+## Modlar ve diğer yollar
+
+`WITH (MODE '...')` neyin bekleneceğini seçer. Varsayılan **standby_replay**'dir (oynatılmasını bekle); okumanın görmesi için gereken budur. `standby_write` ve `standby_flush` WAL'ın replikaya yazılmasını ya da diske indirilmesini bekler; okumayı garanti etmez. `primary_flush` birincilde WAL'ın diske indirilmesini bekler.
+
+WAIT FOR LSN'den önce de bu soruna çözümler vardı:
+
+- **`synchronous_commit = remote_apply`** (26.2.8): COMMIT, senkron replikanın oynatmasını bekler. Bedeli birincildeki her yazmaya eklenir ve yalnızca senkron replikalar için geçerlidir. WAIT ise yalnızca okuyan tarafı bekletir ve asenkron her replikada çalışır.
+- **Yazandan sonra birincilden okumak:** bir kullanıcı yazdıktan sonra birkaç saniye onun okumalarını birincile yönlendirmek. Basittir ama birincilin yükünü artırır ve süre tahminidir.
+- **Elle döngü:** replikada `pg_last_wal_replay_lsn()` hedefi geçene kadar sorgulamak. WAIT bunun yerleşik ve verimli halidir.
+
+## Akılda kalsın
+
+<Ozet>
+- Asenkron replikadan okuyan bir uygulama, birincile az önce yazdığını göremeyebilir; veri kaybolmamıştır, replika geridedir.
+- PostgreSQL 19: yazdıktan sonra `pg_current_wal_insert_lsn()`'i sakla, replikada okumadan önce `WAIT FOR LSN '...'` çalıştır.
+- Her zaman `TIMEOUT` ver; zaman aşımını uygulama ele alacaksa `NO_THROW` ile `success`, `timeout`, `not in recovery` durumlarını kontrol et.
+- WAIT işlemin ilk komutu olmalı: kilit ya da snapshot tutarken beklemek reddedilir. Fonksiyon ya da DO içinde çalışmaz.
+- `remote_apply` her yazmayı yavaşlatır; WAIT yalnızca okuyanı bekletir ve asenkron replikalarda da çalışır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Kullanıcı bir kayıt ekliyor, sayfayı yenileyince kaydı göremiyor; sonra görünüyor. Neden olabilir?"**
+
+"Uygulama yazmaları birincile, okumaları bir replikaya gönderiyorsa bu replikasyon gecikmesidir. Varsayılan replikasyon asenkrondur; birincil COMMIT'i onaylar, replika birkaç milisaniye ya da yük altında daha uzun süre sonra oynatır. Okuma replikaya bu arada giderse kayıt henüz yoktur. Birincilde pg_stat_replication'da replay_lag ile gecikmeyi kontrol ederim. Çözüm, yazdıktan sonra okumayı birincilden yapmak ya da PostgreSQL 19'daki WAIT FOR LSN ile replikanın o yazıyı oynatmasını beklemektir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WAIT FOR LSN'i bir uygulamada nasıl kullanırsın? Nelere dikkat edersin?"**
+
+"Yazma işlemi commit edildikten sonra birincilde pg_current_wal_insert_lsn() ile LSN'i alır, kullanıcının oturumunda saklarım. Aynı kullanıcının sonraki okumasında replika bağlantısında önce WAIT FOR LSN '...' WITH (TIMEOUT '...', NO_THROW) çalıştırırım. success gelirse replikadan okurum; timeout gelirse okumayı birincile yönlendiririm; not in recovery gelirse sunucu birincil olmuş demektir, bağlantıyı yeniden değerlendiririm. WAIT'i işlemin ilk komutu olarak çalıştırırım, çünkü kilit ya da snapshot tutarken beklemek reddedilir. Fonksiyon içinde çalışmadığı için uygulama ya da havuz katmanında olmalı. Zaman aşımı süresini kullanıcı deneyimine göre seçer, timeout oranını izlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Okuma ölçeklendirmesi için replikalar kullanan bir sistemde tutarlılığı nasıl tasarlarsın?"**
+
+"Önce hangi okumaların tazelik gerektirdiğini ayırırım: raporlar ve listeler birkaç saniyelik gecikmeye toleranslıdır, kullanıcının kendi yaptığı değişikliği gördüğü sayfalar değildir. Tolerans olanlar doğrudan replikaya gider. Read-your-writes gereken akışlarda oturum başına son yazma LSN'ini tutar, replikada WAIT FOR LSN ile kısa bir zaman aşımıyla beklerim; aşılırsa birincile düşerim. Bunu uygulama yerine bağlantı havuzu ya da veri erişim katmanında bir kez yaparım. Tüm yazmaları yavaşlatan remote_apply'ı yalnızca, her okumanın en güncel veriyi görmesi gereken küçük ve kritik iş akışlarında, senkron bir replikayla düşünürüm. Replika gecikmesini ve WAIT timeout oranını izlerim; timeout oranı artarsa replikalar yetersizdir ya da üzerlerindeki sorgular oynatmayı bekletiyordur (26.4). Failover sırasında not in recovery durumlarının da doğru ele alındığını tatbikatta doğrularım."
+</Mulakat>
+
+<Kaynak page="warm-standby.html#READ-YOUR-WRITES-CONSISTENCY" label="26.2.9 Read-Your-Writes Consistency" />
+
+<Gezinti id="26.2.9" />

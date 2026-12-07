@@ -1,0 +1,117 @@
+export const metadata = {
+  title: "26.3 Failover",
+  description: "Failover: birincil çöktüğünde replikayı pg_promote() ile terfi ettirmek, timeline 2'ye geçiş ve log satırları, eski birincilin geri dönüp yazma kabul etmesi (split brain), eski birincilin yeni birincili doğrudan takip edememesi (forked off), pg_rewind ile eski birincili replikaya çevirmek ve gereksinimleri; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="26.3"
+  lead="Replikanın asıl amacı, birincil çöktüğünde onun yerine geçmektir. Buna failover denir. PostgreSQL bu işin yalnızca bir parçasını yapar: replikayı tek komutla birincile çevirir. Birincilin gerçekten öldüğüne karar vermek, eskisinin geri dönmemesini sağlamak ve uygulamayı yeni sunucuya yönlendirmek senin ya da kullandığın aracın işidir. Bu sayfa, o parçaların her birinin yanlış gidebileceği yeri gösteriyor."
+/>
+
+<Senaryo>
+**Patili Veteriner Kliniği**'nin randevu sistemi iki sunucuda çalışıyor: A birincil, B replika. Bir sabah A'nın diski arızalanıyor. Gece nöbetindeki teknisyen B'yi birincil yapıyor; randevular alınmaya devam ediyor. Öğleden sonra A tamir edilip açılıyor ve kimse ne olacağını düşünmemiş.
+</Senaryo>
+
+<Komut id="26.3/kur" title="A birincil, B replika" caption="pg_is_in_recovery() rolleri söylüyor: B kurtarma modunda, yani replika." />
+
+A'ya `wal_keep_size = '128MB'` eklendi; nedenini sayfanın sonunda, pg_rewind'da göreceğiz.
+
+## Birincil çöküyor
+
+<Komut id="26.3/cokme" title="A gitti, B salt okunur" caption="A'ya bağlanılamıyor; B okumaya açık ama yazmayı reddediyor." />
+
+`-m immediate` (18.5) bir çökmeyi taklit ediyor. A'ya bağlanmaya çalışan psql'in hata mesajından yalnızca sebebi `grep -o` ile alıyoruz: socket dosyası yok, çünkü sunucu yok. B'de veriler duruyor ama B hâlâ bir replikadır; randevu eklenemiyor.
+
+## Replikayı terfi ettirmek
+
+<Komut id="26.3/terfi" title="SELECT pg_promote()" caption="B kurtarmayı bitirdi, timeline 2'ye geçti ve yazmaya açıldı." />
+
+**pg_promote()** replikaya "kurtarmayı bitir, birincil ol" der. Varsayılan olarak terfi bitene kadar (en çok 60 saniye) bekler ve `t` döner. Aynı işi kabukta `pg_ctl promote -D veri_dizini` yapar. Terfiden sonra:
+
+- `standby.signal` silinir; sunucu yeniden başlatılsa da birincil kalır.
+- Sunucu **yeni bir timeline**'a geçer: 1'den 2'ye (25.3.5). Bundan sonra yazdığı WAL'ın adı `00000002...` ile başlar ve `00000002.history` dosyası, timeline 2'nin timeline 1'den hangi noktada ayrıldığını kaydeder.
+- Log sırayla yeni timeline'ı, kurtarmanın bittiğini ve yazmaya açıldığını söyler.
+
+Asenkron replikasyonda A'nın çökmeden hemen önce onayladığı işlemler B'ye ulaşmamış olabilir; terfiden sonra bunlar kaybolmuş sayılır. Kaybın sıfır olması gerekiyorsa replika senkron olmalıdır (26.2.8).
+
+Terfi kolay kısımdı. Zor kısım şu soru: **A gerçekten öldü mü?** Ağ kopması, aşırı yük ya da donmuş bir disk, A'yı canlıyken ulaşılamaz gösterebilir. A'nın kesinlikle durduğundan emin olmadan B'yi terfi ettirmek, iki birincil demektir.
+
+## İki birincil: split brain
+
+Öğleden sonra A tamir edilip açılıyor. A'nın hiçbir şeyden haberi yok; kendini hâlâ birincil sanıyor:
+
+<Komut id="26.3/iki-birincil" title="A geri geldi" caption="İki sunucu da birincil; 3 numaralı randevu iki farklı hastaya verildi." />
+
+Uygulamanın bir kısmı hâlâ A'nın adresini kullanıyordu ve sabah 10:00 randevusunu Zeytin'e verdi. B ise aynı saati Boncuk'a vermişti. İki veritabanı aynı noktadan ayrılıp farklı yönlere gitti. Bu durumun otomatik bir birleştirmesi yoktur: hangi satırın doğru olduğuna insan karar verir ve bir taraftaki değişiklikler elle taşınır ya da atılır.
+
+<Tuzak>
+**Eski birincil hiçbir zaman kendiliğinden geri açılmamalıdır.** Split brain'in maliyeti, failover'ın kurtardığı kesintiden çok daha büyüktür: tutarsız veri, tekrarlanan siparişler, iki kez yapılan ödemeler. Korunma yolları:
+
+- **Fencing (çitleme):** terfiden önce eski birincili kesin olarak durdurmak: sunucuyu kapatmak, ağdan ayırmak, sanal makineyi durdurmak. "Diğerinin vurulması" anlamında STONITH da denir.
+- **Otomatik başlatmayı kapatmak:** eski birincilin servis tanımı, makine açılınca PostgreSQL'i birincil olarak başlatmamalıdır.
+- **Tek bir doğruluk kaynağı:** Patroni gibi araçlar, hangi sunucunun birincil olduğunu etcd ya da Consul gibi bir dağıtık depoda tutar. Kilidi kaybeden birincil kendini salt okunura çevirir.
+- **Uygulamanın yönlendirmesi:** uygulama sunucu adresi yerine bir sanal IP, DNS adı ya da bağlantı havuzu üzerinden bağlanmalıdır; failover'da tek bir yer değişir. libpq'da birden fazla adres ve `target_session_attrs=read-write` da kullanılabilir.
+</Tuzak>
+
+## Eski birincili geri almak
+
+Split brain'i elle temizledikten sonra A'yı B'nin replikası yapmak istiyoruz. İlk akla gelen, A'yı durdurup `standby.signal` ve B'nin adresini eklemektir:
+
+<Komut id="26.3/takip" title="A, B'yi takip etmeye çalışıyor" caption="A, timeline 2'nin ayrıldığı noktayı çoktan geçmiş; takip edemez." />
+
+Log satırını oku: timeline 2, A'nın şu anki konumundan **önce** ayrılmış. A, ayrılma noktasından sonra kendi WAL'ını yazdı (Zeytin'in randevusu ve sonraki checkpoint'ler); B'nin timeline 2'deki WAL'ını bunun üzerine oynatamaz. A bu durumda sürekli yeniden dener ve hiç ilerlemez. Örnek, satır log'a düştükten sonra A'yı durduruyor.
+
+Seçenekler: A'yı silip B'den yeni bir pg_basebackup ile kurmak (25.3.2), ya da yalnızca farklılaşan blokları geri almak: **pg_rewind**.
+
+<Komut id="26.3/rewind" title="pg_rewind ve replika olarak başlatmak" caption="A, B'yi takip ediyor; Zeytin'in kaydı gitti, Boncuk'unki geldi." />
+
+pg_rewind şöyle çalışır:
+
+1. İki sunucunun timeline geçmişini karşılaştırır ve **ayrıldıkları noktayı** bulur.
+2. A'nın o noktadan sonra yazdığı WAL'ı okuyarak A'da değişen blokları listeler.
+3. Yalnızca bu blokları ve değişen dosyaları B'den kopyalar; geri kalan veri dokunulmadan kalır.
+4. `-R` ile `standby.signal` ve B'ye bağlantı bilgisini yazar.
+
+Büyük bir veritabanında bu, yeni bir base backup'tan çok daha hızlıdır. Sonuçta A, B'nin bir kopyası olur: A'da split brain sırasında yazılan her şey **atılır**. Zeytin'in kaydı gerekliyse rewind'dan önce dışarı alınmalıdır (25.1).
+
+pg_rewind'ın gereksinimleri:
+
+- **Hedef temiz kapatılmış olmalı.** Çökmüş bir sunucu önce bir kez başlatılıp düzgün kapatılır.
+- **Veri sayfası checksum'ları ya da `wal_log_hints = on`.** PostgreSQL 18'den beri checksum'lar varsayılan olarak açık (28.2); daha eski kurulumlarda kontrol et.
+- **Ayrılma noktasından bu yana hedefin WAL'ı.** Bu örneğin ilk denemesinde A'nın pg_wal'ı checkpoint'lerde temizlenmişti ve pg_rewind `could not open file ".../pg_wal/000000010000000000000002"` hatası verdi. Örnek bu yüzden A'ya `wal_keep_size` ekliyor. Gerçek kurulumda eksik WAL arşivden alınır: `pg_rewind -c` hedefin `restore_command`'ını kullanır (25.3.1).
+
+## Planlı geçiş: switchover
+
+Bakım için rolleri değiştirmek (switchover) aynı adımların sakin halidir: önce birincil temiz kapatılır, böylece tüm WAL'ı replikaya gönderir; replika yetişince terfi ettirilir; eski birincil yeni birincilin replikası olarak başlatılır. Temiz kapatmada eski birincil ayrılma noktasını geçmediği için çoğu zaman pg_rewind bile gerekmez. Failover'ı ilk kez gerçek bir arızada denemek yerine, switchover'ı düzenli tatbikat olarak yapmak en iyi hazırlıktır.
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL yalnızca terfiyi yapar: `SELECT pg_promote()` ya da `pg_ctl promote`. Arızayı tespit etmek, eskisini durdurmak ve uygulamayı yönlendirmek senin ya da aracın işidir.
+- Terfi yeni bir timeline açar; asenkron replikada çökmeden hemen önceki işlemler kaybolabilir.
+- Eski birincil kendiliğinden geri açılırsa split brain olur; fencing, otomatik başlatmanın kapalı olması ve tek bir doğruluk kaynağı (Patroni + etcd) ile önle.
+- Ayrılma noktasını geçmiş eski birincil yeni birincili takip edemez (`forked off`); pg_rewind ile ya da yeni bir base backup ile replika yapılır.
+- pg_rewind: hedef temiz kapatılmış, checksum ya da `wal_log_hints` açık, ayrılmadan beri WAL'ı erişilebilir olmalı; hedefte ayrılmadan sonra yazılanlar atılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Birincil sunucu çöktü. Replikayı nasıl birincil yaparsın?"**
+
+"Önce birincilin gerçekten çöktüğünden ve geri gelmeyeceğinden emin olurum; gerekirse sunucusunu kapatırım. Sonra replikada SELECT pg_promote() ya da pg_ctl promote çalıştırırım. pg_is_in_recovery() false dönünce replika artık birincildir ve yazma kabul eder; yeni bir timeline'a geçtiğini log'da görürüm. Ardından uygulamanın bağlantısını yeni birincile yönlendiririm. Asenkron replikasyonda son birkaç işlemin kaybolmuş olabileceğini ekibe bildiririm. Eski birincili, temizlenmeden tekrar açmam."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Failover sonrası eski birincili tekrar replika olarak eklemek istiyorsun. Nasıl yaparsın?"**
+
+"Eski birincil, çökmeden ya da terfiden sonra yeni birincilin ayrılma noktasını geçmiş olabilir; o zaman doğrudan replika olarak başlatırsam 'new timeline forked off current database system timeline' ile takılır. İki yolum var. Küçük veritabanında silip yeni birincilden pg_basebackup -R ile kurarım. Büyük veritabanında pg_rewind kullanırım: eski birincili temiz kapatır, pg_rewind --target-pgdata ile --source-server olarak yeni birincili veririm, -R ile replika ayarlarını yazdırırım. Bunun için checksum ya da wal_log_hints açık olmalı ve ayrılmadan beri eski birincilin WAL'ı erişilebilir olmalı; yoksa -c ile arşivden okuturum. Eski birincilde ayrılmadan sonra yazılmış veri varsa rewind onu atacağı için önce gerekenleri dışarı alırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Otomatik failover kurmak istiyorsun. Neleri tasarlarsın, split brain'i nasıl önlersin?"**
+
+"Kararı tek bir sunucuya bırakmam; Patroni gibi bir aracı, etcd ya da Consul gibi en az üç düğümlü bir dağıtık depoyla kullanırım. Birincil olma hakkı depodaki süreli bir kilittir; kilidi yenileyemeyen birincil kendini kapatır ya da salt okunura çevirir, böylece ağdan kopmuş bir birincil yazmaya devam edemez. Ek olarak watchdog ya da platformun fencing mekanizmasıyla eski düğümü durdururum. Veri kaybı toleransına göre synchronous_mode kullanır ve yalnızca senkron replikanın terfi etmesine izin veririm. Uygulama sabit bir uç noktaya bağlanır: sanal IP, DNS ya da HAProxy/PgBouncer; failover'da yalnızca o değişir. Eski birincilin geri katılması için pg_rewind'ı etkinleştiririm; checksum'lar ve WAL arşivi hazır olur. Replikasyon slotlarının yeni birincilde yeniden oluşturulmasını ve mantıksal slotların senkronizasyonunu da planlarım. Hepsini düzenli switchover ve gerçek arıza tatbikatlarıyla, ölçülmüş bir kesinti süresiyle doğrularım."
+</Mulakat>
+
+<Kaynak page="warm-standby-failover.html" label="26.3 Failover" />
+
+<Gezinti id="26.3" />
