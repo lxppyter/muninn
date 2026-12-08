@@ -1,5 +1,7 @@
 import data from "@/generated/examples.json";
 import { CopyButton } from "./copy-button";
+import { CommandLines } from "./command-lines";
+import { splitCommands, withoutNotes } from "@/lib/shell-commands";
 import { PG_VERSION } from "./sql-example";
 
 // A command-line example from examples/<section>.sh, run for real inside the
@@ -36,19 +38,12 @@ export function Komut({ id, title, caption }: { id: string; title?: string; capt
       <div className="relative border-b border-rule">
         <div className="flex items-center justify-between px-4 pt-3 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
           <span>
-            <span className="text-signal">●</span> Komut{title ? ` · ${title}` : ""}
+            <span className="text-signal">●</span> Komut
+            {title && <span className="ml-2 tracking-normal normal-case text-[12px] text-pale">{title}</span>}
           </span>
-          <CopyButton text={ex.command} />
+          <CopyButton text={withoutNotes(ex.command)} label="Tümünü kopyala" />
         </div>
-        <pre className="overflow-x-auto px-4 pt-2 pb-4 font-mono text-[13px] leading-relaxed text-pale">
-          {ex.command.split("\n").map((line, i, all) => (
-            <span key={i}>
-              {i === 0 || !all[i - 1].endsWith("\\") ? <span className="text-muted select-none">$ </span> : "  "}
-              {line}
-              {"\n"}
-            </span>
-          ))}
-        </pre>
+        <CommandLines commands={splitCommands(ex.command)} />
       </div>
 
       <div className="bg-[#0f1013] px-4 py-3">

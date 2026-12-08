@@ -61,10 +61,11 @@ export function Sidebar() {
     });
 
   return (
-    <nav ref={nav} className="space-y-8 text-sm">
+    <nav ref={nav} className="space-y-4 text-sm">
       {PARTS.map((part) => (
         <div key={part.id}>
-          <div className="mb-3 font-mono text-[10.5px] tracking-[0.2em] uppercase text-muted">
+          {/* The part title stays at the top while its chapters scroll under it. */}
+          <div className="sticky top-0 z-10 mb-1 bg-ground pt-5 pb-2 font-mono text-[10.5px] tracking-[0.2em] uppercase text-muted">
             Kısım {part.id} · {part.tr}
           </div>
           <ul className="space-y-0.5">
@@ -86,7 +87,7 @@ export function Sidebar() {
                       aria-expanded={isOpen}
                       title={ch.title}
                       className={`flex w-full gap-2 py-1 text-left hover:text-white ${
-                        current === ch.no ? "text-white" : "text-pale"
+                        current === ch.no ? "-mx-2 rounded bg-raised-2 px-2 text-white" : "text-pale"
                       }`}
                     >
                       {head}

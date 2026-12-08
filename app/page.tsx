@@ -151,6 +151,17 @@ export default function Home() {
           </div>
         </section>
       ))}
+
+      {/* Only the home page has a footer: on lesson pages it covered the
+          bottom of the fixed chapter menu. */}
+      <footer className="mt-20 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-3 border-t border-rule pt-8">
+        <div className="font-mono text-[11px] tracking-[0.12em] text-muted uppercase">
+          İçerik PostgreSQL 19 resmi dokümanını izler · Bütün sorgu çıktıları gerçek bir PostgreSQL 19 sunucusundan alınmıştır
+        </div>
+        <div lang="en" className="font-serif text-[15px] text-pale italic">
+          Just the source. <span className="font-mono text-[11px] tracking-[0.12em] text-muted not-italic uppercase">· lxppyter</span>
+        </div>
+      </footer>
     </div>
   );
 }

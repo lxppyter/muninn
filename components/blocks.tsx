@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
 import { DOCS_BASE } from "@/lib/toc";
 
+// Labels are uppercased by CSS with lang="tr", which turns an English or SQL
+// "i" into "İ" (JUNİOR, JİT). So only the fixed Turkish label is uppercased;
+// a free-form title is shown as written, and English words carry lang="en".
 function Box({
   label,
+  title,
   icon,
   tone,
   children,
 }: {
-  label: string;
+  label: ReactNode;
+  title?: string;
   icon: string;
   tone: "signal" | "pale" | "amber" | "green";
   children: ReactNode;
@@ -26,8 +31,11 @@ function Box({
   } as const;
   return (
     <aside className={`my-8 rounded-lg border p-5 ${tones[tone]}`}>
-      <div className={`mb-2 font-mono text-[11px] tracking-[0.18em] uppercase ${labelTone[tone]}`}>
-        {icon} {label}
+      <div className={`mb-2 font-mono text-[11px] ${labelTone[tone]}`}>
+        <span className="tracking-[0.18em] uppercase">
+          {icon} {label}
+        </span>
+        {title && <span className="ml-2 text-[12.5px] text-pale">{title}</span>}
       </div>
       <div className="prose-lesson text-[1rem] [&>*+*]:mt-3">{children}</div>
     </aside>
@@ -42,8 +50,9 @@ export const Senaryo = ({ children }: { children: ReactNode }) => (
 );
 
 /** An analogy or picture to hold in your head. */
+// Pages write titles as "Zihnindeki resim: huni"; the part after the colon is the title.
 export const Zihin = ({ children, title = "Zihnindeki resim" }: { children: ReactNode; title?: string }) => (
-  <Box label={title} icon="◎" tone="green">
+  <Box label="Zihnindeki resim" title={title.replace(/^Zihnindeki resim:?\s*/, "") || undefined} icon="◎" tone="green">
     {children}
   </Box>
 );
@@ -67,7 +76,19 @@ export const Ozet = ({ children }: { children: ReactNode }) => (
 // (troubleshooting) and senior (design and trade-offs).
 const SEVIYE = { junior: "Junior", mid: "Mid", senior: "Senior" } as const;
 export const Mulakat = ({ seviye, children }: { seviye?: keyof typeof SEVIYE; children: ReactNode }) => (
-  <Box label={seviye ? `Mülakatta · ${SEVIYE[seviye]}` : "Mülakatta"} icon="🎤" tone="pale">
+  <Box
+    label={
+      seviye ? (
+        <>
+          Mülakatta · <span lang="en">{SEVIYE[seviye]}</span>
+        </>
+      ) : (
+        "Mülakatta"
+      )
+    }
+    icon="🎤"
+    tone="pale"
+  >
     {children}
   </Box>
 );
@@ -82,17 +103,18 @@ export function Kaynak({ page, anchor, label }: { page: string; anchor?: string;
       rel="noreferrer"
       className="not-prose my-4 inline-flex items-center gap-2 rounded border border-rule bg-raised px-3 py-1.5 font-mono text-[11px] tracking-[0.14em] text-muted uppercase no-underline hover:border-signal hover:text-pale"
     >
-      <span className="text-signal">§</span> Resmi doküman: {label} ↗
+      <span className="text-signal">§</span> Resmi doküman: <span lang="en">{label}</span> ↗
     </a>
   );
 }
 
 // A deep-dive block: goes one step beyond the main explanation.
-export function Derin({ title = "Derine in", children }: { title?: string; children: ReactNode }) {
+export function Derin({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <aside className="my-8 rounded-lg border border-dashed border-rule bg-raised/60 p-5">
-      <div className="mb-2 font-mono text-[11px] tracking-[0.18em] uppercase text-signal">
-        ⌁ {title}
+      <div className="mb-2 font-mono text-[11px] text-signal">
+        <span className="tracking-[0.18em] uppercase">⌁ Derine in</span>
+        {title && <span className="ml-2 text-[12.5px] text-pale">{title}</span>}
       </div>
       <div className="prose-lesson text-[0.98rem] [&>*+*]:mt-3">{children}</div>
     </aside>

@@ -209,7 +209,8 @@ export function Sql({
         <div className="relative border-b border-rule">
           <div className="flex items-center justify-between px-4 pt-3 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
             <span>
-              <span className="text-signal">●</span> Sorgu{title ? ` · ${title}` : ""}
+              <span className="text-signal">●</span> Sorgu
+              {title && <span className="ml-2 tracking-normal normal-case text-[12px] text-pale">{title}</span>}
               {steps && <span className="ml-2 rounded border border-rule px-1.5 py-0.5 text-[9.5px] text-pale">tek tek çalıştırıldı</span>}
             </span>
             <CopyButton text={ex.sql} />

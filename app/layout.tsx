@@ -48,24 +48,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           </header>
 
-          {/* The sidebar floats over a fixed strip on the left. The content keeps
-              that strip free whether the sidebar is open or not, so opening or
-              closing it never moves the text. */}
-          <aside className="site-sidebar fixed top-16 bottom-0 left-0 z-30 hidden w-72 overflow-y-auto border-r border-rule bg-ground px-5 py-8 lg:block">
+          {/* The sidebar is fixed on the left and the content leaves room for it.
+              When the reader hides it, that room goes too (see globals.css), so
+              the centered content moves to the middle of the screen. */}
+          <aside className="site-sidebar fixed top-16 bottom-0 left-0 z-30 hidden w-72 overflow-y-auto border-r border-rule bg-ground px-5 pb-8 lg:block">
             <Sidebar />
           </aside>
-          <main className="min-w-0 lg:pl-72">{children}</main>
-
-          <footer className="relative z-40 border-t border-rule bg-ground lg:pl-72">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-3 px-5 py-8">
-              <div className="font-mono text-[11px] tracking-[0.12em] text-muted uppercase">
-                İçerik PostgreSQL 19 resmi dokümanını izler · Bütün sorgu çıktıları gerçek bir PostgreSQL 19 sunucusundan alınmıştır
-              </div>
-              <div className="font-serif text-[15px] text-pale italic">
-                Just the source. <span className="font-mono text-[11px] tracking-[0.12em] text-muted not-italic uppercase">· lxppyter</span>
-              </div>
-            </div>
-          </footer>
+          <main className="site-main min-w-0 lg:pl-72">{children}</main>
       </body>
     </html>
   );
