@@ -1,0 +1,100 @@
+export const metadata = {
+  title: "24.1.6 Autovacuum",
+  description: "Autovacuum: launcher ve işçiler, vakum eşiği (50 + 0,2 × satır sayısı) ve analiz eşiği, PostgreSQL 19'daki pg_stat_autovacuum_scores ile eşiğe ne kadar kalındığını görmek, tablo başına autovacuum_vacuum_scale_factor, log_autovacuum_min_duration ile log satırı, maliyet gecikmesi, pg_stat_activity ve pg_stat_progress_vacuum'da çalışan işçi, autovacuum'un iptal edilmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="24.1.6"
+  lead="Önceki dört sayfada VACUUM ve ANALYZE'ı hep elle çalıştırdık. Gerçek bir sunucuda bu işi autovacuum yapar: tabloları izler, eşiği geçenleri sırayla vakumlar ve analiz eder. Bu sayfa, autovacuum'un bir tabloya ne zaman uğrayacağına nasıl karar verdiğini, büyük tablolarda bu kararın neden geç kaldığını ve çalışırken onu nasıl izleyeceğini gösteriyor."
+/>
+
+<Senaryo>
+**Martı Otel**'in rezervasyon tablosunda iptaller ve değişiklikler gün boyu sürüyor. Ekip autovacuum'un açık olduğunu biliyor ama tablonun ne zaman vakumlanacağını, neden bazen hiç vakumlanmıyor gibi göründüğünü anlamak istiyor.
+</Senaryo>
+
+Autovacuum iki parçadan oluşur. **Launcher** (başlatıcı) sürekli çalışır ve her veritabanına `autovacuum_naptime` aralıkla bir **işçi** (worker) gönderir. İşçi o veritabanındaki tabloları tek tek kontrol eder, eşiği geçenleri vakumlar ya da analiz eder. Aynı anda en fazla `autovacuum_max_workers` işçi çalışır.
+
+Örnek önce `autovacuum = off` ile başlıyor; böylece eşikleri autovacuum araya girmeden adım adım görebiliyoruz.
+
+<Komut id="24.1.6/kur" title="10.000 rezervasyon ve varsayılan ayarlar" caption="naptime 60 saniye, en fazla 3 işçi; eşik ayarları aşağıda." />
+
+| Ayar | Varsayılan | Anlamı |
+|---|---|---|
+| autovacuum_vacuum_threshold + scale_factor | 50 + 0,2 | Vakum eşiği: 50 + 0,2 × satır sayısı kadar ölü satır |
+| autovacuum_analyze_threshold + scale_factor | 50 + 0,1 | Analiz eşiği: 50 + 0,1 × satır sayısı kadar değişiklik |
+| autovacuum_vacuum_insert_threshold | 1000 | Yalnızca ekleme yapılan tablolar için ayrı vakum eşiği (24.1.4) |
+
+10.000 satırlık bu tabloda vakum eşiği 50 + 0,2 × 10.000 = **2.050** ölü satırdır. Ölü satır sayısı (`n_dead_tup`) bunu geçince, sıradaki işçi tabloyu vakumlar.
+
+## Eşiği görmek: pg_stat_autovacuum_scores
+
+PostgreSQL 19 yeni bir görünüm getirdi: `pg_stat_autovacuum_scores`. Her tablo için autovacuum'un hesapladığı puanları gösterir. `vacuum_score`, ölü satır sayısının vakum eşiğine oranıdır: 1'in altı "henüz değil", 1 ve üstü "eşik geçildi" demektir.
+
+<Komut id="24.1.6/esik-alti" title="1.000 rezervasyon iptal" caption="1.000 / 2.050 = 0,49: eşiğin yarısı." />
+
+<Komut id="24.1.6/esik-ustu" title="1.500 iptal daha" caption="2.500 / 2.050 = 1,22: eşik geçildi." />
+
+Görünüm ayrıca `xid_score` (wraparound yaşı, 24.1.5), `vacuum_insert_score` ve `analyze_score` kolonlarını verir. Toplam `score`, autovacuum'un tabloları hangi sırayla işleyeceğini belirler; `autovacuum_*_score_weight` ayarları bu puanların ağırlığını değiştirir. Örneklerde yalnızca `vacuum_score` yazdırılıyor.
+
+## Büyük tablolarda eşik geç kalır
+
+%20 küçük bir tabloda makul, büyük bir tabloda çok fazladır: 100 milyon satırlık bir tablo, 20 milyon ölü satır birikmeden vakumlanmaz. Bu yüzden büyük ve sık değişen tablolar için eşik **tablo başına** küçültülür:
+
+<Komut id="24.1.6/tablo" title="misafirler: scale_factor 0,01" caption="Aynı 300 ölü satır; eşik 2.050'den 150'ye indi, puan 0,15'ten 2'ye çıktı." />
+
+`ALTER TABLE ... SET (autovacuum_vacuum_scale_factor = 0.01)` yalnızca o tabloyu etkiler; `\d+ misafirler` ve `pg_class.reloptions` ayarı gösterir. Aynı şekilde `autovacuum_vacuum_threshold`, maliyet ayarları ve `autovacuum_enabled` da tablo başına verilebilir. Tüm tablolar için üst sınırı `autovacuum_vacuum_max_threshold` (varsayılan 100 milyon) koyar: eşik ne hesaplanırsa hesaplansın bundan büyük olamaz.
+
+## Autovacuum açılınca
+
+<Komut id="24.1.6/calisir" title="autovacuum = on, naptime 1 saniye" caption="İki tablo da kendiliğinden vakumlandı ve analiz edildi; log'da her vakumun satırı var." />
+
+Örnek autovacuum'u `ALTER SYSTEM` ile açıyor ve `pg_reload_conf()` ile yeniden başlatmadan uyguluyor. `autovacuum_naptime` 1 saniyeye, `log_autovacuum_min_duration` 0'a indirildi: her autovacuum çalışması log'a yazılır. Varsayılanı 10 dakikadır, yani yalnızca 10 dakikadan uzun süren çalışmalar loglanır. PostgreSQL 19'da otomatik analizler için ayrı bir `log_autoanalyze_min_duration` ayarı da var.
+
+Log satırının devamında taranan sayfalar, temizlenen satırlar, WAL ve süre bilgisi vardır; örnek yalnızca ilk kısmı alıyor. `pg_stat_user_tables`'taki `autovacuum_count` ve `autoanalyze_count` her tablo için kaç kez çalıştığını sayar.
+
+## Çalışan işçiyi izlemek
+
+Autovacuum, kullanıcı sorgularını yavaşlatmamak için kendini frenler: belirli miktarda iş yaptıktan sonra (`autovacuum_vacuum_cost_limit`) kısa bir süre uyur (`autovacuum_vacuum_cost_delay`, varsayılan 2 ms). Örnek, işçiyi yakalayabilmek için yeni bir tabloda bu freni çok sıkı tutuyor:
+
+<Komut id="24.1.6/izleme" title="Yavaş bir autovacuum ve iptali" caption="İşçi pg_stat_activity'de ve pg_stat_progress_vacuum'da görünüyor; iptal edilince log'a ERROR yazıldı." />
+
+- **pg_stat_activity:** `backend_type` `autovacuum worker`; `query` kolonunda ne yaptığı yazar (`autovacuum: VACUUM ANALYZE public.konaklamalar`). Wraparound için çalışan bir işçide sonda `(to prevent wraparound)` yazar.
+- **pg_stat_progress_vacuum:** hangi tablo, kaç sayfa, hangi aşamada. Örnek yalnızca tabloyu ve toplam sayfa sayısını yazdırıyor; taranan blok her çalıştırmada değişiyor, bu yüzden log satırında `…` ile maskelendi.
+
+`pg_cancel_backend` autovacuum'u durdurur ama sorunu çözmez: tablo eşiğin üstünde kaldığı için işçi bir sonraki turda geri gelir. Autovacuum, tabloda çakışan bir kilit isteyen bir komut (örneğin bir `ALTER TABLE`) geldiğinde de kendiliğinden iptal edilir; wraparound için çalışıyorsa edilmez.
+
+<Tuzak>
+**Autovacuum'u "sunucuyu yavaşlatıyor" diye kapatmak ya da tablo başına `autovacuum_enabled = false` yapmak.** Ölü satırlar birikir, tablo şişer (24.1.2), istatistikler eskir (24.1.3), index-only scan tabloya gider (24.1.4) ve wraparound vakumu yine de gelir, üstelik en kötü anda ve çok daha büyük bir iş olarak (24.1.5). Autovacuum yetişemiyorsa doğru yön tersidir: büyük tablolarda eşiği düşür, maliyet sınırını yükselt, gerekirse `autovacuum_max_workers`'ı artır. Az ve sık vakum, seyrek ve dev vakumdan her zaman ucuzdur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Vakum eşiği `autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor × satır sayısı`; varsayılanla %20 ölü satır.
+- PostgreSQL 19'da `pg_stat_autovacuum_scores`, her tablonun eşiğe oranını gösterir; 1 ve üstü "sırada" demektir.
+- Büyük ve sık değişen tablolarda scale factor'ü tablo başına küçült: `ALTER TABLE ... SET (autovacuum_vacuum_scale_factor = ...)`.
+- `log_autovacuum_min_duration = 0` her çalışmayı loglar; çalışan işçi `pg_stat_activity` ve `pg_stat_progress_vacuum`'da görünür.
+- Autovacuum'u kapatma; yetişemiyorsa daha sık ve daha hızlı çalışmasını sağla.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Autovacuum bir tabloyu ne zaman vakumlar?"**
+
+"Tablodaki ölü satır sayısı vakum eşiğini geçince. Eşik autovacuum_vacuum_threshold artı autovacuum_vacuum_scale_factor çarpı tablonun satır sayısıdır; varsayılanla 50 artı satırların yüzde 20'si. Ölü satır sayısını pg_stat_user_tables'taki n_dead_tup'tan görürüm. Launcher her veritabanına autovacuum_naptime aralıkla bir işçi gönderir, işçi eşiği geçen tabloları vakumlar. Analiz için de benzer, ayrı bir eşik var. PostgreSQL 19'da pg_stat_autovacuum_scores görünümü bir tablonun eşiğe ne kadar yaklaştığını doğrudan gösterir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"500 milyon satırlık bir tablo şişiyor ama autovacuum ona nadiren uğruyor. Ne yaparsın?"**
+
+"Varsayılan yüzde 20 eşikle bu tablo yaklaşık 100 milyon ölü satır biriktirmeden vakumlanmaz. Gerçi autovacuum_vacuum_max_threshold eşiği 100 milyonla sınırlar ama bu da büyük tablo için çok fazladır. Tablo başına autovacuum_vacuum_scale_factor'ü 0,01 ya da daha altına çekerim veya scale factor'ü 0 yapıp sabit bir autovacuum_vacuum_threshold veririm. Ardından vakumun yetişip yetişmediğine bakarım: log_autovacuum_min_duration ile süreleri loglar, pg_stat_progress_vacuum ile çalışmayı izlerim. Vakum yavaşsa tablo için maliyet sınırını yükseltirim. Zaten oluşmuş şişkinlik vakumla dosyadan çıkmaz; gerekirse bakım penceresinde REPACK ya da pg_repack planlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüzlerce tablosu olan yoğun bir sistemde autovacuum stratejini nasıl kurarsın?"**
+
+"Varsayılanlarla başlamam. Önce iş yükünü sınıflarım: küçük ve sık değişen tablolar, büyük ve sık güncellenen tablolar, yalnızca ekleme yapılan tablolar ve neredeyse hiç değişmeyen arşivler. Büyük tablolara tablo başına düşük scale factor ve gerekirse daha yüksek maliyet sınırı veririm. Ekleme yapılan tablolarda insert eşiğinin çalıştığını ve sayfaların zamanında dondurulduğunu kontrol ederim. Genel autovacuum_vacuum_cost_limit'i disk kapasitesine göre yükseltirim; limit işçiler arasında paylaşıldığı için yalnızca autovacuum_max_workers'ı artırmak her işçiyi yavaşlatabilir. İzlemede pg_stat_autovacuum_scores ile eşiği aşmış ama işlenmemiş tabloları, n_dead_tup oranını, age(relfrozenxid)'i ve log'daki süreleri takip ederim. Sürekli iptal edilen autovacuum'lar için log'daki 'canceling autovacuum task' satırlarını ve kilit çakışmasına yol açan DDL'leri izlerim. Uzun açık işlemleri ise idle_in_transaction_session_timeout ile sınırlarım, çünkü onlar varken hiçbir vakum ölü satırı silemez."
+</Mulakat>
+
+<Kaynak page="routine-vacuuming.html#AUTOVACUUM" label="24.1.6 The Autovacuum Daemon" />
+
+<Gezinti id="24.1.6" />

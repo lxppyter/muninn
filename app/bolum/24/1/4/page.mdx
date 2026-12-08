@@ -1,0 +1,94 @@
+export const metadata = {
+  title: "24.1.4 Visibility Map",
+  description: "Visibility map'i güncel tutmak: her tablo sayfası için all-visible ve all-frozen bitleri, pg_visibility_map_summary ile görmek, index-only scan'in Heap Fetches sayısı, VACUUM'un bitleri koyması, UPDATE'in dokunduğu sayfaların bitini silmesi, VACUUM'un all-visible sayfaları atlaması ve VACUUM FREEZE ile all-frozen; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="24.1.4"
+  lead="VACUUM'un ölü satırları temizlemek ve istatistik toplamaktan başka bir işi daha var: her tablo için küçük bir harita tutmak. Bu harita, hangi sayfalardaki her satırın tüm işlemlere görünür olduğunu söyler. İki şey ona güvenir: index-only scan tabloya gitmeden cevap vermek için, VACUUM da işi olmayan sayfaları atlamak için."
+/>
+
+<Senaryo>
+**Sayfa Kitapçısı**'nın 100.000 kitaplık kataloğunda stok raporu yalnızca kitap numaralarını okuyor ve primary key indeksiyle cevaplanabiliyor. Ekip, raporun bazen indeksten, bazen de tablodan okuduğunu fark etti ve nedenini merak ediyor.
+</Senaryo>
+
+**Visibility map** (görünürlük haritası) tablonun ana dosyasının yanında, `_vm` ekli ayrı bir dosyada tutulur. Her tablo sayfası için iki bit vardır:
+
+- **all-visible:** sayfadaki her satır, tüm mevcut ve gelecekteki işlemlere görünür; sayfada ölü satır yok.
+- **all-frozen:** sayfadaki her satır ayrıca dondurulmuş; transaction ID wraparound'a (24.1.5) karşı bu sayfa için yapılacak iş kalmamış.
+
+Sayfa başına yalnızca iki bit olduğu için harita tablonun kendisinden çok küçüktür ve kolayca bellekte kalır. Haritayı görmek için `pg_visibility` eklentisi kullanılıyor; contrib ile gelir.
+
+Örnekler yine `autovacuum = off` olan bir deneme kümesinde çalışıyor.
+
+<Komut id="24.1.4/kur" title="100.000 kitap" caption="637 sayfa; hiçbiri all-visible değil." />
+
+Yeni yüklenen tabloda hiçbir sayfa işaretli değil: satırları yazan işlem, bitleri koymaz.
+
+## Index-only scan ve Heap Fetches
+
+Index-only scan, sorgunun istediği kolonların hepsi indekste olduğunda tabloya gitmeden cevap verir (11.9). Ama indeks satırın görünürlüğünü bilmez. Bu yüzden her indeks girdisi için satırın sayfasına bakar: sayfa all-visible ise tabloya gitmez; değilse gidip satırın görünür olup olmadığını kontrol eder. **Heap Fetches** bu gidişlerin sayısıdır.
+
+Örnekler planlayıcıyı index-only scan'e zorlamak için `enable_seqscan` ve `enable_bitmapscan`'ı kapatıyor; bunlar yalnızca o oturumu etkiler.
+
+<Komut id="24.1.4/once" title="İlk okuma, VACUUM'dan önce" caption="İlk sorgu 128 kez tabloya gitti; sonra 128 sayfa all-visible oldu ve ikinci sorgu hiç gitmedi." />
+
+Bu sonuç PostgreSQL 19'da ilginç: VACUUM çalışmadan, yalnızca okuyan sorgu sayfaları all-visible yaptı. İlk sorguda her sayfa için bir kez tabloya gidildi (sayfanın ilk satırı); bu okuma sırasında sayfa işaretlendi ve aynı sayfadaki sonraki satırlar için tabloya gerek kalmadı. İkinci sorguda `Heap Fetches: 0`. Okunmayan sayfalar ise hâlâ işaretsiz: haritanın tamamını VACUUM doldurur.
+
+## VACUUM bitleri koyar
+
+<Komut id="24.1.4/vacuum" title="VACUUM kitaplar" caption="637 sayfanın hepsi all-visible; index-only scan tabloya hiç gitmiyor." />
+
+## Değişiklik biti siler
+
+<Komut id="24.1.4/guncelle" title="İlk 3.000 kitabın stoku güncellendi" caption="Dokunulan sayfaların biti silindi; Heap Fetches 3.167'ye çıktı." />
+
+Bir sayfadaki herhangi bir satırı değiştiren her INSERT, UPDATE ya da DELETE o sayfanın bitlerini siler; çünkü artık sayfada eski ya da henüz herkese görünmeyen bir satır sürümü vardır. UPDATE'in yazdığı yeni sürümler de tablonun sonundaki yeni sayfalara gitti; onlar da işaretsiz. Sık güncellenen bir tabloda index-only scan bu yüzden "index-only" olmaktan çıkar: harita, ancak VACUUM'un uğradığı kadar günceldir.
+
+## VACUUM işaretli sayfaları atlar
+
+<Komut id="24.1.4/atlama" title="VACUUM (VERBOSE)" caption="657 sayfanın yalnızca 21'i tarandı (%3,2)." />
+
+VACUUM, all-visible sayfalarda temizlenecek ölü satır olmadığını bilir ve onları okumaz. Büyük ama az değişen bir tabloda bu, vakumun saatler yerine saniyeler sürmesi demektir. Bu çalıştırma taradığı sayfaların bir kısmını fırsat bulmuşken dondurdu da (`all_frozen` 19). `eagerly scanned`, VACUUM'un dondurma için fazladan taradığı all-visible sayfaların sayısıdır.
+
+## all-frozen
+
+<Komut id="24.1.4/freeze" title="VACUUM (FREEZE)" caption="Tüm sayfalar tarandı ve hepsi all-frozen oldu." />
+
+`FREEZE` (ya da agresif bir vakum, 24.1.5) all-visible sayfaları atlamaz, çünkü onların satırlarını da dondurması gerekir. Atlayabildiği tek sayfalar all-frozen olanlardır. Dondurulmuş sayfalar, bir sonraki wraparound vakumunda hiç okunmaz; çok büyük ve artık değişmeyen tablolarda (eski yılların arşivi gibi) bu fark çok büyüktür.
+
+<Tuzak>
+**Index-only scan planı görüp tablonun okunmadığını sanmak.** EXPLAIN'de `Index Only Scan` yazması, tabloya hiç gidilmediği anlamına gelmez. Asıl ölçü `EXPLAIN ANALYZE` çıktısındaki `Heap Fetches`'tır. Sık yazılan bir tabloda bu sayı satır sayısına yaklaşabilir; o zaman sorgu normal bir index scan kadar, hatta ondan fazla iş yapar. Çözüm, tablonun daha sık vakumlanmasıdır (24.1.6'daki tablo başına autovacuum ayarları).
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Visibility map her sayfa için iki bit tutar: all-visible (ölü satır yok, hepsi görünür) ve all-frozen (hepsi ayrıca dondurulmuş).
+- Bitleri VACUUM koyar; satırı değiştiren her işlem dokunduğu sayfanın bitini siler. PostgreSQL 19'da okuyan sorgu da sayfayı all-visible yapabildi.
+- Index-only scan yalnızca all-visible sayfalarda tabloya gitmez; gerçek maliyeti `Heap Fetches` gösterir.
+- VACUUM all-visible sayfaları atlar, agresif vakum ve FREEZE ise yalnızca all-frozen sayfaları atlar.
+- Haritayı `pg_visibility` eklentisindeki `pg_visibility_map_summary` ile görürsün.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Visibility map nedir ve ne işe yarar?"**
+
+"Her tablo için tutulan küçük bir haritadır; tablonun her sayfası için iki bit vardır. all-visible biti, sayfadaki tüm satırların herkese görünür olduğunu ve ölü satır olmadığını söyler. all-frozen biti satırların ayrıca dondurulduğunu söyler. Bitleri VACUUM koyar, sayfada bir satır değişince bitler silinir. İki şey ona güvenir: index-only scan, all-visible sayfalar için tabloya gitmeden cevap verir; VACUUM da all-visible sayfaları atlayarak daha az okur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Planda Index Only Scan var ama sorgu beklenenden yavaş. Nasıl incelersin?"**
+
+"EXPLAIN (ANALYZE, BUFFERS) ile çalıştırıp Heap Fetches sayısına bakarım. Bu sayı yüksekse, index-only scan sayfaların çoğu için yine tabloya gidiyordur; çünkü o sayfalar all-visible değildir. pg_stat_user_tables'ta tablonun son vakum zamanına ve n_dead_tup ile n_mod_since_analyze'a, pg_visibility_map_summary ile de kaç sayfanın işaretli olduğuna bakarım. Tablo sık yazılıyorsa VACUUM çalıştırırım ve tablo için autovacuum eşiklerini düşürürüm. Yazmaların hiç durmadığı sıcak sayfalarda index-only scan'den çok şey beklememek gerektiğini de bilirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok büyük, yalnızca ekleme yapılan bir log tablon var. Visibility map açısından neye dikkat edersin?"**
+
+"Yalnızca ekleme yapılan tabloda ölü satır oluşmaz; eski sürümlerde autovacuum böyle bir tabloyu ölü satır eşiğine göre hiç tetiklemezdi, bu yüzden yeni sayfalar işaretsiz kalır, index-only scan'ler tabloya gider ve sonunda devasa bir wraparound vakumu bütün tabloyu okumak zorunda kalırdı. Artık autovacuum ekleme sayısına göre de tetiklenir; ben yine de tablo başına ekleme eşiğini kontrol ederim. Amaç, sayfaların yazıldıktan kısa süre sonra all-visible ve mümkünse all-frozen olmasıdır; böylece sonraki vakumlar o sayfaları hiç okumaz. pg_visibility_map_summary ile işaretli sayfa oranını, VACUUM VERBOSE ile taranan sayfa yüzdesini izlerim. Tablo bölümlenmişse eski bölümleri bir kez VACUUM FREEZE ile dondururum; o bölümler bir daha neredeyse hiç vakum maliyeti çıkarmaz."
+</Mulakat>
+
+<Kaynak page="routine-vacuuming.html#VACUUM-FOR-VISIBILITY-MAP" label="24.1.4 Updating the Visibility Map" />
+
+<Gezinti id="24.1.4" />

@@ -1,0 +1,123 @@
+export const metadata = {
+  title: "29.2 Abonelik",
+  description: "Mantıksal replikasyonda abonelik: REPLICATION ve SELECT yetkili bir rol, pg_hba.conf'ta mantıksal bağlantının hangi satırla eşleştiği, şemanın pg_dump --schema-only ile taşınması, CREATE SUBSCRIPTION ve ilk kopya (pg_subscription_rel), yayıncıdaki mantıksal slot ve walsender, subconninfo'da görünen parola, yalnızca yayıncıda eklenen kolonun replikasyonu durdurması, yeni tablo için REFRESH PUBLICATION, devre dışı aboneliğin WAL tutması ve DROP SUBSCRIPTION; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="29.2"
+  lead="Abonelik (subscription), hedef sunucuda bir veya daha fazla yayına bağlanan nesnedir. Oluşturulduğunda yayıncıda bir mantıksal slot açar, tabloların mevcut verisini kopyalar ve ardından değişiklikleri sürekli uygular. 29.1'de tek komutla kurduğumuz aboneliği bu sayfada üretimdeki haliyle kuruyoruz: yetkiler, şema, durum ve bakım."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun analiz ekibi, raporlarını ayrı bir sunucuda çalıştırmak istiyor; ama o sunucuda kendi özet tablolarını da oluşturacaklar. Fiziksel replika salt okunur olduğu için işe yaramıyor (26.4). Merkezdeki gönderi tablosu mantıksal replikasyonla rapor sunucusuna aktarılacak.
+</Senaryo>
+
+## Yayıncıyı hazırlamak
+
+<Komut id="29.2/kur" title="Rol, yetki, yayın ve pg_hba.conf" caption="TCP bağlantıları için scram-sha-256; yerel socket postgres için trust." />
+
+Yayıncı tarafta abonenin bağlanacağı rol için:
+
+- **REPLICATION özelliği ve LOGIN:** mantıksal replikasyon bağlantısı bir WAL göndericisi (walsender) başlatır.
+- **SELECT yetkisi:** ilk kopya, tabloları normal bir sorguyla okur. Yayına eklenen her yeni tablo için de verilmelidir.
+- **pg_hba.conf satırı:** dikkat, `replication` anahtar kelimesi yalnızca **fiziksel** replikasyon bağlantılarıyla eşleşir (26.2.5). Mantıksal bağlantı belirli bir veritabanına bağlanır ve o veritabanının satırıyla eşleşir; burada `host all all 127.0.0.1/32 scram-sha-256`.
+
+Örnek `sed` ile `host` satırlarının sonundaki `trust`'ı `scram-sha-256`'ya çeviriyor (`\(.*\)` satırın ortasını yakalıyor, `\1` geri yazıyor); böylece TCP üzerinden gelen her bağlantı parola soruyor.
+
+## Aboneyi kurmak
+
+<Komut id="29.2/abone" title="Şema, CREATE SUBSCRIPTION ve ilk kopya" caption="Slot yayıncıda oluştu; tablo r (ready) durumunda, 1000 satır kopyalandı." />
+
+Adımlar:
+
+1. **Şema elle taşınır.** DDL replike edilmediği için (29.1) tablo abonede önceden var olmalı. `pg_dump --schema-only` (25.1) yayıncıdaki tanımı verir, psql abonede çalıştırır. `--no-privileges`, abonede bulunmayan `aktarim` rolüne verilen GRANT'ı dışarıda bırakıyor.
+2. **CREATE SUBSCRIPTION** yayıncıya bağlanır, adı abonelikle aynı olan bir slot oluşturur ve yayındaki her tablo için ilk kopyayı başlatır.
+3. **İlk kopya** tablo başına bir eşitleme işçisi (tablesync worker) tarafından yapılır. Durumu `pg_subscription_rel.srsubstate`'te: `i` başlıyor, `d` veri kopyalanıyor, `s`/`r` hazır. `until` döngüsü tüm tabloların `r` olmasını bekliyor.
+
+İlk kopya, kopyanın alındığı anın snapshot'ını kullanır; kopya sürerken yayıncıda yapılan değişiklikler slotta birikir ve kopya bitince uygulanır. Büyük tablolarda bu kopya saatler sürebilir ve o süre boyunca yayıncı WAL'ı tutar. Veri abonede zaten varsa (örneğin bir yedekten yüklendiyse) `WITH (copy_data = false)` ilk kopyayı atlar.
+
+## Durumu görmek
+
+<Komut id="29.2/durum" title="Slot, walsender ve abonelik" caption="Yayıncıda pgoutput eklentili mantıksal slot; abonede bağlantı bilgisi, parolasıyla birlikte." />
+
+Yayıncıda abonelik bir **mantıksal slot** (`pgoutput`, `kargo` veritabanına bağlı) ve pg_stat_replication'da `application_name`'i abonelik adı olan bir walsender olarak görünür. Abonede değişiklikleri uygulayan sürece **apply worker** denir. 26.2.6'daki slot tehlikesi burada da geçerlidir: abone gelmezse slot WAL'ı tutar.
+
+Son satıra dikkat: `subconninfo` parolayı düz metin olarak saklar. Bu kolonu yalnızca süper kullanıcılar okuyabilir, ama parola kataloğda durur ve aboneliği içeren bir `pg_dump` çıktısına da girer. Daha iyisi, parolayı bağlantı dizesine yazmamak ve abone sunucusunda postgres kullanıcısının `~/.pgpass` dosyasına koymaktır (20.5); apply worker libpq kullandığı için o dosyayı okur.
+
+## Şema değişikliği replikasyonu durdurur
+
+Merkezde gönderiyi teslim alan kişinin adı da tutulmaya başlandı:
+
+<Komut id="29.2/ddl" title="Kolon yalnızca yayıncıda eklendi" caption="Abonenin log'unda hata; 1 numaralı gönderi abonede hâlâ yolda." />
+
+Yayıncı, yeni kolonun değeriyle birlikte UPDATE'i gönderdi. Abonedeki tabloda o kolon yok; apply worker hatayla durur. Bu hata yayıncıya ya da uygulamaya hiçbir şekilde ulaşmaz: yalnızca abonenin log'unda görünür. Apply worker birkaç saniyede bir yeniden başlar ve aynı hatayı alır; bu sırada slot WAL biriktirir. Düzeltmek için kolonu abonede de ekleriz:
+
+<Komut id="29.2/ddl-duzelt" title="Kolon abonede de eklendi" caption="Apply worker yeniden başladı ve bekleyen değişikliği uyguladı." />
+
+Kural: **önce abonede, sonra yayıncıda**. Abonede fazladan bir kolon (NULL alabilen ya da varsayılanı olan) sorun değildir; eksik bir kolon replikasyonu durdurur. Kolon silmek ve tip değiştirmek gibi işlemler ters sırayla dikkatlice planlanır.
+
+## Yeni bir tablo
+
+Şube tablosu da raporlara eklenecek. Yayına eklemek yetmez:
+
+<Komut id="29.2/yeni-tablo" title="ADD TABLE ve REFRESH PUBLICATION" caption="Abonelik, yeni tabloyu ancak REFRESH'ten sonra tanıdı ve kopyaladı." />
+
+Abonelik, yayının tablo listesini oluşturulduğu anda öğrenir. Yayına sonradan eklenen tablolar için abonede `ALTER SUBSCRIPTION ... REFRESH PUBLICATION` çalıştırılmalıdır; bu, yeni tabloları listeye ekler ve ilk kopyalarını başlatır. Unutulursa hiçbir hata olmaz; tablo abonede sessizce boş kalır.
+
+## Duraklatmak ve silmek
+
+<Komut id="29.2/kapali" title="DISABLE, yayıncıda yazma, ENABLE" caption="Kapalı abonelik için slot 32 MB'tan fazla WAL tuttu; açılınca abone yetişti." />
+
+`DISABLE` apply worker'ı durdurur ama slotu silmez; yayıncı WAL'ı tutmaya devam eder (26.2.6). Bakım için kısa süreli duraklatma uygundur; uzun süre kapalı bir abonelik birincilin diskini doldurabilir. Örnekte WAL miktarı her çalıştırmada biraz değiştiği için sorgu yalnızca 32 MB'ın üstünde olup olmadığını yazdırıyor.
+
+<Komut id="29.2/sil" title="DROP SUBSCRIPTION" caption="Slot yayıncıda da silindi; abonedeki veri yerinde duruyor." />
+
+`DROP SUBSCRIPTION` yayıncıya bağlanıp slotu da siler. Yayıncıya ulaşılamıyorsa komut hata verir; o durumda önce `ALTER SUBSCRIPTION ... DISABLE` ve `SET (slot_name = NONE)` ile slot ilişkisi kesilir, abonelik silinir ve yayıncıdaki slot sonradan elle silinir. Unutulursa yayıncıda sahipsiz bir slot kalır.
+
+<Tuzak>
+**Mantıksal replikasyon sessiz kırılır.** Bu sayfadaki üç sorunun hiçbiri yayıncıda ya da uygulamada hata üretmedi:
+
+- Yayıncıda eklenen bir kolon apply worker'ı durdurdu; hata yalnızca abonenin log'unda.
+- Yayına eklenen tablo, REFRESH unutulunca abonede boş kaldı.
+- Kapalı abonelik yayıncıda WAL biriktirdi.
+
+Üçünde de yayıncıdaki slot birikmeye devam eder. Bu yüzden izleme (29.11) isteğe bağlı değildir: slot başına tutulan WAL, `pg_stat_subscription_stats`'taki hata sayaçları ve abonenin log'undaki `ERROR` satırları için uyarı kur. Şema değişikliklerini de bir prosedüre bağla: önce abonede, sonra yayıncıda; yeni tabloda yetki, yayın ve REFRESH.
+</Tuzak>
+
+## Ayarlar ve güvenlik özeti
+
+- **Yayıncı:** her abonelik bir slot ve bir walsender kullanır; ilk kopya sürerken tablo başına geçici bir slot daha. `max_replication_slots` ve `max_wal_senders` buna göre ayarlanır.
+- **Abone:** `max_logical_replication_workers` (apply ve eşitleme işçileri), `max_sync_workers_per_subscription` (aynı anda kaç tablo kopyalanacağı), `max_active_replication_origins` (abonelik sayısı).
+- **Abonelik oluşturmak:** süper kullanıcı ya da `pg_create_subscription` rolü ve veritabanında CREATE yetkisi gerekir. Değişiklikler aboneliğin sahibinin yetkileriyle uygulanır; sahibin hedef tablolara yazma yetkisi olmalıdır.
+
+## Akılda kalsın
+
+<Ozet>
+- Yayıncıda: REPLICATION + LOGIN rol, yayındaki tablolarda SELECT; pg_hba.conf'ta `replication` değil, veritabanının satırı eşleşir.
+- Abonede şema önce elle oluşturulur (`pg_dump --schema-only`); `CREATE SUBSCRIPTION` slotu açar ve ilk kopyayı yapar, durum `pg_subscription_rel`'de.
+- Şema değişikliğinde önce aboneyi, sonra yayıncıyı değiştir; eksik kolon apply worker'ı durdurur ve hata yalnızca abonenin log'unda görünür.
+- Yayına eklenen tablo için abonede `REFRESH PUBLICATION` şart; yoksa tablo sessizce boş kalır.
+- `DISABLE` slotu korur ve WAL birikir; `DROP SUBSCRIPTION` slotu da siler. Parolayı conninfo yerine `.pgpass`'te tut.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"İki PostgreSQL sunucusu arasında mantıksal replikasyon kurmanın adımları nelerdir?"**
+
+"Yayıncıda REPLICATION özellikli bir rol oluşturur, replike edilecek tablolarda SELECT yetkisi veririm ve pg_hba.conf'ta bu rolün o veritabanına bağlanabildiğinden emin olurum. CREATE PUBLICATION ile tabloları yayına eklerim. Abonede tabloları aynı yapıda oluştururum, genellikle pg_dump --schema-only ile. Sonra CREATE SUBSCRIPTION ile bağlantı bilgisini ve yayın adını veririm; bu, yayıncıda bir slot açar ve mevcut veriyi kopyalar. pg_subscription_rel'de tabloların r durumuna gelmesiyle ilk kopyanın bittiğini, yayıncıda pg_stat_replication'da walsender'ı görerek akışın sürdüğünü doğrularım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Mantıksal replikasyon çalışıyor görünüyor ama abonedeki veri birkaç saattir değişmiyor. Nereye bakarsın?"**
+
+"Önce abonenin log'una bakarım; en sık sebep apply worker'ın bir hatayla durup yeniden başlamasıdır: eksik kolon, tip uyuşmazlığı, benzersizlik ihlali (29.8). pg_stat_subscription'da worker'ın çalışıp çalışmadığına, pg_stat_subscription_stats'ta apply_error_count'a bakarım. Abonelik DISABLE edilmiş olabilir; pg_subscription.subenabled'ı kontrol ederim. Yayıncıda slotun active durumuna ve tuttuğu WAL'a bakarım. Belirli bir tablo boşsa REFRESH PUBLICATION unutulmuş olabilir; pg_subscription_rel'de tablonun listede olup olmadığına bakarım. Sebebi düzeltince apply worker kaldığı yerden devam eder; slot sayesinde veri kaybolmaz, ancak birikmiş WAL'ın yayıncının diskini tehdit etmediğinden emin olurum."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Mantıksal replikasyonu sürekli çalışan bir veri akışı olarak üretime alacaksın. Operasyonel olarak neleri tasarlarsın?"**
+
+"Şema değişikliklerini bir migration prosedürüne bağlarım: ekleme işlemleri önce abonede, silme ve daraltma işlemleri önce yayıncıda; yeni tablolar için yetki, ADD TABLE ve REFRESH PUBLICATION aynı adımda. Yayıncıyı korumak için max_slot_wal_keep_size koyarım; aşılırsa aboneliği yeniden kurmayı kabul ederim. Abonede disable_on_error'ı açıp hata döngüsünü önlerim ve hata sayaçlarına, slot gecikmesine, abonenin log'undaki ERROR'lara uyarı kurarım. Parolayı conninfo yerine .pgpass'te ya da sertifikayla yönetirim. Büyük tabloların ilk kopyası için max_sync_workers_per_subscription'ı ve yayıncıdaki WAL birikimini planlar, gerekirse copy_data = false ile veriyi önceden yüklerim. Yayıncının failover'ında aboneliğin kopmaması için failover slotlarını (29.3) değerlendiririm. Hepsini bir tatbikat ortamında, şema değişikliği dahil, prova ederim."
+</Mulakat>
+
+<Kaynak page="logical-replication-subscription.html" label="29.2 Subscription" />
+
+<Gezinti id="29.2" />

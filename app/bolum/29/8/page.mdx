@@ -1,0 +1,118 @@
+export const metadata = {
+  title: "29.8 Çakışmalar",
+  description: "Mantıksal replikasyonda çakışmalar: abonede yerel olarak eklenen satır yüzünden yayıncının INSERT'inin uygulanamaması (insert_exists), apply worker'ın sonsuz yeniden denemesi, pg_stat_subscription_stats, yerel satırı silerek çözmek, log'daki LSN ile ALTER SUBSCRIPTION ... SKIP ve atlanan işlemin tamamı, disable_on_error ve yalnızca log'a yazılan update_missing / delete_missing; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="29.8"
+  lead="Fiziksel replika salt okunurdur; çakışma çıkamaz. Mantıksal replikada abone yazmaya açıktır (29.1). Abonede yerel olarak yazılan bir satır, yayıncıdan gelen bir değişiklikle çarpışabilir: aynı anahtar iki tarafta farklı satırlara verilmiştir, ya da güncellenmek istenen satır abonede yoktur. PostgreSQL bazı çakışmaları log'a yazıp geçer, bazılarında ise durur ve sen müdahale edene kadar bekler."
+/>
+
+<Senaryo>
+**Patili Veteriner Kliniği**'nin merkezi randevuları şube sunucusuna mantıksal replikasyonla gönderiyor. Şubedeki resepsiyon, internet kesildiğinde randevuları kendi sunucusuna yazmaya başladı. Bağlantı gelince merkezden gelen randevularla çakışıyor.
+</Senaryo>
+
+<Komut id="29.8/kur" title="Merkez ve şube" caption="Şube, merkezin iki randevusunu aldı." />
+
+## Durduran çakışma: insert_exists
+
+Şubede biri 3 numaralı randevuyu Boncuk'a verdi. Merkezde aynı numara Zeytin'e verildi, ardından 4 numara Duman'a:
+
+<Komut id="29.8/cakisma" title="Aynı anahtar iki tarafta" caption="Apply worker 3 numarayı uygulayamadı ve durdu; 4 numara da gelmedi." />
+
+Abonenin log'undaki hata, çakışmayı tüm ayrıntısıyla anlatıyor: tür (`insert_exists`), gelen satır (`remote row`), abonedeki satır (`local row`) ve hangi indeks. `CONTEXT` satırındaki `finished at` değeri, yayıncıdaki işlemin bittiği LSN'dir; aşağıda lazım olacak. Örnek, değişen numaraları (işlem numarası, LSN) `sed` ile `N` ve `X` olarak maskeliyor.
+
+Ardından ne olur: apply worker hata ile çıkar, birkaç saniye sonra yeniden başlar, aynı değişikliği tekrar dener ve aynı hatayı alır. Bu **sonsuza kadar** sürer. O işlemden sonraki her şey bekler (4 numara gelmedi) ve yayıncıdaki slot WAL biriktirir (29.2). `until` döngüsü, log'da bu hatanın en az iki kez görünmesini, yani yeniden denemenin başladığını bekliyor.
+
+<Komut id="29.8/istatistik" title="pg_stat_subscription_stats" caption="Hata ve insert_exists sayaçları arttı." />
+
+`pg_stat_subscription_stats`, abonelik başına apply hatalarını ve her çakışma türünü (`confl_insert_exists`, `confl_update_missing`...) sayar. Sayaçlar her yeniden denemede arttığı için örnek yalnızca sıfırdan büyük olup olmadıklarını yazdırıyor. İzlemede bu sayaçların artışına uyarı kur.
+
+## Çözmek: veriyi düzelt
+
+En doğru çözüm, çakışmanın sebebini veride düzeltmektir. Şubedeki Boncuk randevusu başka bir saate alınacak, 3 numara merkezinkine bırakılacak:
+
+<Komut id="29.8/coz" title="Abonedeki çakışan satırı silmek" caption="Apply worker bir sonraki denemede 3'ü ve bekleyen 4'ü uyguladı." />
+
+Yerel satır silinince apply worker'ın bir sonraki denemesi başarılı oldu ve beklemedeki her şey sırayla uygulandı. Silinen yerel satırın bilgisi gerekiyorsa önce bir yere kopyalanır.
+
+## Atlamak: SKIP
+
+Bazen düzeltmek yerine yayıncının işlemini atlamak istenir. Şubede Tarçın'a 5 numara verildi; merkezde tek bir işlemde 5 Fındık'a, 6 Mia'ya:
+
+<Komut id="29.8/atla" title="ALTER SUBSCRIPTION ... SKIP (lsn = ...)" caption="İşlemin tamamı atlandı: çakışmayan 6 Mia da şubeye hiç gelmedi." />
+
+Örnekteki kabuk adımları:
+
+- `grep -o 'finished at [0-9A-F]*/[0-9A-F]*'` log'dan yalnızca LSN içeren parçaları çıkarır, `tail -1` en sonuncusunu alır, `cut -d' ' -f3` boşluğa göre üçüncü kelimeyi, yani LSN'i bırakır.
+- `SKIP (lsn = '...')`, yayıncıda o LSN'de biten işlemi **tümüyle** atlar. Log'da "completed skipping transaction" görünür ve replikasyon kaldığı yerden devam eder; sonraki 7 Limon geldi.
+
+Sonuca dikkat: merkezde 5 Fındık ve 6 Mia var; şubede 5 Tarçın var, **6 hiç yok**. SKIP, çakışan satırı değil, işlemi atlar; o işlemdeki çakışmayan değişiklikler de kaybolur. Artık iki taraf bilerek farklıdır ve bunu elle düzeltmek gerekir.
+
+## disable_on_error
+
+Sonsuz yeniden deneme yerine aboneliğin hata anında durması tercih edilebilir:
+
+<Komut id="29.8/kapat" title="SET (disable_on_error = true)" caption="İlk çakışmada abonelik kendini kapattı." />
+
+`disable_on_error` açıksa apply worker hata alınca aboneliği devre dışı bırakır: log'u ve CPU'yu dolduran döngü olmaz, durum `subenabled = f` ile açıkça görünür. Sorun giderilince `ALTER SUBSCRIPTION ... ENABLE` ile devam edilir. Slotun WAL tutmaya devam ettiğini unutma (29.2).
+
+## Yalnızca log'a yazılanlar
+
+Her çakışma replikasyonu durdurmaz:
+
+<Komut id="29.8/sadece-log" title="Abonede silinmiş satırlar" caption="update_missing ve delete_missing yalnızca LOG; değişiklikler atlandı, abonelik çalışıyor." />
+
+Şubede 1 ve 2 numaralı randevular silinmişti. Merkez 1'i güncelleyip 2'yi sildiğinde, abonede güncellenecek ya da silinecek satır yoktu. PostgreSQL bunu **LOG** seviyesinde kaydedip değişikliği atlar; hata yoktur, abonelik çalışmaya devam eder. Kayıp sessizdir: merkezdeki 09:15 güncellemesi şubede hiçbir yerde yoktur.
+
+PostgreSQL 19'daki çakışma türleri ve davranışları:
+
+| Tür | Ne oldu | Davranış |
+| --- | --- | --- |
+| `insert_exists` | Gelen INSERT'in anahtarı abonede var | Hata, durur |
+| `update_exists` | UPDATE sonrası anahtar başka bir satırla çakışıyor | Hata, durur |
+| `multiple_unique_conflicts` | Birden fazla benzersiz indekste çakışma | Hata, durur |
+| `update_missing` | Güncellenecek satır yok | Log, atlanır |
+| `delete_missing` | Silinecek satır yok | Log, atlanır |
+| `update_origin_differs` / `delete_origin_differs` | Satır en son başka bir kaynaktan değişmiş | Log, uygulanır |
+| `update_deleted` | Güncellenecek satır abonede yakın zamanda silinmiş | Log, atlanır |
+
+`*_origin_differs` türleri `track_commit_timestamp = on` gerektirir. `update_deleted`, `update_missing`'in daha ayrıntılı halidir ve aboneliğin `retain_dead_tuples` seçeneğiyle açılır; bunun için abonede `pg_conflict_detection` adında fiziksel bir slot oluşturulur ve silinen satırların izi bir süre tutulur.
+
+<Tuzak>
+**Mantıksal replikasyon bir birleştirme (merge) aracı değildir.** PostgreSQL çakışmaları tespit eder ve kaydeder ama çözmez: "son yazan kazanır" ya da "merkez her zaman haklıdır" gibi bir kural uygulamaz. Durduran çakışmalarda sen karar verirsin; log'a yazılanlarda karar zaten verilmiştir (değişiklik atlanır) ve kimse fark etmeyebilir.
+
+Bu yüzden abonede, yayıncıdan gelen tablolara **yazmamak** en sağlam kuraldır. Gerekirse yazma izni yalnızca aboneye ait tablolara verilir. İki yönlü yazma (her iki tarafın birbirine abone olduğu kurulum) gerekiyorsa anahtar aralıkları ayrılır (merkez tek, şube çift numaralar ya da UUID), `origin = none` ile değişikliklerin geri dönmesi önlenir ve çakışma sayaçları sürekli izlenir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Abone yazmaya açık olduğu için çakışma çıkabilir; ayrıntı abonenin log'unda (`conflict=...`, remote row, local row, `finished at` LSN).
+- `insert_exists` gibi çakışmalar apply worker'ı durdurur ve sonsuza kadar yeniden denetir; arkadaki her şey bekler, slot WAL biriktirir.
+- Çözüm sırası: veriyi düzelt; olmuyorsa `ALTER SUBSCRIPTION ... SKIP (lsn = ...)`, ama işlemin tamamı atlanır.
+- `disable_on_error = true` döngü yerine aboneliği kapatır; durum `subenabled`, sayaçlar `pg_stat_subscription_stats`'ta.
+- `update_missing` / `delete_missing` yalnızca LOG'dur ve değişiklik sessizce kaybolur; abonede yayınlanan tablolara yazma.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Mantıksal replikasyon durdu ve abonenin log'unda 'conflict=insert_exists' görüyorsun. Ne demek?"**
+
+"Yayıncıdan gelen bir INSERT'in primary key'i abonede zaten var; büyük ihtimalle biri abonede aynı tabloya doğrudan yazmış. Apply worker bu değişikliği uygulayamadığı için hata verip yeniden başlıyor ve aynı noktada takılıyor; arkasındaki değişiklikler de bekliyor. Log, gelen satırı ve abonedeki satırı gösteriyor. Hangisinin doğru olduğuna karar verip abonedeki satırı düzeltir ya da silerim; apply worker bir sonraki denemede devam eder. Sonra abonede o tabloya kimin neden yazdığını bulurum."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir çakışmada veriyi düzeltmek yerine ALTER SUBSCRIPTION SKIP kullanmayı düşünüyorsun. Nelere dikkat edersin?"**
+
+"SKIP, log'daki 'finished at' LSN'inde biten yayıncı işlemini tamamen atlar; yalnızca çakışan satırı değil, o işlemdeki tüm değişiklikleri. Önce yayıncıda o işlemin başka neler yaptığını anlamaya çalışırım; gerekirse pg_waldump ya da uygulama log'larıyla. Atlanan değişikliklerin abonede elle uygulanması gerekip gerekmediğine karar veririm. SKIP'ten sonra log'da completed skipping satırını ve replikasyonun ilerlediğini doğrularım. Sık tekrarlanıyorsa kök sebebe giderim: abonede yayınlanan tablolara yazılmasını yetkilerle engellerim. disable_on_error'ı açarak çakışmanın döngüye girmesini önler, pg_stat_subscription_stats'taki sayaçlara uyarı kurarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"İki bölgede de yazılabilen, birbirine mantıksal replikasyonla bağlı bir sistem (iki yönlü replikasyon) isteniyor. Ne önerirsin?"**
+
+"Önce gerçekten gerekip gerekmediğini sorgularım; çoğu ihtiyaç tek yazıcılı bir birincil ve yakın replikalarla karşılanır. Gerekliyse çakışmaları tespit etmeye değil, önlemeye göre tasarlarım: her satırın tek bir sahibi olur. Anahtar alanlarını bölgeye göre ayırırım (UUID ya da bölge önekli anahtarlar), mümkünse tabloları ya da satırları bölgeye göre bölüp her bölgenin yalnızca kendi satırlarını yazmasını sağlarım. Değişikliklerin geri yansımaması için abonelikleri origin = none ile kurarım. Kaçınılmaz çakışmaları görmek için track_commit_timestamp'i açar, PostgreSQL 19'da gerekiyorsa retain_dead_tuples ile update_deleted tespitini etkinleştiririm; bunun abonede bir slotla silinen satırları tuttuğunu ve VACUUM'a etkisini hesaba katarım. PostgreSQL çakışmaları çözmediği için uygulama seviyesinde bir uzlaştırma süreci ve pg_stat_subscription_stats'a bağlı uyarılar kurarım; tüm bunları ağ bölünmesi senaryolarıyla prova ederim."
+</Mulakat>
+
+<Kaynak page="logical-replication-conflicts.html" label="29.8 Conflicts" />
+
+<Gezinti id="29.8" />

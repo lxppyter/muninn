@@ -1,0 +1,86 @@
+export const metadata = {
+  title: "29.11 İzleme",
+  description: "Mantıksal replikasyonu izlemek: abonede pg_stat_subscription (apply worker çalışıyor mu), yayıncıda pg_stat_replication ve pg_replication_slots, abonelik kapalıyken confirmed_flush_lsn ile bayt cinsinden gecikme, logical_decoding_work_mem'i aşan büyük işlemin diske taşması (spill) ve streaming = parallel ile akışla gönderilmesi, pg_stat_replication_slots; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="29.11"
+  lead="29.2 ve 29.8, mantıksal replikasyonun sessiz kırıldığını gösterdi: hata abonenin log'unda kalır, yayıncıda slot WAL biriktirir, kimse fark etmez. Bu sayfa, o sessizliği bozan görünümleri bir araya getiriyor: abonede işçinin durumu, yayıncıda slotun ne kadar geride olduğu ve büyük işlemlerin yayıncıya maliyeti."
+/>
+
+<Senaryo>
+**Lezzet Lokantası** zincirinin siparişleri merkezden bir rapor sunucusuna mantıksal replikasyonla akıyor. Ay sonu kapanışında muhasebe, tüm siparişleri tek bir işlemde güncelleyen bir toplu iş çalıştırıyor. Ekip, replikasyonun sağlığını tek bakışta görebileceği bir izleme kurmak istiyor.
+</Senaryo>
+
+<Komut id="29.11/kur" title="İki tarafta durum" caption="Abonede apply worker çalışıyor; yayıncıda walsender streaming durumunda." />
+
+İzleme iki uçtan yapılır:
+
+- **Abonede `pg_stat_subscription`:** abonelik başına çalışan işçiler. `worker_type` `apply` (ana işçi), `table synchronization` (ilk kopya) ya da `parallel apply` olabilir. `pid` boşsa işçi çalışmıyor demektir: abonelik kapalı ya da işçi hatayla çıkıp yeniden başlamayı bekliyor (29.8). `received_lsn`, `latest_end_lsn` ve son mesaj zamanları da buradadır.
+- **Yayıncıda `pg_stat_replication`:** her abonelik için bir walsender; `application_name` abonelik adıdır. Fiziksel replikadaki gibi (26.2.5) `state` ve `replay_lag` gibi kolonları vardır.
+
+Örnekte abonelik `streaming = off` ile kuruldu; nedenini aşağıda göreceğiz. Yayıncıda da `logical_decoding_work_mem` 64 kB'a indirildi (varsayılanı 64 MB), böylece "büyük işlem" küçük bir veriyle gösterilebiliyor.
+
+## Gecikmeyi ölçmek
+
+<Komut id="29.11/gecikme" title="Abonelik kapalıyken siparişler" caption="Slot geride; abonede işçi yok. Açılınca abone yetişti." />
+
+Mantıksal replikasyon gecikmesinin en güvenilir ölçüsü yayıncıdaki slottur: `confirmed_flush_lsn`, abonenin "buraya kadar aldım ve uyguladım" diye onayladığı konumdur. `pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)` bayt cinsinden gecikmeyi verir. Örnek sabit bir sayı yerine sıfırdan büyük olup olmadığını yazdırıyor, çünkü bayt miktarı her çalıştırmada biraz değişiyor.
+
+Abone açılınca örnek, slotun kapatma anındaki hedef LSN'e ulaşmasını bekliyor (`HEDEF` değişkeni, 29.1'deki desen). Bu gecikme değeri, birincilin diskini tehdit eden WAL miktarıyla da aynı şeyi söyler; 26.2.6'daki `wal_status` ve `max_slot_wal_keep_size` mantıksal slotlar için de geçerlidir.
+
+## Büyük işlemler: taşma ve akış
+
+Yayıncı, WAL'daki değişiklikleri işlem işlem çözer ve bir işlemi **commit olana kadar** bellekte biriktirir; çünkü abone, commit edilmemiş bir işlemi uygulamamalıdır. Biriken değişiklikler `logical_decoding_work_mem`'i aşarsa ne olur?
+
+<Komut id="29.11/tasma" title="50.000 satırlık tek işlem, streaming = off" caption="İşlem belleğe sığmadı ve yayıncıda diske taştı (spill)." />
+
+`streaming = off` iken yayıncı, belleğe sığmayan işlemi **diske yazar** (spill): slotun dizininde geçici dosyalar oluşur ve commit geldiğinde oradan okunup gönderilir. `pg_stat_replication_slots`'taki `spill_txns` ve `spill_bytes` bunu sayar. Bedeli yayıncıda ek disk G/Ç'si ve abonenin işlemi ancak commit'ten sonra, bir bütün olarak almasıdır; çok büyük bir işlem aboneyi uzun süre geride bırakır.
+
+<Komut id="29.11/akis" title="Aynı tür işlem, streaming = parallel" caption="Bu kez işlem commit'ten önce akışla aboneye gönderildi." />
+
+`streaming = parallel` (PostgreSQL 19'da varsayılan) ile yayıncı, bellek sınırı aşılınca işlemi commit'i beklemeden **aboneye akıtır**; abone onu paralel bir apply işçisinde uygular ve commit ya da rollback'i bekler. `stream_txns` ve `stream_bytes` bunu sayar. `streaming = on`'da abone akışla gelen değişiklikleri geçici dosyalara yazar ve commit'te uygular. `ALTER SUBSCRIPTION ... SET (streaming = ...)` çalışan apply worker'ı yeniden başlatır; örnek bu yüzden walsender'ın yeniden `streaming` durumuna gelmesini bekliyor.
+
+İzlemede `spill_bytes`'ın sürekli artması, ya `logical_decoding_work_mem`'in iş yüküne göre küçük olduğunu ya da aboneliğin akışı kullanmadığını gösterir.
+
+<Tuzak>
+**Mantıksal slotun durumu, abonenin değil yayıncının sorunudur.** Abonede her şey "çalışıyor" görünebilir (`pg_stat_subscription`'da `pid` dolu) ama işçi her birkaç saniyede bir hata alıp yeniden başlıyor olabilir (29.8); ya da abonelik silinmiş, slot yayıncıda sahipsiz kalmış olabilir (29.2). İzlemeyi yalnızca abonede kurmak yetmez. En az şu uyarıları **yayıncıda** kur:
+
+- `active = f` olan her mantıksal slot (kapalı ya da sahipsiz abonelik).
+- `pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)` için bayt eşiği ve `wal_status` `extended`/`unreserved`.
+- `spill_bytes`'ta ani artış.
+
+Abonede ise `pg_stat_subscription_stats`'ta `apply_error_count` ve `confl_*` artışları (29.8), `pid`'i boş olan aktif abonelikler ve log'daki `ERROR` satırları.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Abonede `pg_stat_subscription`: işçi türü ve `pid`; boş `pid`, kapalı ya da hata döngüsündeki bir abonelik demektir.
+- Yayıncıda gecikme: slotun `confirmed_flush_lsn`'i ile `pg_current_wal_lsn()` arasındaki fark; aynı değer slotun tuttuğu WAL'dır.
+- Yayıncı işlemleri commit'e kadar bellekte toplar; `logical_decoding_work_mem` aşılırsa ya diske taşar (`spill_*`) ya da akışla gider (`stream_*`).
+- `streaming = parallel` (19'da varsayılan) büyük işlemleri commit'ten önce gönderir; abonenin geride kalmasını ve yayıncıdaki taşmayı azaltır.
+- Uyarıları iki uçta kur: yayıncıda inaktif slot ve gecikme, abonede hata ve çakışma sayaçları.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Mantıksal replikasyonun çalıştığını ve geride olmadığını nasıl kontrol edersin?"**
+
+"Abonede pg_stat_subscription'a bakarım: aboneliğin apply worker'ı görünüyor ve pid'i dolu olmalı. Yayıncıda pg_stat_replication'da abonelik adıyla bir walsender'ın streaming durumunda olduğunu görürüm. Gecikme için yayıncıda pg_replication_slots'tan slotun confirmed_flush_lsn'ini alıp pg_current_wal_lsn() ile farkını pg_wal_lsn_diff ile hesaplarım; bu bayt cinsinden gecikmedir. Abonenin log'unda ERROR satırı olup olmadığına ve pg_stat_subscription_stats'taki hata sayısına da bakarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Ay sonu toplu işinden sonra mantıksal replikasyon saatlerce geride kalıyor ve yayıncının diski doluyor. Nedenini nasıl bulursun?"**
+
+"Toplu iş muhtemelen tek bir büyük işlem. Yayıncı mantıksal çözmede işlemi commit'e kadar bellekte tutar; logical_decoding_work_mem aşılınca, abonelik akış kullanmıyorsa diske taşırır. pg_stat_replication_slots'ta spill_txns ve spill_bytes'a, slotun dizininin boyutuna bakarım; aynı anda slot commit'ten önce hiçbir şey göndermediği için gecikme ve tutulan WAL büyür. Çözüm olarak aboneliği streaming = parallel ya da on yaparım, böylece büyük işlemler commit'i beklemeden akar. Gerekirse yayıncıda logical_decoding_work_mem'i bellek bütçesine göre artırırım. Mümkünse toplu işi daha küçük işlemlere bölerim. Abonede paralel apply için max_parallel_apply_workers_per_subscription ve max_logical_replication_workers'ın yeterli olduğunu kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Onlarca aboneliği olan bir mantıksal replikasyon ortamı için izleme ve uyarı tasarla."**
+
+"Ölçümleri iki uçtan toplarım ve abonelik adıyla eşleştiririm. Yayıncıda: her mantıksal slot için active, wal_status, confirmed_flush_lsn farkı (bayt ve zamana çevrilmiş tahmini gecikme), pg_stat_replication_slots'tan spill ve stream sayaçlarının değişim hızı. Abonede: pg_stat_subscription'da pid'i boş olan etkin abonelikler, pg_stat_subscription_stats'tan apply ve sync hata sayaçları ile her çakışma türü, subenabled = f olanlar (disable_on_error devredeyse). Uyarıları eşiklerle değil eğilimle kurarım: gecikmenin sürekli artması, inaktif slotun belli bir süreyi aşması, hata sayaçlarının artması. Log'ları merkezi bir sistemde toplayıp conflict ve ERROR satırları için ayrıca uyarı veririm. Yayıncıyı korumak için max_slot_wal_keep_size ve idle_replication_slot_timeout koyar, bir slotun geçersiz kalmasını da ayrı bir uyarı yaparım. Hepsini bir panoda abonelik başına tek satırda gösteririm; nöbetteki kişi hangi aboneliğin nerede takıldığını tek bakışta görmelidir."
+</Mulakat>
+
+<Kaynak page="logical-replication-monitoring.html" label="29.11 Monitoring" />
+
+<Gezinti id="29.11" />

@@ -1,6 +1,6 @@
 {
   "version": "19.0 (Debian 19.0-2.pgdg13+1)",
-  "generatedAt": "2026-12-07T18:56:55.722Z",
+  "generatedAt": "2026-12-08T13:57:14.974Z",
   "examples": {
     "10.1/kurulum": {
       "sql": "CREATE TABLE gonderiler (\n  id         bigint PRIMARY KEY,\n  takip      text NOT NULL,\n  posta_kodu text NOT NULL,\n  kg         numeric(6,2) NOT NULL\n);\nINSERT INTO gonderiler\nSELECT g, 'HK-' || g, lpad((g % 81 + 1)::text, 2, '0') || '100', (g % 30) + 0.5\nFROM generate_series(1, 10000) AS g;\nANALYZE gonderiler;\nSELECT * FROM gonderiler WHERE id IN (5, 4242) ORDER BY id;",
@@ -14149,6 +14149,270 @@
       "output": "CREATE TABLESPACE\nERROR:  could not open file \"pg_tblspc/16407/PG_19_202610061/16384/16408\": No such file or directory",
       "exitCode": 1
     },
+    "24.1.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kargo/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kargo/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/kargo/veri/postgresql.conf\npg_ctl -D /srv/kargo/veri -l /srv/kargo/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE kargo\"\npsql -d kargo -q -c \"CREATE TABLE gonderiler (id int PRIMARY KEY, il text, durum text, agirlik numeric)\" -c \"INSERT INTO gonderiler SELECT g, 'İzmir', 'yolda', 2.5 FROM generate_series(1, 100000) g\"\npsql -d kargo -c \"VACUUM gonderiler\" -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS tablo\"",
+      "output": "VACUUM\n  tablo  \n---------\n 5096 kB\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.2/olu": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"UPDATE gonderiler SET durum = 'dağıtımda'\"\npsql -d kargo -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS tablo\" -c \"SELECT n_live_tup, n_dead_tup FROM pg_stat_user_tables WHERE relname = 'gonderiler'\"",
+      "output": "UPDATE 100000\n tablo \n-------\n 11 MB\n(1 row)\n\n n_live_tup | n_dead_tup \n------------+------------\n     100000 |     100000\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.2/vacuum": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"VACUUM (VERBOSE) gonderiler\" 2>&1 | grep -m 1 -o 'tuples: .*'\npsql -d kargo -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS tablo\" -c \"SELECT n_live_tup, n_dead_tup FROM pg_stat_user_tables WHERE relname = 'gonderiler'\"",
+      "output": "tuples: 100000 removed, 100000 remain, 0 are dead but not yet removable\n tablo \n-------\n 11 MB\n(1 row)\n\n n_live_tup | n_dead_tup \n------------+------------\n     100000 |          0\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.2/yeniden": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"UPDATE gonderiler SET durum = 'teslim'\"\npsql -d kargo -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS tablo\"",
+      "output": "UPDATE 100000\n tablo \n-------\n 11 MB\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.2/kesme": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"VACUUM gonderiler\" -c \"DELETE FROM gonderiler WHERE id > 50000\" -c \"VACUUM (VERBOSE) gonderiler\" 2>&1 | grep -E 'DELETE|truncated'\npsql -d kargo -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS tablo\"",
+      "output": "DELETE 50000\nINFO:  table \"gonderiler\": truncated 1471 to 637 pages\n  tablo  \n---------\n 5096 kB\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.2/kilit": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"BEGIN\" -c \"SELECT count(*) FROM gonderiler\" -c \"SELECT pg_sleep(4)\" -c \"COMMIT\" > /srv/kargo/rapor.txt 2>&1 &\nsleep 1\npsql -d kargo -c \"SET lock_timeout = '1s'\" -c \"VACUUM FULL gonderiler\"\nwait\nexit 1",
+      "output": "SET\nERROR:  canceling statement due to lock timeout\nCONTEXT:  waiting for AccessExclusiveLock on relation 16385 of database 16384",
+      "exitCode": 1
+    },
+    "24.1.2/full": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"UPDATE gonderiler SET durum = 'arşiv' WHERE id <= 25000\" -c \"VACUUM gonderiler\" > /dev/null\npsql -d kargo -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS once\"\npsql -d kargo -c \"VACUUM FULL gonderiler\"\npsql -d kargo -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS sonra\"",
+      "output": "  once   \n---------\n 5096 kB\n(1 row)\n\nVACUUM\n  sonra  \n---------\n 2944 kB\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.2/engel": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"BEGIN ISOLATION LEVEL REPEATABLE READ\" -c \"SELECT count(*) FROM gonderiler\" -c \"SELECT pg_sleep(6)\" -c \"COMMIT\" > /srv/kargo/uzun.txt 2>&1 &\nsleep 1\npsql -d kargo -c \"UPDATE gonderiler SET agirlik = 3\"\npsql -d kargo -c \"VACUUM (VERBOSE) gonderiler\" 2>&1 | grep -m 1 -o 'tuples: .*'\npsql -Atc \"SELECT 'en eski snapshot: ' || state || ', ' || (backend_xmin IS NOT NULL) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(6)%' AND pid <> pg_backend_pid()\"\nwait\npsql -d kargo -c \"VACUUM (VERBOSE) gonderiler\" 2>&1 | grep -m 1 -o 'tuples: .*'",
+      "output": "UPDATE 50000\ntuples: 0 removed, 100000 remain, 50000 are dead but not yet removable\nen eski snapshot: active, true\ntuples: 50000 removed, 50000 remain, 0 are dead but not yet removable",
+      "exitCode": 0
+    },
+    "24.1.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/market/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/market/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/market/veri/postgresql.conf\npg_ctl -D /srv/market/veri -l /srv/market/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE market\"\npsql -d market -q -c \"CREATE TABLE satislar (id int PRIMARY KEY, kategori text, urun_kodu int, tutar numeric)\" -c \"INSERT INTO satislar SELECT g, 'sebze', g, 25 FROM generate_series(1, 10000) g\"\npsql -d market -c \"ANALYZE satislar\" -c \"SELECT n_live_tup, n_mod_since_analyze, last_analyze IS NOT NULL AS analiz_var FROM pg_stat_user_tables WHERE relname = 'satislar'\"",
+      "output": "ANALYZE\n n_live_tup | n_mod_since_analyze | analiz_var \n------------+---------------------+------------\n      10000 |                   0 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.3/bayat": {
+      "kind": "shell",
+      "command": "psql -d market -c \"INSERT INTO satislar SELECT g, 'meyve', g, 40 FROM generate_series(10001, 30000) g\"\npsql -d market -c \"SELECT n_live_tup, n_mod_since_analyze FROM pg_stat_user_tables WHERE relname = 'satislar'\"\npsql -d market -c \"EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT * FROM satislar WHERE kategori = 'meyve'\"",
+      "output": "INSERT 0 20000\n n_live_tup | n_mod_since_analyze \n------------+---------------------\n      30000 |               20000\n(1 row)\n\n                                        QUERY PLAN                                        \n------------------------------------------------------------------------------------------\n Seq Scan on satislar  (cost=0.00..567.00 rows=1 width=19) (actual rows=20000.00 loops=1)\n   Filter: (kategori = 'meyve'::text)\n   Rows Removed by Filter: 10000\n(3 rows)",
+      "exitCode": 0
+    },
+    "24.1.3/analyze": {
+      "kind": "shell",
+      "command": "psql -d market -c \"ANALYZE satislar\"\npsql -d market -c \"EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT * FROM satislar WHERE kategori = 'meyve'\"\npsql -d market -c \"SELECT n_mod_since_analyze, analyze_count FROM pg_stat_user_tables WHERE relname = 'satislar'\"",
+      "output": "ANALYZE\n                                          QUERY PLAN                                          \n----------------------------------------------------------------------------------------------\n Seq Scan on satislar  (cost=0.00..567.00 rows=20000 width=19) (actual rows=20000.00 loops=1)\n   Filter: (kategori = 'meyve'::text)\n   Rows Removed by Filter: 10000\n(3 rows)\n\n n_mod_since_analyze | analyze_count \n---------------------+---------------\n                   0 |             2\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.3/hedef": {
+      "kind": "shell",
+      "command": "psql -d market -c \"SHOW default_statistics_target\"\npsql -d market -c \"SELECT attname, array_length(histogram_bounds, 1) AS sinir FROM pg_stats WHERE tablename = 'satislar' AND attname = 'urun_kodu'\"\npsql -d market -c \"ALTER TABLE satislar ALTER COLUMN urun_kodu SET STATISTICS 500\" -c \"ANALYZE satislar (urun_kodu)\"\npsql -d market -c \"SELECT attname, array_length(histogram_bounds, 1) AS sinir FROM pg_stats WHERE tablename = 'satislar' AND attname = 'urun_kodu'\"",
+      "output": " default_statistics_target \n---------------------------\n 100\n(1 row)\n\n  attname  | sinir \n-----------+-------\n urun_kodu |   101\n(1 row)\n\nALTER TABLE\nANALYZE\n  attname  | sinir \n-----------+-------\n urun_kodu |   501\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.3/bolumlu": {
+      "kind": "shell",
+      "command": "psql -d market -q -c \"CREATE TABLE siparisler (id int, sube text, tutar numeric) PARTITION BY LIST (sube)\" -c \"CREATE TABLE siparisler_izmir PARTITION OF siparisler FOR VALUES IN ('İzmir')\" -c \"CREATE TABLE siparisler_bursa PARTITION OF siparisler FOR VALUES IN ('Bursa')\"\npsql -d market -c \"INSERT INTO siparisler SELECT g, CASE WHEN g % 2 = 0 THEN 'İzmir' ELSE 'Bursa' END, 10 FROM generate_series(1, 20000) g\"\npsql -q -c \"ALTER SYSTEM SET autovacuum = on\" -c \"ALTER SYSTEM SET autovacuum_naptime = '1s'\" -c \"SELECT pg_reload_conf()\" > /dev/null\nuntil [ \"$(psql -d market -Atc \"SELECT count(*) FROM pg_stat_user_tables WHERE relname LIKE 'siparisler_%' AND last_autoanalyze IS NOT NULL\")\" = 2 ]; do sleep 1; done\npsql -d market -c \"SELECT c.relname, c.relkind, s.last_autoanalyze IS NOT NULL AS otomatik_analiz FROM pg_class c LEFT JOIN pg_stat_all_tables s ON s.relid = c.oid WHERE c.relname LIKE 'siparisler%' ORDER BY 1\"\npsql -d market -c \"SELECT count(*) AS ust_tablo_istatistigi FROM pg_stats WHERE tablename = 'siparisler'\"",
+      "output": "INSERT 0 20000\n     relname      | relkind | otomatik_analiz \n------------------+---------+-----------------\n siparisler       | p       | f\n siparisler_bursa | r       | t\n siparisler_izmir | r       | t\n(3 rows)\n\n ust_tablo_istatistigi \n-----------------------\n                     0\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.3/elle": {
+      "kind": "shell",
+      "command": "psql -d market -c \"ANALYZE siparisler\"\npsql -d market -c \"SELECT count(*) AS ust_tablo_istatistigi FROM pg_stats WHERE tablename = 'siparisler'\"\npsql -d market -c \"SELECT reltuples FROM pg_class WHERE relname = 'siparisler'\"",
+      "output": "ANALYZE\n ust_tablo_istatistigi \n-----------------------\n                     3\n(1 row)\n\n reltuples \n-----------\n     20000\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.4/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/sayfa/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/sayfa/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/sayfa/veri/postgresql.conf\npg_ctl -D /srv/sayfa/veri -l /srv/sayfa/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE sayfa\"\npsql -d sayfa -q -c \"CREATE EXTENSION pg_visibility\" -c \"CREATE TABLE kitaplar (id int PRIMARY KEY, baslik text, stok int)\" -c \"INSERT INTO kitaplar SELECT g, 'Kitap ' || g, 5 FROM generate_series(1, 100000) g\" -c \"ANALYZE kitaplar\"\npsql -d sayfa -c \"SELECT pg_relation_size('kitaplar') / 8192 AS sayfa, all_visible, all_frozen FROM pg_visibility_map_summary('kitaplar')\"",
+      "output": " sayfa | all_visible | all_frozen \n-------+-------------+------------\n   637 |           0 |          0\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.4/once": {
+      "kind": "shell",
+      "command": "psql -d sayfa -c \"SET enable_seqscan = off\" -c \"SET enable_bitmapscan = off\" -c \"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT id FROM kitaplar WHERE id <= 20000\"\npsql -d sayfa -c \"SELECT all_visible, all_frozen FROM pg_visibility_map_summary('kitaplar')\"\npsql -d sayfa -c \"SET enable_seqscan = off\" -c \"SET enable_bitmapscan = off\" -c \"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT id FROM kitaplar WHERE id <= 20000\" | grep \"Heap Fetches\"",
+      "output": "SET\nSET\n                                   QUERY PLAN                                   \n--------------------------------------------------------------------------------\n Index Only Scan using kitaplar_pkey on kitaplar (actual rows=20000.00 loops=1)\n   Index Cond: (id <= 20000)\n   Heap Fetches: 128\n   Index Searches: 1\n(4 rows)\n\n all_visible | all_frozen \n-------------+------------\n         128 |          0\n(1 row)\n\n   Heap Fetches: 0",
+      "exitCode": 0
+    },
+    "24.1.4/vacuum": {
+      "kind": "shell",
+      "command": "psql -d sayfa -c \"VACUUM kitaplar\" -c \"SELECT all_visible, all_frozen FROM pg_visibility_map_summary('kitaplar')\"\npsql -d sayfa -c \"SET enable_seqscan = off\" -c \"SET enable_bitmapscan = off\" -c \"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT id FROM kitaplar WHERE id <= 20000\"",
+      "output": "VACUUM\n all_visible | all_frozen \n-------------+------------\n         637 |          0\n(1 row)\n\nSET\nSET\n                                   QUERY PLAN                                   \n--------------------------------------------------------------------------------\n Index Only Scan using kitaplar_pkey on kitaplar (actual rows=20000.00 loops=1)\n   Index Cond: (id <= 20000)\n   Heap Fetches: 0\n   Index Searches: 1\n(4 rows)",
+      "exitCode": 0
+    },
+    "24.1.4/guncelle": {
+      "kind": "shell",
+      "command": "psql -d sayfa -c \"UPDATE kitaplar SET stok = stok - 1 WHERE id <= 3000\"\npsql -d sayfa -c \"SELECT all_visible, all_frozen FROM pg_visibility_map_summary('kitaplar')\"\npsql -d sayfa -c \"SET enable_seqscan = off\" -c \"SET enable_bitmapscan = off\" -c \"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT id FROM kitaplar WHERE id <= 20000\"",
+      "output": "UPDATE 3000\n all_visible | all_frozen \n-------------+------------\n         616 |          0\n(1 row)\n\nSET\nSET\n                                   QUERY PLAN                                   \n--------------------------------------------------------------------------------\n Index Only Scan using kitaplar_pkey on kitaplar (actual rows=20000.00 loops=1)\n   Index Cond: (id <= 20000)\n   Heap Fetches: 3167\n   Index Searches: 1\n(4 rows)",
+      "exitCode": 0
+    },
+    "24.1.4/atlama": {
+      "kind": "shell",
+      "command": "psql -d sayfa -c \"VACUUM (VERBOSE) kitaplar\" 2>&1 | grep -m 1 -o 'pages: .*'\npsql -d sayfa -c \"SELECT all_visible, all_frozen FROM pg_visibility_map_summary('kitaplar')\"",
+      "output": "pages: 0 removed, 657 remain, 21 scanned (3.20% of total), 0 eagerly scanned\n all_visible | all_frozen \n-------------+------------\n         657 |         19\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.4/freeze": {
+      "kind": "shell",
+      "command": "psql -d sayfa -c \"VACUUM (FREEZE, VERBOSE) kitaplar\" 2>&1 | grep -m 1 -o 'pages: .*'\npsql -d sayfa -c \"SELECT all_visible, all_frozen FROM pg_visibility_map_summary('kitaplar')\"",
+      "output": "pages: 0 removed, 657 remain, 657 scanned (100.00% of total), 0 eagerly scanned\n all_visible | all_frozen \n-------------+------------\n         657 |        657\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.5/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/defter/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/defter/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/defter/veri/postgresql.conf\necho \"max_prepared_transactions = 5\" >> /srv/defter/veri/postgresql.conf\npg_ctl -D /srv/defter/veri -l /srv/defter/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE defter\"\npsql -d defter -q -c \"CREATE TABLE fisler (id int, tutar numeric)\" -c \"INSERT INTO fisler VALUES (1, 100)\"\npsql -c \"SELECT name, setting FROM pg_settings WHERE name IN ('vacuum_freeze_min_age', 'vacuum_freeze_table_age', 'autovacuum_freeze_max_age', 'vacuum_failsafe_age') ORDER BY setting::bigint\"\npsql -c \"SELECT datname, age(datfrozenxid) < 1000 AS genc FROM pg_database ORDER BY datname\"",
+      "output": "           name            |  setting   \n---------------------------+------------\n vacuum_freeze_min_age     | 50000000\n vacuum_freeze_table_age   | 150000000\n autovacuum_freeze_max_age | 200000000\n vacuum_failsafe_age       | 1600000000\n(4 rows)\n\n  datname  | genc \n-----------+------\n defter    | t\n postgres  | t\n template0 | t\n template1 | t\n(4 rows)",
+      "exitCode": 0
+    },
+    "24.1.5/yetim": {
+      "kind": "shell",
+      "command": "psql -d defter -c \"BEGIN\" -c \"INSERT INTO fisler VALUES (2, 250)\" -c \"PREPARE TRANSACTION 'ay_sonu'\"\npsql -c \"SELECT gid, database FROM pg_prepared_xacts\"",
+      "output": "BEGIN\nINSERT 0 1\nPREPARE TRANSACTION\n   gid   | database \n---------+----------\n ay_sonu | defter\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.5/ileri": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/defter/veri stop > /dev/null\npg_resetwal -x 2137000000 /srv/defter/veri\ndd if=/dev/zero of=/srv/defter/veri/pg_xact/07F6 bs=8192 count=32 status=none\npg_ctl -D /srv/defter/veri -l /srv/defter/veri.log start > /dev/null\npsql -d defter -c \"SELECT datname, age(datfrozenxid) > 2000000000 AS cok_yasli FROM pg_database WHERE datname = 'defter'\"",
+      "output": "Write-ahead log reset\n datname | cok_yasli \n---------+-----------\n defter  | t\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.5/uyari": {
+      "kind": "shell",
+      "command": "psql -d defter -c \"INSERT INTO fisler VALUES (3, 75)\" 2>&1 | sed -E 's/database \"[a-z0-9]+\"/database \"…\"/; s/within [0-9]+/within …/'",
+      "output": "WARNING:  database \"…\" must be vacuumed within … transactions\nDETAIL:  Approximately 0.49% of transaction ID space remains before wraparound.\nHINT:  To avoid transaction ID assignment failures, execute a database-wide VACUUM in that database.\nYou might also need to commit or roll back old prepared transactions, or drop stale replication slots.\nINSERT 0 1",
+      "exitCode": 0
+    },
+    "24.1.5/vacuum": {
+      "kind": "shell",
+      "command": "psql -d defter -c \"VACUUM fisler\" 2>&1 | grep -v 'You might' | sed -E 's/database \"[a-z0-9]+\"/database \"…\"/; s/within [0-9]+/within …/'\npsql -c \"SELECT gid, age(transaction) > 2000000000 AS cok_yasli FROM pg_prepared_xacts\"",
+      "output": "WARNING:  cutoff for removing and freezing tuples is far in the past\nHINT:  Close open transactions soon to avoid wraparound problems.\nWARNING:  bypassing nonessential maintenance of table \"defter.public.fisler\" as a failsafe after 0 index scans\nDETAIL:  The table's relfrozenxid or relminmxid is too far in the past.\nHINT:  Consider increasing configuration parameter \"maintenance_work_mem\" or \"autovacuum_work_mem\".\nWARNING:  cutoff for removing and freezing tuples is far in the past\nHINT:  Close open transactions soon to avoid wraparound problems.\nWARNING:  bypassing nonessential maintenance of table \"defter.pg_toast.pg_toast_16385\" as a failsafe after 0 index scans\nDETAIL:  The table's relfrozenxid or relminmxid is too far in the past.\nHINT:  Consider increasing configuration parameter \"maintenance_work_mem\" or \"autovacuum_work_mem\".\nWARNING:  database \"…\" must be vacuumed within … transactions\nDETAIL:  Approximately 0.49% of transaction ID space remains before wraparound.\nHINT:  To avoid transaction ID assignment failures, execute a database-wide VACUUM in that database.\nVACUUM\n   gid   | cok_yasli \n---------+-----------\n ay_sonu | t\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.5/dur": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/defter/veri stop > /dev/null\npg_resetwal -x 2145000000 /srv/defter/veri > /dev/null\ndd if=/dev/zero of=/srv/defter/veri/pg_xact/07FD bs=8192 count=32 status=none\npg_ctl -D /srv/defter/veri -l /srv/defter/veri.log start > /dev/null\npsql -d defter -c \"SELECT count(*) FROM fisler\"\npsql -d defter -c \"INSERT INTO fisler VALUES (3, 75)\" 2>&1 | sed -E 's/database \"[a-z0-9]+\"/database \"…\"/'\nexit 1",
+      "output": " count \n-------\n     2\n(1 row)\n\nERROR:  database is not accepting commands that assign new transaction IDs to avoid wraparound data loss in database \"…\"\nHINT:  Execute a database-wide VACUUM in that database.\nYou might also need to commit or roll back old prepared transactions, or drop stale replication slots.",
+      "exitCode": 1
+    },
+    "24.1.5/kurtar": {
+      "kind": "shell",
+      "command": "psql -d defter -c \"ROLLBACK PREPARED 'ay_sonu'\"\npsql -d defter -q -c \"VACUUM\" 2> /dev/null\nuntil [ \"$(psql -Atc \"SELECT bool_and(age(datfrozenxid) < 200000000) FROM pg_database\")\" = t ]; do sleep 1; done\npsql -c \"SELECT datname, age(datfrozenxid) < 200000000 AS guvenli FROM pg_database ORDER BY datname\"\npsql -d defter -c \"INSERT INTO fisler VALUES (3, 75)\"",
+      "output": "ROLLBACK PREPARED\n  datname  | guvenli \n-----------+---------\n defter    | t\n postgres  | t\n template0 | t\n template1 | t\n(4 rows)\n\nINSERT 0 1",
+      "exitCode": 0
+    },
+    "24.1.6/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/marti/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/marti/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/marti/veri/postgresql.conf\npg_ctl -D /srv/marti/veri -l /srv/marti/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE marti\"\npsql -d marti -q -c \"CREATE TABLE rezervasyonlar (id int PRIMARY KEY, oda int, durum text)\" -c \"INSERT INTO rezervasyonlar SELECT g, g % 120, 'onaylı' FROM generate_series(1, 10000) g\" -c \"VACUUM ANALYZE rezervasyonlar\"\npsql -c \"SELECT name, setting FROM pg_settings WHERE name IN ('autovacuum_naptime', 'autovacuum_max_workers', 'autovacuum_vacuum_threshold', 'autovacuum_vacuum_scale_factor', 'autovacuum_analyze_threshold', 'autovacuum_analyze_scale_factor', 'autovacuum_vacuum_insert_threshold', 'autovacuum_vacuum_cost_delay') ORDER BY name\"",
+      "output": "                name                | setting \n------------------------------------+---------\n autovacuum_analyze_scale_factor    | 0.1\n autovacuum_analyze_threshold       | 50\n autovacuum_max_workers             | 3\n autovacuum_naptime                 | 60\n autovacuum_vacuum_cost_delay       | 2\n autovacuum_vacuum_insert_threshold | 1000\n autovacuum_vacuum_scale_factor     | 0.2\n autovacuum_vacuum_threshold        | 50\n(8 rows)",
+      "exitCode": 0
+    },
+    "24.1.6/esik-alti": {
+      "kind": "shell",
+      "command": "psql -d marti -c \"UPDATE rezervasyonlar SET durum = 'iptal' WHERE id <= 1000\"\npsql -d marti -c \"SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'rezervasyonlar'\"\npsql -d marti -c \"SELECT relname, round(vacuum_score::numeric, 2) AS vacuum_score FROM pg_stat_autovacuum_scores WHERE relname = 'rezervasyonlar'\"",
+      "output": "UPDATE 1000\n n_dead_tup \n------------\n       1000\n(1 row)\n\n    relname     | vacuum_score \n----------------+--------------\n rezervasyonlar |         0.49\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.6/esik-ustu": {
+      "kind": "shell",
+      "command": "psql -d marti -c \"UPDATE rezervasyonlar SET durum = 'iptal' WHERE id BETWEEN 1001 AND 2500\"\npsql -d marti -c \"SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'rezervasyonlar'\"\npsql -d marti -c \"SELECT relname, round(vacuum_score::numeric, 2) AS vacuum_score FROM pg_stat_autovacuum_scores WHERE relname = 'rezervasyonlar'\"",
+      "output": "UPDATE 1500\n n_dead_tup \n------------\n       2500\n(1 row)\n\n    relname     | vacuum_score \n----------------+--------------\n rezervasyonlar |         1.22\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.6/tablo": {
+      "kind": "shell",
+      "command": "psql -d marti -q -c \"CREATE TABLE misafirler (id int PRIMARY KEY, ad text, puan int)\" -c \"INSERT INTO misafirler SELECT g, 'Misafir ' || g, 0 FROM generate_series(1, 10000) g\" -c \"VACUUM ANALYZE misafirler\"\npsql -d marti -c \"UPDATE misafirler SET puan = 5 WHERE id <= 300\"\npsql -d marti -c \"SELECT relname, round(vacuum_score::numeric, 2) AS vacuum_score FROM pg_stat_autovacuum_scores WHERE relname = 'misafirler'\"\npsql -d marti -c \"ALTER TABLE misafirler SET (autovacuum_vacuum_scale_factor = 0.01)\"\npsql -d marti -c \"SELECT relname, round(vacuum_score::numeric, 2) AS vacuum_score FROM pg_stat_autovacuum_scores WHERE relname = 'misafirler'\"",
+      "output": "UPDATE 300\n  relname   | vacuum_score \n------------+--------------\n misafirler |         0.15\n(1 row)\n\nALTER TABLE\n  relname   | vacuum_score \n------------+--------------\n misafirler |         2.00\n(1 row)",
+      "exitCode": 0
+    },
+    "24.1.6/calisir": {
+      "kind": "shell",
+      "command": "psql -q -c \"ALTER SYSTEM SET autovacuum = on\" -c \"ALTER SYSTEM SET autovacuum_naptime = '1s'\" -c \"ALTER SYSTEM SET log_autovacuum_min_duration = 0\" -c \"SELECT pg_reload_conf()\" > /dev/null\nuntil [ \"$(psql -d marti -Atc \"SELECT count(*) FROM pg_stat_user_tables WHERE last_autovacuum IS NOT NULL AND last_autoanalyze IS NOT NULL\")\" = 2 ]; do sleep 1; done\npsql -d marti -c \"SELECT relname, n_dead_tup, autovacuum_count, autoanalyze_count FROM pg_stat_user_tables ORDER BY relname\"\ngrep -m 1 -o 'automatic vacuum of table \"marti.public.rezervasyonlar\".*' /srv/marti/veri.log",
+      "output": "    relname     | n_dead_tup | autovacuum_count | autoanalyze_count \n----------------+------------+------------------+-------------------\n misafirler     |          0 |                1 |                 1\n rezervasyonlar |          0 |                1 |                 1\n(2 rows)\n\nautomatic vacuum of table \"marti.public.rezervasyonlar\": index scans: 1",
+      "exitCode": 0
+    },
+    "24.1.6/izleme": {
+      "kind": "shell",
+      "command": "psql -d marti -q -c \"CREATE TABLE konaklamalar (id int PRIMARY KEY, gece int) WITH (autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 10)\" -c \"INSERT INTO konaklamalar SELECT g, 1 FROM generate_series(1, 100000) g\"\nuntil [ \"$(psql -d marti -Atc \"SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'autovacuum worker' AND query LIKE '%konaklamalar%'\")\" = 1 ]; do sleep 1; done\npsql -d marti -c \"SELECT backend_type, query FROM pg_stat_activity WHERE backend_type = 'autovacuum worker'\"\npsql -d marti -c \"SELECT relid::regclass AS tablo, heap_blks_total FROM pg_stat_progress_vacuum\"\npsql -d marti -c \"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE backend_type = 'autovacuum worker'\"\nuntil grep -q 'canceling autovacuum task' /srv/marti/veri.log; do sleep 1; done\ngrep -m 1 -A 1 \"canceling autovacuum task\" /srv/marti/veri.log | sed -E \"s/block [0-9]+/block …/\"",
+      "output": "   backend_type    |                     query                      \n-------------------+------------------------------------------------\n autovacuum worker | autovacuum: VACUUM ANALYZE public.konaklamalar\n(1 row)\n\n    tablo     | heap_blks_total \n--------------+-----------------\n konaklamalar |             443\n(1 row)\n\n pg_cancel_backend \n-------------------\n t\n(1 row)\n\nERROR:  canceling autovacuum task\nCONTEXT:  while scanning block … of relation \"public.konaklamalar\"",
+      "exitCode": 0
+    },
+    "24.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/patili/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/patili/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/patili/veri/postgresql.conf\npg_ctl -D /srv/patili/veri -l /srv/patili/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE patili\"\npsql -d patili -q -c \"CREATE EXTENSION pgstattuple\" -c \"CREATE TABLE muayeneler (id int PRIMARY KEY, hayvan_id int, notlar text)\" -c \"INSERT INTO muayeneler SELECT g, g % 5000, 'kontrol' FROM generate_series(1, 200000) g\" -c \"CREATE INDEX muayeneler_hayvan_idx ON muayeneler (hayvan_id)\"\npsql -d patili -c \"SELECT pg_size_pretty(pg_relation_size('muayeneler_pkey')) AS boyut, round(avg_leaf_density) AS doluluk FROM pgstatindex('muayeneler_pkey')\"",
+      "output": "  boyut  | doluluk \n---------+---------\n 4408 kB |      90\n(1 row)",
+      "exitCode": 0
+    },
+    "24.2/sisme": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"DELETE FROM muayeneler WHERE id % 10 <> 0\" -c \"VACUUM muayeneler\"\npsql -d patili -c \"SELECT count(*) FROM muayeneler\"\npsql -d patili -c \"SELECT pg_size_pretty(pg_relation_size('muayeneler_pkey')) AS boyut, round(avg_leaf_density) AS doluluk FROM pgstatindex('muayeneler_pkey')\"",
+      "output": "DELETE 180000\nVACUUM\n count \n-------\n 20000\n(1 row)\n\n  boyut  | doluluk \n---------+---------\n 4408 kB |       9\n(1 row)",
+      "exitCode": 0
+    },
+    "24.2/reindex": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"REINDEX INDEX muayeneler_pkey\"\npsql -d patili -c \"SELECT pg_size_pretty(pg_relation_size('muayeneler_pkey')) AS boyut, round(avg_leaf_density) AS doluluk FROM pgstatindex('muayeneler_pkey')\"",
+      "output": "REINDEX\n boyut  | doluluk \n--------+---------\n 456 kB |      89\n(1 row)",
+      "exitCode": 0
+    },
+    "24.2/kilit": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"BEGIN\" -c \"REINDEX INDEX muayeneler_hayvan_idx\" -c \"SELECT pg_sleep(4)\" -c \"ROLLBACK\" > /srv/patili/reindex.txt 2>&1 &\nsleep 1\npsql -d patili -c \"SET lock_timeout = '1s'\" -c \"SELECT count(*) FROM muayeneler WHERE id = 10\"\nwait\nexit 1",
+      "output": "SET\nERROR:  canceling statement due to lock timeout\nCONTEXT:  waiting for AccessShareLock on relation 16403 of database 16384",
+      "exitCode": 1
+    },
+    "24.2/concurrently": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"SELECT pg_size_pretty(pg_relation_size('muayeneler_hayvan_idx')) AS once\"\npsql -d patili -c \"REINDEX INDEX CONCURRENTLY muayeneler_hayvan_idx\"\npsql -d patili -c \"SELECT pg_size_pretty(pg_relation_size('muayeneler_hayvan_idx')) AS sonra\"",
+      "output": "  once   \n---------\n 1400 kB\n(1 row)\n\nREINDEX\n sonra  \n--------\n 160 kB\n(1 row)",
+      "exitCode": 0
+    },
+    "24.2/yarim": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"BEGIN\" -c \"SELECT count(*) FROM muayeneler\" -c \"SELECT pg_sleep(4)\" -c \"COMMIT\" > /srv/patili/uzun.txt 2>&1 &\nsleep 1\npsql -d patili -c \"SET statement_timeout = '2s'\" -c \"REINDEX INDEX CONCURRENTLY muayeneler_hayvan_idx\" 2>&1 | sed -E \"s#transaction [0-9]+/[0-9]+#transaction …#\"\nwait\npsql -d patili -c \"SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = 'muayeneler'::regclass ORDER BY 1\"\nexit 1",
+      "output": "SET\nERROR:  canceling statement due to statement timeout\nCONTEXT:  waiting for ShareLock on virtual transaction …\n           relname           | indisvalid \n-----------------------------+------------\n muayeneler_hayvan_idx       | t\n muayeneler_hayvan_idx_ccnew | f\n muayeneler_pkey             | t\n(3 rows)",
+      "exitCode": 1
+    },
+    "24.2/temizle": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"DROP INDEX CONCURRENTLY muayeneler_hayvan_idx_ccnew\"\npsql -d patili -c \"SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = 'muayeneler'::regclass ORDER BY 1\"",
+      "output": "DROP INDEX\n        relname        | indisvalid \n-----------------------+------------\n muayeneler_hayvan_idx | t\n muayeneler_pkey       | t\n(2 rows)",
+      "exitCode": 0
+    },
+    "24.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kuyum/veri > /dev/null 2>&1\ncat >> /srv/kuyum/veri/postgresql.conf <<'AYAR'\nlogging_collector = on\nlog_directory = 'log'\nlog_filename = 'kuyum-%H%M%S.log'\nAYAR\npg_ctl -D /srv/kuyum/veri -l /srv/kuyum/baslangic.log start > /dev/null\npsql -c \"SHOW log_destination\" -c \"SHOW log_line_prefix\"\npsql -c \"SELECT regexp_replace(pg_current_logfile(), '[0-9]{6}', 'HHMMSS') AS dosya\"\nsed -E 's/^[^]]*] //' /srv/kuyum/baslangic.log",
+      "output": " log_destination \n-----------------\n stderr\n(1 row)\n\n log_line_prefix \n-----------------\n %m [%p] \n(1 row)\n\n        dosya         \n----------------------\n log/kuyum-HHMMSS.log\n(1 row)\n\nLOG:  redirecting log output to logging collector process\nHINT:  Future log output will appear in directory \"log\".",
+      "exitCode": 0
+    },
+    "24.3/dondur": {
+      "kind": "shell",
+      "command": "sleep 1\npsql -c \"SELECT pg_rotate_logfile()\"\nsleep 1\npg_ctl -D /srv/kuyum/veri logrotate\nsleep 1\npsql -c \"SELECT count(*) AS dosya_sayisi FROM pg_ls_logdir()\"",
+      "output": " pg_rotate_logfile \n-------------------\n t\n(1 row)\n\nserver signaled to rotate log file\n dosya_sayisi \n--------------\n            3\n(1 row)",
+      "exitCode": 0
+    },
+    "24.3/boyut": {
+      "kind": "shell",
+      "command": "psql -q -c \"ALTER SYSTEM SET log_rotation_size = '100kB'\" -c \"ALTER SYSTEM SET log_statement = 'all'\" -c \"SELECT pg_reload_conf()\" > /dev/null\nsleep 1\nfor i in $(seq 1 1500); do echo \"SELECT 'Altın Kuyumculuk satış raporu $i';\"; done | psql -q > /dev/null\nuntil [ \"$(psql -Atc \"SELECT count(*) > 3 FROM pg_ls_logdir()\")\" = t ]; do sleep 1; done\npsql -c \"SELECT count(*) > 3 AS yeni_dosya, max(size) < 200 * 1024 AS hepsi_kucuk FROM pg_ls_logdir()\"",
+      "output": " yeni_dosya | hepsi_kucuk \n------------+-------------\n t          | t\n(1 row)",
+      "exitCode": 0
+    },
+    "24.3/json": {
+      "kind": "shell",
+      "command": "psql -q -c \"ALTER SYSTEM SET log_destination = 'stderr,jsonlog'\" -c \"ALTER SYSTEM RESET log_statement\" -c \"SELECT pg_reload_conf()\" > /dev/null\nsleep 1\npsql -c \"SELECT regexp_replace(pg_current_logfile('jsonlog'), '[0-9]{6}', 'HHMMSS') AS dosya\"\npsql -c \"SELECT 1 / 0\"\nsleep 1\npsql -c \"SELECT j->>'error_severity' AS seviye, j->>'state_code' AS kod, j->>'message' AS mesaj, j->>'statement' AS komut FROM regexp_split_to_table(pg_read_file(pg_current_logfile('jsonlog')), E'\\n') AS satir, LATERAL (SELECT satir::json) AS t(j) WHERE satir <> '' AND j->>'error_severity' = 'ERROR'\"",
+      "output": "         dosya         \n-----------------------\n log/kuyum-HHMMSS.json\n(1 row)\n\nERROR:  division by zero\n seviye |  kod  |      mesaj       |    komut     \n--------+-------+------------------+--------------\n ERROR  | 22012 | division by zero | SELECT 1 / 0\n(1 row)",
+      "exitCode": 0
+    },
     "25.1/kur": {
       "kind": "shell",
       "command": "initdb -D /srv/kitapci/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kitapci/data/postgresql.conf\npg_ctl -D /srv/kitapci/data -l /srv/kitapci/sunucu.log start > /dev/null\npsql -q <<'SQL'\nCREATE ROLE sayfa_sahibi;\nCREATE ROLE kasiyer LOGIN;\nCREATE DATABASE kitapci OWNER sayfa_sahibi;\nSQL\npsql -d kitapci -q <<'SQL'\nSET ROLE sayfa_sahibi;\nCREATE TABLE kitaplar (id int PRIMARY KEY, ad text, yazar text);\nCREATE TABLE satislar (id int PRIMARY KEY, kitap_id int REFERENCES kitaplar, adet int);\nINSERT INTO kitaplar VALUES (1, 'Kürk Mantolu Madonna', 'Sabahattin Ali'), (2, 'Tutunamayanlar', 'Oğuz Atay'), (3, 'İnce Memed', 'Yaşar Kemal');\nINSERT INTO satislar SELECT g, g % 3 + 1, 1 FROM generate_series(1, 1000) g;\nGRANT SELECT ON kitaplar, satislar TO kasiyer;\nSQL\npsql -d kitapci -c \"SELECT (SELECT count(*) FROM kitaplar) AS kitap, (SELECT count(*) FROM satislar) AS satis\"",
@@ -14664,6 +14928,246 @@
       "command": "pg_ctl -D /srv/kargo/data stop > /dev/null\nrm /srv/kargo/data/pg_wal/0000*\npg_ctl -D /srv/kargo/data -l /srv/kargo/sunucu.log start -w > /dev/null\nstatus=$?\ngrep -E \"PANIC|could not locate\" /srv/kargo/sunucu.log\nexit $status",
       "output": "pg_ctl: could not start server\nExamine the log output.\nFATAL:  could not locate a valid checkpoint record at 0/01EA6458",
       "exitCode": 1
+    },
+    "29.1/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kitap/merkez > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kitap/merkez/postgresql.conf\npg_ctl -D /srv/kitap/merkez -l /srv/kitap/merkez.log start > /dev/null\npsql -q -c \"CREATE DATABASE kitapci\"\npsql -d kitapci -q <<'SQL'\nCREATE TABLE kitaplar (isbn text PRIMARY KEY, ad text, fiyat numeric, stok int);\nCREATE TABLE satislar (isbn text, adet int, tarih date);\nINSERT INTO kitaplar VALUES ('978-1', 'Kürk Mantolu Madonna', 180, 12), ('978-2', 'Tutunamayanlar', 420, 3);\nINSERT INTO satislar VALUES ('978-1', 1, '2026-12-01');\nSQL\npsql -d kitapci -c \"CREATE PUBLICATION katalog FOR TABLE kitaplar\"\npsql -d kitapci -c \"\\dRp+ katalog\"",
+      "output": "CREATE PUBLICATION\n                                                     Publication katalog\n  Owner   | All tables | All sequences | Inserts | Updates | Deletes | Truncates | Generated columns | Via root | Description \n----------+------------+---------------+---------+---------+---------+-----------+-------------------+----------+-------------\n postgres | f          | f             | t       | t       | t       | t         | none              | f        | \nTables:\n    \"public.kitaplar\"",
+      "exitCode": 0
+    },
+    "29.1/identity": {
+      "kind": "shell",
+      "command": "psql -d kitapci -c \"ALTER PUBLICATION katalog ADD TABLE satislar\"\npsql -d kitapci -c \"INSERT INTO satislar VALUES ('978-2', 1, '2026-12-02')\"\npsql -d kitapci -c \"UPDATE satislar SET adet = 2 WHERE isbn = '978-1'\"",
+      "output": "ALTER PUBLICATION\nINSERT 0 1\nERROR:  cannot update table \"satislar\" because it does not have a replica identity and publishes updates\nHINT:  To enable updating the table, set REPLICA IDENTITY using ALTER TABLE.",
+      "exitCode": 1
+    },
+    "29.1/identity-full": {
+      "kind": "shell",
+      "command": "psql -d kitapci -c \"ALTER TABLE satislar REPLICA IDENTITY FULL\"\npsql -d kitapci -c \"UPDATE satislar SET adet = 2 WHERE isbn = '978-1'\"\npsql -d kitapci -c \"SELECT relname, relreplident FROM pg_class WHERE relname IN ('kitaplar', 'satislar') ORDER BY relname\"\npsql -d kitapci -c \"ALTER PUBLICATION katalog DROP TABLE satislar\"",
+      "output": "ALTER TABLE\nUPDATE 1\n relname  | relreplident \n----------+--------------\n kitaplar | d\n satislar | f\n(2 rows)\n\nALTER PUBLICATION",
+      "exitCode": 0
+    },
+    "29.1/abone": {
+      "kind": "shell",
+      "command": "psql -Atc \"SELECT 'wal_level: ' || current_setting('wal_level') || ', effective_wal_level: ' || current_setting('effective_wal_level')\"\ninitdb -D /srv/kitap/web > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kitap/web/postgresql.conf\npg_ctl -D /srv/kitap/web -o \"-p 5433\" -l /srv/kitap/web.log start -w > /dev/null\npsql -p 5433 -q -c \"CREATE DATABASE site\"\npsql -p 5433 -d site -q -c \"CREATE TABLE kitaplar (isbn text PRIMARY KEY, ad text, fiyat numeric, stok int)\"\npsql -p 5433 -d site -c \"CREATE SUBSCRIPTION katalog_abone CONNECTION 'port=5432 dbname=kitapci' PUBLICATION katalog\"\nuntil [ \"$(psql -p 5433 -d site -Atc \"SELECT count(*) FROM kitaplar\")\" = \"2\" ]; do sleep 0.2; done\npsql -p 5433 -d site -c \"SELECT * FROM kitaplar ORDER BY isbn\"\npsql -Atc \"SELECT 'wal_level: ' || current_setting('wal_level') || ', effective_wal_level: ' || current_setting('effective_wal_level')\"",
+      "output": "wal_level: replica, effective_wal_level: replica\nNOTICE:  created replication slot \"katalog_abone\" on publisher\nCREATE SUBSCRIPTION\n isbn  |          ad          | fiyat | stok \n-------+----------------------+-------+------\n 978-1 | Kürk Mantolu Madonna |   180 |   12\n 978-2 | Tutunamayanlar       |   420 |    3\n(2 rows)\n\nwal_level: replica, effective_wal_level: logical",
+      "exitCode": 0
+    },
+    "29.1/publish": {
+      "kind": "shell",
+      "command": "psql -d kitapci -c \"ALTER PUBLICATION katalog SET (publish = 'insert, update')\"\npsql -d kitapci -c \"INSERT INTO kitaplar VALUES ('978-3', 'Saatleri Ayarlama Enstitüsü', 260, 7)\" -c \"UPDATE kitaplar SET stok = 2 WHERE isbn = '978-2'\" -c \"DELETE FROM kitaplar WHERE isbn = '978-1'\"\nLSN=$(psql -Atc \"SELECT pg_current_wal_lsn()\")\nuntil [ \"$(psql -Atc \"SELECT confirmed_flush_lsn >= '$LSN' FROM pg_replication_slots WHERE slot_name = 'katalog_abone'\")\" = \"t\" ]; do sleep 0.2; done\npsql -d kitapci -Atc \"SELECT 'merkez: ' || string_agg(isbn || ' stok ' || stok, ', ' ORDER BY isbn) FROM kitaplar\"\npsql -p 5433 -d site -Atc \"SELECT 'site:   ' || string_agg(isbn || ' stok ' || stok, ', ' ORDER BY isbn) FROM kitaplar\"",
+      "output": "ALTER PUBLICATION\nINSERT 0 1\nUPDATE 1\nDELETE 1\nmerkez: 978-2 stok 2, 978-3 stok 7\nsite:   978-1 stok 12, 978-2 stok 2, 978-3 stok 7",
+      "exitCode": 0
+    },
+    "29.1/hepsi": {
+      "kind": "shell",
+      "command": "psql -d kitapci -q -c \"CREATE TABLE personel (id int PRIMARY KEY, ad text, maas numeric)\"\npsql -d kitapci -c \"CREATE PUBLICATION yedekleme FOR ALL TABLES EXCEPT (TABLE personel)\"\npsql -d kitapci -c \"SELECT pubname, tablename FROM pg_publication_tables ORDER BY pubname, tablename\"",
+      "output": "CREATE PUBLICATION\n  pubname  | tablename \n-----------+-----------\n katalog   | kitaplar\n yedekleme | kitaplar\n yedekleme | satislar\n(3 rows)",
+      "exitCode": 0
+    },
+    "29.11/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/lokanta/merkez > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/lokanta/merkez/postgresql.conf\necho \"logical_decoding_work_mem = '64kB'\" >> /srv/lokanta/merkez/postgresql.conf\npg_ctl -D /srv/lokanta/merkez -l /srv/lokanta/merkez.log start > /dev/null\npsql -q -c \"CREATE DATABASE lokanta\"\npsql -d lokanta -q -c \"CREATE TABLE siparisler (id int PRIMARY KEY, masa int, tutar numeric)\" -c \"CREATE PUBLICATION siparis_yayini FOR TABLE siparisler\"\ninitdb -D /srv/lokanta/rapor > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/lokanta/rapor/postgresql.conf\npg_ctl -D /srv/lokanta/rapor -o \"-p 5433\" -l /srv/lokanta/rapor.log start -w > /dev/null\npsql -p 5433 -q -c \"CREATE DATABASE rapor\"\npsql -p 5433 -d rapor -q -c \"CREATE TABLE siparisler (id int PRIMARY KEY, masa int, tutar numeric)\"\npsql -p 5433 -d rapor -q -c \"CREATE SUBSCRIPTION siparis_abone CONNECTION 'port=5432 dbname=lokanta' PUBLICATION siparis_yayini WITH (streaming = off)\" 2> /dev/null\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT bool_and(srsubstate = 'r') FROM pg_subscription_rel\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -c \"SELECT subname, worker_type, pid IS NOT NULL AS calisiyor FROM pg_stat_subscription\"\npsql -c \"SELECT application_name, state FROM pg_stat_replication\"",
+      "output": "    subname    | worker_type | calisiyor \n---------------+-------------+-----------\n siparis_abone | apply       | t\n(1 row)\n\n application_name |   state   \n------------------+-----------\n siparis_abone    | streaming\n(1 row)",
+      "exitCode": 0
+    },
+    "29.11/gecikme": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d rapor -q -c \"ALTER SUBSCRIPTION siparis_abone DISABLE\"\nuntil [ \"$(psql -Atc \"SELECT active FROM pg_replication_slots\")\" = \"f\" ]; do sleep 0.2; done\npsql -d lokanta -q -c \"INSERT INTO siparisler SELECT g, g % 30, 100 FROM generate_series(1, 2000) g\"\npsql -c \"SELECT slot_name, active, pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn) > 0 AS geride FROM pg_replication_slots\"\npsql -p 5433 -d rapor -c \"SELECT subname, pid IS NOT NULL AS calisiyor FROM pg_stat_subscription\"\nHEDEF=$(psql -Atc \"SELECT pg_current_wal_lsn()\")\npsql -p 5433 -d rapor -q -c \"ALTER SUBSCRIPTION siparis_abone ENABLE\"\nuntil [ \"$(psql -Atc \"SELECT confirmed_flush_lsn >= '$HEDEF' FROM pg_replication_slots\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -Atc \"SELECT 'abonedeki sipariş: ' || count(*) FROM siparisler\"",
+      "output": "   slot_name   | active | geride \n---------------+--------+--------\n siparis_abone | f      | t\n(1 row)\n\n    subname    | calisiyor \n---------------+-----------\n siparis_abone | f\n(1 row)\n\nabonedeki sipariş: 2000",
+      "exitCode": 0
+    },
+    "29.11/tasma": {
+      "kind": "shell",
+      "command": "psql -d lokanta -q -c \"INSERT INTO siparisler SELECT g, g % 30, 100 FROM generate_series(2001, 52000) g\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT count(*) FROM siparisler\")\" = \"52000\" ]; do sleep 0.2; done\npsql -q -c \"SELECT pg_stat_force_next_flush()\" > /dev/null\nuntil [ \"$(psql -Atc \"SELECT spill_txns > 0 FROM pg_stat_replication_slots\")\" = \"t\" ]; do sleep 0.2; done\npsql -c \"SELECT slot_name, spill_txns > 0 AS diske_tasti, spill_bytes > 1024 * 1024 AS bir_mb_ustu, stream_txns FROM pg_stat_replication_slots\"",
+      "output": "   slot_name   | diske_tasti | bir_mb_ustu | stream_txns \n---------------+-------------+-------------+-------------\n siparis_abone | t           | t           |           0\n(1 row)",
+      "exitCode": 0
+    },
+    "29.11/akis": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d rapor -q -c \"ALTER SUBSCRIPTION siparis_abone SET (streaming = parallel)\"\nuntil [ \"$(psql -Atc \"SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'\")\" = \"1\" ]; do sleep 0.2; done\npsql -d lokanta -q -c \"UPDATE siparisler SET tutar = 120\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT count(*) FROM siparisler WHERE tutar = 120\")\" = \"52000\" ]; do sleep 0.2; done\nuntil [ \"$(psql -Atc \"SELECT stream_txns > 0 FROM pg_stat_replication_slots\")\" = \"t\" ]; do sleep 0.2; done\npsql -c \"SELECT slot_name, stream_txns > 0 AS akisla_gitti, stream_bytes > 1024 * 1024 AS bir_mb_ustu FROM pg_stat_replication_slots\"",
+      "output": "   slot_name   | akisla_gitti | bir_mb_ustu \n---------------+--------------+-------------\n siparis_abone | t            | t\n(1 row)",
+      "exitCode": 0
+    },
+    "29.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kargo/merkez > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kargo/merkez/postgresql.conf\nsed -i 's/^host\\(.*\\)trust$/host\\1scram-sha-256/' /srv/kargo/merkez/pg_hba.conf\npg_ctl -D /srv/kargo/merkez -l /srv/kargo/merkez.log start > /dev/null\npsql -q -c \"CREATE DATABASE kargo\"\npsql -d kargo -q <<'SQL'\nCREATE TABLE gonderiler (id int PRIMARY KEY, il text, durum text);\nINSERT INTO gonderiler SELECT g, (ARRAY['İzmir','Ankara','Bursa'])[g % 3 + 1], 'yolda' FROM generate_series(1, 1000) g;\nCREATE ROLE aktarim LOGIN REPLICATION PASSWORD 'deneme-aktarim';\nGRANT SELECT ON gonderiler TO aktarim;\nCREATE PUBLICATION rapor_yayini FOR TABLE gonderiler;\nSQL\ngrep -E '^(local|host)' /srv/kargo/merkez/pg_hba.conf",
+      "output": "local   all             all                                     trust\nhost    all             all             127.0.0.1/32            scram-sha-256\nhost    all             all             ::1/128                 scram-sha-256\nlocal   replication     all                                     trust\nhost    replication     all             127.0.0.1/32            scram-sha-256\nhost    replication     all             ::1/128                 scram-sha-256",
+      "exitCode": 0
+    },
+    "29.2/abone": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kargo/rapor > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kargo/rapor/postgresql.conf\npg_ctl -D /srv/kargo/rapor -o \"-p 5433\" -l /srv/kargo/rapor.log start -w > /dev/null\npsql -p 5433 -q -c \"CREATE DATABASE rapor\"\npg_dump -d kargo --schema-only --no-privileges -t gonderiler | psql -p 5433 -d rapor -q > /dev/null\npsql -p 5433 -d rapor -c \"CREATE SUBSCRIPTION rapor_abone CONNECTION 'host=127.0.0.1 port=5432 dbname=kargo user=aktarim password=deneme-aktarim' PUBLICATION rapor_yayini\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT bool_and(srsubstate = 'r') FROM pg_subscription_rel\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -c \"SELECT srrelid::regclass AS tablo, srsubstate FROM pg_subscription_rel\"\npsql -p 5433 -d rapor -c \"SELECT count(*) FROM gonderiler\"",
+      "output": "NOTICE:  created replication slot \"rapor_abone\" on publisher\nCREATE SUBSCRIPTION\n   tablo    | srsubstate \n------------+------------\n gonderiler | r\n(1 row)\n\n count \n-------\n  1000\n(1 row)",
+      "exitCode": 0
+    },
+    "29.2/durum": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT slot_name, plugin, slot_type, database, active FROM pg_replication_slots\"\npsql -c \"SELECT usename, application_name, state FROM pg_stat_replication\"\npsql -p 5433 -d rapor -c \"SELECT subname, subenabled, subconninfo FROM pg_subscription\"",
+      "output": "  slot_name  |  plugin  | slot_type | database | active \n-------------+----------+-----------+----------+--------\n rapor_abone | pgoutput | logical   | kargo    | t\n(1 row)\n\n usename | application_name |   state   \n---------+------------------+-----------\n aktarim | rapor_abone      | streaming\n(1 row)\n\n   subname   | subenabled |                                subconninfo                                 \n-------------+------------+----------------------------------------------------------------------------\n rapor_abone | t          | host=127.0.0.1 port=5432 dbname=kargo user=aktarim password=deneme-aktarim\n(1 row)",
+      "exitCode": 0
+    },
+    "29.2/ddl": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"ALTER TABLE gonderiler ADD COLUMN teslim_alan text\"\npsql -d kargo -c \"UPDATE gonderiler SET durum = 'teslim', teslim_alan = 'Ayşe' WHERE id = 1\"\nuntil grep -q 'missing replicated column' /srv/kargo/rapor.log; do sleep 0.2; done\ngrep -m 1 'missing replicated column' /srv/kargo/rapor.log\npsql -p 5433 -d rapor -Atc \"SELECT 'abonede 1 numara: ' || durum FROM gonderiler WHERE id = 1\"\nexit 1",
+      "output": "ALTER TABLE\nUPDATE 1\nERROR:  logical replication target relation \"public.gonderiler\" is missing replicated column: \"teslim_alan\"\nabonede 1 numara: yolda",
+      "exitCode": 1
+    },
+    "29.2/ddl-duzelt": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d rapor -c \"ALTER TABLE gonderiler ADD COLUMN teslim_alan text\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT durum FROM gonderiler WHERE id = 1\")\" = \"teslim\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -c \"SELECT id, durum, teslim_alan FROM gonderiler WHERE id = 1\"",
+      "output": "ALTER TABLE\n id | durum  | teslim_alan \n----+--------+-------------\n  1 | teslim | Ayşe\n(1 row)",
+      "exitCode": 0
+    },
+    "29.2/yeni-tablo": {
+      "kind": "shell",
+      "command": "psql -d kargo -q -c \"CREATE TABLE subeler (id int PRIMARY KEY, ad text)\" -c \"INSERT INTO subeler VALUES (1, 'Alsancak'), (2, 'Kızılay')\" -c \"GRANT SELECT ON subeler TO aktarim\"\npsql -d kargo -c \"ALTER PUBLICATION rapor_yayini ADD TABLE subeler\"\npg_dump -d kargo --schema-only --no-privileges -t subeler | psql -p 5433 -d rapor -q > /dev/null\nsleep 2\npsql -p 5433 -d rapor -Atc \"SELECT 'REFRESH öncesi: ' || count(*) FROM subeler\"\npsql -p 5433 -d rapor -c \"ALTER SUBSCRIPTION rapor_abone REFRESH PUBLICATION\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT bool_and(srsubstate = 'r') FROM pg_subscription_rel\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -Atc \"SELECT 'REFRESH sonrası: ' || count(*) FROM subeler\"",
+      "output": "ALTER PUBLICATION\nREFRESH öncesi: 0\nALTER SUBSCRIPTION\nREFRESH sonrası: 2",
+      "exitCode": 0
+    },
+    "29.2/kapali": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d rapor -c \"ALTER SUBSCRIPTION rapor_abone DISABLE\"\nuntil [ \"$(psql -Atc \"SELECT active FROM pg_replication_slots\")\" = \"f\" ]; do sleep 0.2; done\nfor i in $(seq 1 3); do\n  psql -d kargo -q -c \"UPDATE gonderiler SET durum = 'dağıtımda'\"\n  psql -q -c \"SELECT pg_switch_wal()\" > /dev/null\ndone\npsql -q -c \"CHECKPOINT\"\npsql -c \"SELECT slot_name, active, wal_status, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) > 32 * 1024 * 1024 AS otuz_iki_mb_ustu FROM pg_replication_slots\"\npsql -p 5433 -d rapor -c \"ALTER SUBSCRIPTION rapor_abone ENABLE\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT count(*) FROM gonderiler WHERE durum = 'dağıtımda'\")\" = \"1000\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -c \"SELECT durum, count(*) FROM gonderiler GROUP BY durum\"",
+      "output": "ALTER SUBSCRIPTION\n  slot_name  | active | wal_status | otuz_iki_mb_ustu \n-------------+--------+------------+------------------\n rapor_abone | f      | reserved   | t\n(1 row)\n\nALTER SUBSCRIPTION\n   durum   | count \n-----------+-------\n dağıtımda |  1000\n(1 row)",
+      "exitCode": 0
+    },
+    "29.2/sil": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d rapor -c \"DROP SUBSCRIPTION rapor_abone\"\npsql -Atc \"SELECT 'yayıncıdaki slot sayısı: ' || count(*) FROM pg_replication_slots\"\npsql -p 5433 -d rapor -Atc \"SELECT 'abonedeki satır: ' || count(*) FROM gonderiler\"",
+      "output": "NOTICE:  dropped replication slot \"rapor_abone\" on publisher\nDROP SUBSCRIPTION\nyayıncıdaki slot sayısı: 0\nabonedeki satır: 1000",
+      "exitCode": 0
+    },
+    "29.4/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/otel/merkez > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/otel/merkez/postgresql.conf\npg_ctl -D /srv/otel/merkez -l /srv/otel/merkez.log start > /dev/null\npsql -q -c \"CREATE DATABASE otel\"\npsql -d otel -q <<'SQL'\nCREATE TABLE rezervasyonlar (id int PRIMARY KEY, sube text NOT NULL, misafir text, giris date);\nINSERT INTO rezervasyonlar VALUES\n  (1, 'İzmir', 'Elif Kaya', '2026-12-20'),\n  (2, 'Bodrum', 'Can Demir', '2026-12-21'),\n  (3, 'İzmir', 'Deniz Ak', '2026-12-22'),\n  (4, 'Bodrum', 'Ozan Er', '2026-12-23');\nSQL\npsql -d otel -c \"CREATE PUBLICATION izmir_yayini FOR TABLE rezervasyonlar WHERE (sube = 'İzmir')\"\npsql -d otel -c \"\\dRp+ izmir_yayini\" | sed -n '/^Tables/,$p'\ninitdb -D /srv/otel/izmir > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/otel/izmir/postgresql.conf\npg_ctl -D /srv/otel/izmir -o \"-p 5433\" -l /srv/otel/izmir.log start -w > /dev/null\npsql -p 5433 -q -c \"CREATE DATABASE sube\"\npg_dump -d otel --schema-only -t rezervasyonlar | psql -p 5433 -d sube -q > /dev/null\npsql -p 5433 -d sube -c \"CREATE SUBSCRIPTION izmir_abone CONNECTION 'port=5432 dbname=otel' PUBLICATION izmir_yayini\"\nuntil [ \"$(psql -p 5433 -d sube -Atc \"SELECT bool_and(srsubstate = 'r') FROM pg_subscription_rel\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d sube -c \"SELECT * FROM rezervasyonlar ORDER BY id\"",
+      "output": "CREATE PUBLICATION\nTables:\n    \"public.rezervasyonlar\" WHERE (sube = 'İzmir'::text)\n\nNOTICE:  created replication slot \"izmir_abone\" on publisher\nCREATE SUBSCRIPTION\n id | sube  |  misafir  |   giris    \n----+-------+-----------+------------\n  1 | İzmir | Elif Kaya | 2026-12-20\n  3 | İzmir | Deniz Ak  | 2026-12-22\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.4/ifade": {
+      "kind": "shell",
+      "command": "psql -d otel -c \"CREATE PUBLICATION gelecek FOR TABLE rezervasyonlar WHERE (giris > now())\"",
+      "output": "ERROR:  invalid publication WHERE expression\nLINE 1: ...BLICATION gelecek FOR TABLE rezervasyonlar WHERE (giris > no...\n                                                             ^\nDETAIL:  User-defined or built-in mutable functions are not allowed.",
+      "exitCode": 1
+    },
+    "29.4/kimlik": {
+      "kind": "shell",
+      "command": "psql -d otel -c \"UPDATE rezervasyonlar SET misafir = 'Elif Kaya Demir' WHERE id = 1\"",
+      "output": "ERROR:  cannot update table \"rezervasyonlar\"\nDETAIL:  Column used in the publication WHERE expression is not part of the replica identity.",
+      "exitCode": 1
+    },
+    "29.4/indeks": {
+      "kind": "shell",
+      "command": "psql -d otel <<'SQL'\nCREATE UNIQUE INDEX rez_id_sube ON rezervasyonlar (id, sube);\nALTER TABLE rezervasyonlar REPLICA IDENTITY USING INDEX rez_id_sube;\nUPDATE rezervasyonlar SET misafir = 'Elif Kaya Demir' WHERE id = 1;\nSQL\nuntil [ \"$(psql -p 5433 -d sube -Atc \"SELECT misafir FROM rezervasyonlar WHERE id = 1\")\" = \"Elif Kaya Demir\" ]; do sleep 0.2; done\npsql -p 5433 -d sube -c \"SELECT * FROM rezervasyonlar ORDER BY id\"",
+      "output": "CREATE INDEX\nALTER TABLE\nUPDATE 1\n id | sube  |     misafir     |   giris    \n----+-------+-----------------+------------\n  1 | İzmir | Elif Kaya Demir | 2026-12-20\n  3 | İzmir | Deniz Ak        | 2026-12-22\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.4/tasima": {
+      "kind": "shell",
+      "command": "psql -d otel -c \"UPDATE rezervasyonlar SET sube = 'İzmir' WHERE id = 2\" -c \"UPDATE rezervasyonlar SET sube = 'Bodrum' WHERE id = 3\" -c \"UPDATE rezervasyonlar SET misafir = 'Ozan Eren' WHERE id = 4\"\nLSN=$(psql -Atc \"SELECT pg_current_wal_lsn()\")\nuntil [ \"$(psql -Atc \"SELECT confirmed_flush_lsn >= '$LSN' FROM pg_replication_slots WHERE slot_name = 'izmir_abone'\")\" = \"t\" ]; do sleep 0.2; done\npsql -d otel -Atc \"SELECT 'merkez: ' || string_agg(id || ' ' || sube, ', ' ORDER BY id) FROM rezervasyonlar\"\npsql -p 5433 -d sube -c \"SELECT * FROM rezervasyonlar ORDER BY id\"",
+      "output": "UPDATE 1\nUPDATE 1\nUPDATE 1\nmerkez: 1 İzmir, 2 İzmir, 3 Bodrum, 4 Bodrum\n id | sube  |     misafir     |   giris    \n----+-------+-----------------+------------\n  1 | İzmir | Elif Kaya Demir | 2026-12-20\n  2 | İzmir | Can Demir       | 2026-12-21\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.5/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/asm/merkez > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/asm/merkez/postgresql.conf\npg_ctl -D /srv/asm/merkez -l /srv/asm/merkez.log start > /dev/null\npsql -q -c \"CREATE DATABASE asm\"\npsql -d asm -q <<'SQL'\nCREATE TABLE hastalar (id int PRIMARY KEY, ad text, tc_kimlik text, telefon text, kan_grubu text, il text);\nINSERT INTO hastalar VALUES\n  (1, 'Ahmet Yılmaz', '10000000146', '0532 000 00 01', 'A Rh+', 'Ankara'),\n  (2, 'Zehra Şahin', '10000000220', '0532 000 00 02', '0 Rh-', 'Konya');\nSQL\npsql -d asm -c \"CREATE PUBLICATION istatistik FOR TABLE hastalar (id, kan_grubu, il)\"\npsql -d asm -c \"\\dRp+ istatistik\" | sed -n '/^Tables/,$p'\ninitdb -D /srv/asm/bakanlik > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/asm/bakanlik/postgresql.conf\npg_ctl -D /srv/asm/bakanlik -o \"-p 5433\" -l /srv/asm/bakanlik.log start -w > /dev/null\npsql -p 5433 -q -c \"CREATE DATABASE rapor\"\npsql -p 5433 -d rapor -q -c \"CREATE TABLE hastalar (id int PRIMARY KEY, kan_grubu text, il text)\"\npsql -p 5433 -d rapor -c \"CREATE SUBSCRIPTION istatistik_abone CONNECTION 'port=5432 dbname=asm' PUBLICATION istatistik\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT bool_and(srsubstate = 'r') FROM pg_subscription_rel\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -c \"SELECT * FROM hastalar ORDER BY id\"",
+      "output": "CREATE PUBLICATION\nTables:\n    \"public.hastalar\" (id, kan_grubu, il)\n\nNOTICE:  created replication slot \"istatistik_abone\" on publisher\nCREATE SUBSCRIPTION\n id | kan_grubu |   il   \n----+-----------+--------\n  1 | A Rh+     | Ankara\n  2 | 0 Rh-     | Konya\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.5/degisiklik": {
+      "kind": "shell",
+      "command": "psql -d asm -c \"INSERT INTO hastalar VALUES (3, 'Murat Can', '10000000394', '0532 000 00 03', 'B Rh+', 'İzmir')\" -c \"UPDATE hastalar SET telefon = '0532 000 00 11', il = 'Eskişehir' WHERE id = 1\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT il FROM hastalar WHERE id = 1\")\" = \"Eskişehir\" ]; do sleep 0.2; done\npsql -p 5433 -d rapor -c \"SELECT * FROM hastalar ORDER BY id\"",
+      "output": "INSERT 0 1\nUPDATE 1\n id | kan_grubu |    il     \n----+-----------+-----------\n  1 | A Rh+     | Eskişehir\n  2 | 0 Rh-     | Konya\n  3 | B Rh+     | İzmir\n(3 rows)",
+      "exitCode": 0
+    },
+    "29.5/kimlik": {
+      "kind": "shell",
+      "command": "psql -d asm -c \"CREATE PUBLICATION anonim FOR TABLE hastalar (kan_grubu, il)\"\npsql -d asm -c \"UPDATE hastalar SET kan_grubu = '0 Rh+' WHERE id = 2\"",
+      "output": "CREATE PUBLICATION\nERROR:  cannot update table \"hastalar\"\nDETAIL:  Column list used by the publication does not cover the replica identity.",
+      "exitCode": 1
+    },
+    "29.5/uretilmis": {
+      "kind": "shell",
+      "command": "psql -d asm -q -c \"DROP PUBLICATION anonim\"\npsql -d asm -q <<'SQL'\nCREATE TABLE olcumler (id int PRIMARY KEY, boy_cm int, kilo numeric,\n  vki numeric GENERATED ALWAYS AS (round(kilo / (boy_cm / 100.0) ^ 2, 1)) STORED);\nINSERT INTO olcumler (id, boy_cm, kilo) VALUES (1, 175, 82);\nSQL\npsql -d asm -c \"CREATE PUBLICATION olcum_yayini FOR TABLE olcumler\"\npsql -p 5433 -d rapor -q -c \"CREATE TABLE olcumler (id int PRIMARY KEY, boy_cm int, kilo numeric, vki numeric)\"\npsql -p 5433 -d rapor -q -c \"CREATE SUBSCRIPTION olcum_abone CONNECTION 'port=5432 dbname=asm' PUBLICATION olcum_yayini\" 2> /dev/null\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT count(*) FROM olcumler\")\" = \"1\" ]; do sleep 0.2; done\npsql -d asm -c \"ALTER PUBLICATION olcum_yayini SET (publish_generated_columns = stored)\"\npsql -d asm -c \"INSERT INTO olcumler (id, boy_cm, kilo) VALUES (2, 162, 58)\"\nuntil [ \"$(psql -p 5433 -d rapor -Atc \"SELECT count(*) FROM olcumler\")\" = \"2\" ]; do sleep 0.2; done\npsql -d asm -c \"SELECT * FROM olcumler ORDER BY id\"\npsql -p 5433 -d rapor -c \"SELECT * FROM olcumler ORDER BY id\"",
+      "output": "CREATE PUBLICATION\nALTER PUBLICATION\nINSERT 0 1\n id | boy_cm | kilo | vki  \n----+--------+------+------\n  1 |    175 |   82 | 26.8\n  2 |    162 |   58 | 22.1\n(2 rows)\n\n id | boy_cm | kilo | vki  \n----+--------+------+------\n  1 |    175 |   82 |     \n  2 |    162 |   58 | 22.1\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.7/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/cuzdan/eski > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/cuzdan/eski/postgresql.conf\npg_ctl -D /srv/cuzdan/eski -l /srv/cuzdan/eski.log start > /dev/null\npsql -q -c \"CREATE DATABASE cuzdan\"\npsql -d cuzdan -q > /dev/null <<'SQL'\nCREATE TABLE transferler (id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, gonderen text, alan text, tutar int);\nCREATE SEQUENCE fatura_no;\nINSERT INTO transferler (gonderen, alan, tutar) VALUES ('Ayşe', 'Mehmet', 200), ('Mehmet', 'Zeynep', 50), ('Zeynep', 'Ayşe', 75);\nSELECT setval('fatura_no', 40);\nSQL\npsql -d cuzdan -c \"CREATE PUBLICATION tablolar FOR ALL TABLES\" -c \"CREATE PUBLICATION sekanslar FOR ALL SEQUENCES\"\npsql -d cuzdan -c \"\\dRp sekanslar\"\ninitdb -D /srv/cuzdan/yeni > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/cuzdan/yeni/postgresql.conf\npg_ctl -D /srv/cuzdan/yeni -o \"-p 5433\" -l /srv/cuzdan/yeni.log start -w > /dev/null\npsql -p 5433 -q -c \"CREATE DATABASE cuzdan\"\npg_dump -d cuzdan --schema-only | psql -p 5433 -d cuzdan -q > /dev/null\npsql -p 5433 -d cuzdan -c \"CREATE SUBSCRIPTION gecis CONNECTION 'port=5432 dbname=cuzdan' PUBLICATION tablolar, sekanslar\"\nuntil [ \"$(psql -p 5433 -d cuzdan -Atc \"SELECT bool_and(srsubstate = 'r') FROM pg_subscription_rel\")\" = \"t\" ]; do sleep 0.2; done\npsql -p 5433 -d cuzdan -c \"SELECT srrelid::regclass AS nesne, srsubstate FROM pg_subscription_rel ORDER BY 1::text\"\npsql -p 5433 -d cuzdan -c \"SELECT sequencename, last_value FROM pg_sequences ORDER BY 1\"",
+      "output": "CREATE PUBLICATION\nCREATE PUBLICATION\n                                                    List of publications\n   Name    |  Owner   | All tables | All sequences | Inserts | Updates | Deletes | Truncates | Generated columns | Via root \n-----------+----------+------------+---------------+---------+---------+---------+-----------+-------------------+----------\n sekanslar | postgres | f          | t             | t       | t       | t       | t         | none              | f\n(1 row)\n\nNOTICE:  created replication slot \"gecis\" on publisher\nCREATE SUBSCRIPTION\n       nesne        | srsubstate \n--------------------+------------\n fatura_no          | r\n transferler_id_seq | r\n transferler        | r\n(3 rows)\n\n    sequencename    | last_value \n--------------------+------------\n fatura_no          |         40\n transferler_id_seq |          3\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.7/geride": {
+      "kind": "shell",
+      "command": "psql -d cuzdan -q -c \"INSERT INTO transferler (gonderen, alan, tutar) VALUES ('Ali', 'Ayşe', 120), ('Ayşe', 'Ali', 30)\"\nuntil [ \"$(psql -p 5433 -d cuzdan -Atc \"SELECT count(*) FROM transferler\")\" = \"5\" ]; do sleep 0.2; done\npsql -d cuzdan -Atc \"SELECT 'eski: ' || (SELECT max(id) FROM transferler) || ' satır, sekans ' || last_value FROM pg_sequences WHERE sequencename = 'transferler_id_seq'\"\npsql -p 5433 -d cuzdan -Atc \"SELECT 'yeni: ' || (SELECT max(id) FROM transferler) || ' satır, sekans ' || last_value FROM pg_sequences WHERE sequencename = 'transferler_id_seq'\"",
+      "output": "eski: 5 satır, sekans 5\nyeni: 5 satır, sekans 3",
+      "exitCode": 0
+    },
+    "29.7/cakisma": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d cuzdan -c \"INSERT INTO transferler (gonderen, alan, tutar) VALUES ('Can', 'Ali', 10)\"",
+      "output": "ERROR:  duplicate key value violates unique constraint \"transferler_pkey\"\nDETAIL:  Key (id)=(4) already exists.",
+      "exitCode": 1
+    },
+    "29.7/yenile": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d cuzdan -c \"ALTER SUBSCRIPTION gecis REFRESH SEQUENCES\"\nuntil [ \"$(psql -p 5433 -d cuzdan -Atc \"SELECT last_value FROM pg_sequences WHERE sequencename = 'transferler_id_seq'\")\" = \"5\" ]; do sleep 0.2; done\npsql -p 5433 -d cuzdan -c \"SELECT sequencename, last_value FROM pg_sequences ORDER BY 1\"",
+      "output": "ALTER SUBSCRIPTION\n    sequencename    | last_value \n--------------------+------------\n fatura_no          |         40\n transferler_id_seq |          5\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.7/uyumsuz": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d cuzdan -q -c \"ALTER SEQUENCE fatura_no INCREMENT BY 10\"\npsql -p 5433 -d cuzdan -c \"ALTER SUBSCRIPTION gecis REFRESH SEQUENCES\"\nuntil grep -q 'synchronization failed' /srv/cuzdan/yeni.log; do sleep 0.2; done\ngrep -A 1 -m 1 'mismatched' /srv/cuzdan/yeni.log\npsql -p 5433 -d cuzdan -c \"SELECT sequencename, increment_by, last_value FROM pg_sequences ORDER BY 1\"",
+      "output": "ALTER SUBSCRIPTION\nWARNING:  mismatched or renamed sequence on subscriber (\"public.fatura_no\")\nERROR:  logical replication sequence synchronization failed for subscription \"gecis\"\n    sequencename    | increment_by | last_value \n--------------------+--------------+------------\n fatura_no          |           10 |         40\n transferler_id_seq |            1 |          5\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.7/duzelt": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d cuzdan -q -c \"ALTER SEQUENCE fatura_no INCREMENT BY 1\"\npsql -d cuzdan -Atc \"SELECT 'eskide fatura_no: ' || setval('fatura_no', 55)\"\npsql -p 5433 -d cuzdan -c \"ALTER SUBSCRIPTION gecis REFRESH SEQUENCES\"\nuntil [ \"$(psql -p 5433 -d cuzdan -Atc \"SELECT last_value FROM pg_sequences WHERE sequencename = 'fatura_no'\")\" = \"55\" ]; do sleep 0.2; done\npsql -p 5433 -d cuzdan -c \"SELECT sequencename, increment_by, last_value FROM pg_sequences ORDER BY 1\"",
+      "output": "eskide fatura_no: 55\nALTER SUBSCRIPTION\n    sequencename    | increment_by | last_value \n--------------------+--------------+------------\n fatura_no          |            1 |         55\n transferler_id_seq |            1 |          5\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.8/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/vet/merkez > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/vet/merkez/postgresql.conf\npg_ctl -D /srv/vet/merkez -l /srv/vet/merkez.log start > /dev/null\npsql -q -c \"CREATE DATABASE klinik\"\npsql -d klinik -q -c \"CREATE TABLE randevular (id int PRIMARY KEY, hasta text, saat text)\" -c \"INSERT INTO randevular VALUES (1, 'Pamuk', '09:00'), (2, 'Karabaş', '09:30')\" -c \"CREATE PUBLICATION randevu_yayini FOR TABLE randevular\"\ninitdb -D /srv/vet/sube > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/vet/sube/postgresql.conf\npg_ctl -D /srv/vet/sube -o \"-p 5433\" -l /srv/vet/sube.log start -w > /dev/null\npsql -p 5433 -q -c \"CREATE DATABASE klinik\"\npsql -p 5433 -d klinik -q -c \"CREATE TABLE randevular (id int PRIMARY KEY, hasta text, saat text)\"\npsql -p 5433 -d klinik -q -c \"CREATE SUBSCRIPTION randevu_abone CONNECTION 'port=5432 dbname=klinik' PUBLICATION randevu_yayini\" 2> /dev/null\nuntil [ \"$(psql -p 5433 -d klinik -Atc \"SELECT count(*) FROM randevular\")\" = \"2\" ]; do sleep 0.2; done\npsql -p 5433 -d klinik -c \"SELECT * FROM randevular ORDER BY id\"",
+      "output": " id |  hasta  | saat  \n----+---------+-------\n  1 | Pamuk   | 09:00\n  2 | Karabaş | 09:30\n(2 rows)",
+      "exitCode": 0
+    },
+    "29.8/cakisma": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d klinik -c \"INSERT INTO randevular VALUES (3, 'Boncuk', '10:00')\"\npsql -d klinik -c \"INSERT INTO randevular VALUES (3, 'Zeytin', '10:00')\" -c \"INSERT INTO randevular VALUES (4, 'Duman', '10:30')\"\nuntil [ \"$(grep -c 'conflict=insert_exists' /srv/vet/sube.log)\" -ge 2 ]; do sleep 0.2; done\ngrep -m 1 -A 3 'conflict detected' /srv/vet/sube.log | sed -E 's|[0-9A-F]+/[0-9A-F]{8}|X/XXXXXXXX|g; s/transaction [0-9]+/transaction N/g; s/\"pg_[0-9]+\"/\"pg_N\"/'\npsql -p 5433 -d klinik -Atc \"SELECT 'abonedeki randevular: ' || string_agg(id || ' ' || hasta, ', ' ORDER BY id) FROM randevular\"\nexit 1",
+      "output": "INSERT 0 1\nINSERT 0 1\nINSERT 0 1\nERROR:  conflict detected on relation \"public.randevular\": conflict=insert_exists\nDETAIL:  Could not apply remote change: remote row (3, Zeytin, 10:00).\n\tKey already exists in unique index \"randevular_pkey\", modified in transaction N: key (id)=(3), local row (3, Boncuk, 10:00).\nCONTEXT:  processing remote data for replication origin \"pg_N\" during message type \"INSERT\" for replication target relation \"public.randevular\" in transaction N, finished at X/XXXXXXXX\nabonedeki randevular: 1 Pamuk, 2 Karabaş, 3 Boncuk",
+      "exitCode": 1
+    },
+    "29.8/istatistik": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d klinik -c \"SELECT subname, apply_error_count > 0 AS hata_var, confl_insert_exists > 0 AS insert_exists FROM pg_stat_subscription_stats\"",
+      "output": "    subname    | hata_var | insert_exists \n---------------+----------+---------------\n randevu_abone | t        | t\n(1 row)",
+      "exitCode": 0
+    },
+    "29.8/coz": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d klinik -c \"DELETE FROM randevular WHERE id = 3\"\nuntil [ \"$(psql -p 5433 -d klinik -Atc \"SELECT count(*) FROM randevular\")\" = \"4\" ]; do sleep 0.2; done\npsql -p 5433 -d klinik -c \"SELECT * FROM randevular ORDER BY id\"",
+      "output": "DELETE 1\n id |  hasta  | saat  \n----+---------+-------\n  1 | Pamuk   | 09:00\n  2 | Karabaş | 09:30\n  3 | Zeytin  | 10:00\n  4 | Duman   | 10:30\n(4 rows)",
+      "exitCode": 0
+    },
+    "29.8/atla": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d klinik -q -c \"INSERT INTO randevular VALUES (5, 'Tarçın', '11:00')\"\npsql -d klinik -q <<'SQL'\nBEGIN;\nINSERT INTO randevular VALUES (5, 'Fındık', '11:00');\nINSERT INTO randevular VALUES (6, 'Mia', '11:30');\nCOMMIT;\nSQL\nuntil grep -q 'remote row (5' /srv/vet/sube.log; do sleep 0.2; done\nLSN=$(grep -o 'finished at [0-9A-F]*/[0-9A-F]*' /srv/vet/sube.log | tail -1 | cut -d' ' -f3)\npsql -p 5433 -d klinik -c \"ALTER SUBSCRIPTION randevu_abone SKIP (lsn = '$LSN')\"\nuntil grep -q 'completed skipping' /srv/vet/sube.log; do sleep 0.2; done\ngrep -m 1 'completed skipping' /srv/vet/sube.log | sed -E 's|[0-9A-F]+/[0-9A-F]{8}|X/XXXXXXXX|g'\npsql -d klinik -q -c \"INSERT INTO randevular VALUES (7, 'Limon', '12:00')\"\nuntil [ \"$(psql -p 5433 -d klinik -Atc \"SELECT count(*) FROM randevular WHERE id = 7\")\" = \"1\" ]; do sleep 0.2; done\npsql -d klinik -Atc \"SELECT 'merkez: ' || string_agg(id || ' ' || hasta, ', ' ORDER BY id) FROM randevular WHERE id >= 5\"\npsql -p 5433 -d klinik -Atc \"SELECT 'şube:   ' || string_agg(id || ' ' || hasta, ', ' ORDER BY id) FROM randevular WHERE id >= 5\"",
+      "output": "ALTER SUBSCRIPTION\nLOG:  logical replication completed skipping transaction at LSN X/XXXXXXXX\nmerkez: 5 Fındık, 6 Mia, 7 Limon\nşube:   5 Tarçın, 7 Limon",
+      "exitCode": 0
+    },
+    "29.8/kapat": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d klinik -c \"ALTER SUBSCRIPTION randevu_abone SET (disable_on_error = true)\"\npsql -p 5433 -d klinik -q -c \"INSERT INTO randevular VALUES (8, 'Paşa', '13:00')\"\npsql -d klinik -q -c \"INSERT INTO randevular VALUES (8, 'Kömür', '13:00')\"\nuntil [ \"$(psql -p 5433 -d klinik -Atc \"SELECT subenabled FROM pg_subscription\")\" = \"f\" ]; do sleep 0.2; done\ngrep -m 1 'has been disabled' /srv/vet/sube.log\npsql -p 5433 -d klinik -c \"SELECT subname, subenabled FROM pg_subscription\"",
+      "output": "ALTER SUBSCRIPTION\nLOG:  subscription \"randevu_abone\" has been disabled because of an error\n    subname    | subenabled \n---------------+------------\n randevu_abone | f\n(1 row)",
+      "exitCode": 0
+    },
+    "29.8/sadece-log": {
+      "kind": "shell",
+      "command": "psql -p 5433 -d klinik -q -c \"DELETE FROM randevular WHERE id = 8\" -c \"ALTER SUBSCRIPTION randevu_abone ENABLE\"\nuntil [ \"$(psql -p 5433 -d klinik -Atc \"SELECT hasta FROM randevular WHERE id = 8\")\" = \"Kömür\" ]; do sleep 0.2; done\npsql -p 5433 -d klinik -q -c \"DELETE FROM randevular WHERE id IN (1, 2)\"\npsql -d klinik -c \"UPDATE randevular SET saat = '09:15' WHERE id = 1\" -c \"DELETE FROM randevular WHERE id = 2\"\nuntil grep -q 'conflict=delete_missing' /srv/vet/sube.log; do sleep 0.2; done\ngrep -E 'conflict=(update|delete)_missing' /srv/vet/sube.log\npsql -p 5433 -d klinik -c \"SELECT subenabled FROM pg_subscription\"",
+      "output": "UPDATE 1\nDELETE 1\nLOG:  conflict detected on relation \"public.randevular\": conflict=update_missing\nLOG:  conflict detected on relation \"public.randevular\": conflict=delete_missing\n subenabled \n------------\n t\n(1 row)",
+      "exitCode": 0
     },
     "4.0/kurulum": {
       "sql": "CREATE TABLE kitaplar (\n    id     integer PRIMARY KEY,\n    baslik text NOT NULL,\n    stok   integer\n);\nINSERT INTO kitaplar VALUES\n    (1, 'Kuyucaklı Yusuf', 12),\n    (2, 'Tutunamayanlar', 4),\n    (3, 'Saatleri Ayarlama Enstitüsü', NULL);\nSELECT * FROM kitaplar ORDER BY id;",

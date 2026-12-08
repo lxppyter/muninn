@@ -1,0 +1,118 @@
+export const metadata = {
+  title: "24.1.5 Transaction ID Wraparound",
+  description: "Transaction ID wraparound'u önlemek: 32 bitlik XID sayacı, dondurma (freeze), datfrozenxid ve relfrozenxid yaşları, vacuum_freeze_min_age, vacuum_freeze_table_age, autovacuum_freeze_max_age ve vacuum_failsafe_age; laboratuvarda pg_resetwal -x ile sayacı ileri sarmak, unutulmuş bir prepared transaction'ın dondurmayı engellemesi, 'must be vacuumed within' uyarısı, failsafe, yeni XID'lerin reddedilmesi ve kurtarma; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="24.1.5"
+  lead="Her yazan işlem bir transaction ID (XID) alır ve satırların görünürlüğü bu numaraların karşılaştırılmasıyla belirlenir (13.1). XID 32 bitlik bir sayaçtır; yaklaşık 4 milyar değerden sonra başa döner. Vakum eski satırları zamanında 'dondurmazsa', bir gün geçmişteki satırlar gelecekte görünür ve veri bir anda kaybolmuş gibi olur. PostgreSQL buna izin vermez: o noktaya yaklaşınca yeni işlem kabul etmeyi durdurur. Bu sayfa o noktaya kadar giden yolu gerçek bir sunucuda yürüyor."
+/>
+
+<Senaryo>
+**Defter Muhasebe**'nin sunucusunda bir ay sonu kapanış betiği, iki aşamalı commit için bir işlemi `PREPARE TRANSACTION` ile hazırladı, sonra hata verip çıktı. Hazırlanmış işlem kimsenin aklına gelmedi ve aylarca öyle kaldı. Bu sayfa, aylar süren o yazma trafiğini laboratuvarda birkaç saniyede canlandırıyor.
+</Senaryo>
+
+## XID'ler daire üzerindedir
+
+PostgreSQL XID'leri bir daire gibi karşılaştırır: her XID için yaklaşık 2 milyar XID "geçmişte", 2 milyar XID "gelecekte" sayılır. Bir satır 2 milyar işlemden daha eskiyse, karşılaştırma ters döner ve satır gelecekten gelmiş gibi görünmez olur.
+
+Çözüm **dondurmaktır** (freeze): VACUUM, yeterince eski satırları "her işlem için geçmişte" diye işaretler. Dondurulmuş bir satır XID karşılaştırmasına hiç girmez. Her tablo `pg_class.relfrozenxid`'te, "bu XID'den eski dondurulmamış satır yok" bilgisini tutar; her veritabanı da `pg_database.datfrozenxid`'te kendi tablolarının en küçük değerini. `age()` fonksiyonu bir XID'in kaç işlem önce olduğunu verir.
+
+<Komut id="24.1.5/kur" title="Ayarlar ve başlangıç yaşı" caption="Yeni kümede tüm veritabanları genç." />
+
+| Ayar | Varsayılan | Ne olur |
+|---|---|---|
+| vacuum_freeze_min_age | 50 milyon | Bundan yaşlı satırlar vakumda dondurulur |
+| vacuum_freeze_table_age | 150 milyon | Tablo bu yaşı geçince vakum **agresif** olur: all-frozen olmayan her sayfayı tarar (24.1.4) |
+| autovacuum_freeze_max_age | 200 milyon | Tablo bu yaşı geçince autovacuum, **kapalı olsa bile**, onu vakumlar |
+| vacuum_failsafe_age | 1,6 milyar | Vakum gereksiz işleri bırakıp yalnızca dondurmaya odaklanır |
+
+Normal bir sunucuda bu ayarlar sayesinde hiçbir tablo 200 milyonun çok üzerine çıkmaz. Sorun, vakumun dondurmak **isteyip de yapamadığı** durumlarda başlar.
+
+## Dondurmayı engelleyen işlem
+
+VACUUM, hâlâ çalışan en eski işlemin görebileceği satırları dondurmaz; o işlem için onlar "henüz kesinleşmemiş" olabilir. En eski işlem açık kaldıkça kimse onun XID'inin ötesini donduramaz. Bunu yapan üç klasik sebep vardır: uzun süre açık kalan bir oturum, sahipsiz bir replikasyon slotu (26.2.6) ve unutulmuş bir **prepared transaction**:
+
+<Komut id="24.1.5/yetim" title="PREPARE TRANSACTION 'ay_sonu'" caption="Oturum kapandı ama işlem kalıcı olarak bekliyor." />
+
+Hazırlanmış bir işlem oturumdan bağımsızdır: istemci gitse de, sunucu yeniden başlasa da `COMMIT PREPARED` ya da `ROLLBACK PREPARED` gelene kadar orada durur. `pg_stat_activity`'de görünmez; yalnızca `pg_prepared_xacts`'te görünür. Örnekte bu yüzden `max_prepared_transactions` 5'e çıkarıldı; varsayılanı 0'dır ve özellik kapalıdır.
+
+## Aylar sonra
+
+Aylarca yazma trafiğini beklemek yerine örnek, sunucuyu durdurup **pg_resetwal -x** ile sıradaki XID'i 2.137.000.000'a ileri sarıyor. Bu yalnızca bir deneme kümesinde yapılacak bir hiledir; gerçek bir sunucuda pg_resetwal veri kaybettirebilir. Sayaç ileri sarılınca o XID'lerin commit durumunu tutacak `pg_xact` dosyası yoktur; pg_resetwal dokümanının önerdiği gibi örnek onu sıfırlarla dolu olarak oluşturuyor. Dosya adı, XID'in 1.048.576'ya bölümünün onaltılık hâlidir (`07F6`); boyutu 32 sayfa × 8 kB'dır.
+
+<Komut id="24.1.5/ileri" title="pg_resetwal -x 2137000000" caption="Veritabanının yaşı 2 milyarı geçti." />
+
+## İlk uyarı
+
+<Komut id="24.1.5/uyari" title="Yeni bir fiş" caption="İşlem yapıldı ama her XID alan komut bu uyarıyı veriyor." />
+
+Doküman, en eski XID'ler başa dönme noktasına 100 milyon işlem yaklaşınca bu uyarının başladığını söyler; bundan sonra XID alan her komut uyarıyı istemciye ve log'a yazar. Burada kalan pay yüzde 0,49, yani yaklaşık 10 milyon işlem. Örnek, veritabanı adını ve kalan sayıyı `sed` ile maskeliyor (`…`): arka planda çalışan autovacuum yüzünden hangi veritabanının en yaşlı olduğu çalıştırmadan çalıştırmaya değişebiliyor. HINT'in ikinci satırı sebebi doğrudan söylüyor: eski prepared transaction'lar ve sahipsiz replikasyon slotları.
+
+## VACUUM yetmiyor
+
+<Komut id="24.1.5/vacuum" title="VACUUM fisler" caption="VACUUM çalıştı ama hiçbir şeyi donduramadı; prepared transaction hâlâ orada." />
+
+Çıktıda iki ayrı uyarı var:
+
+- **cutoff for removing and freezing tuples is far in the past:** VACUUM'un dondurma sınırı, en eski işlem yüzünden çok geride kalmış. Ne kadar vakum çalıştırılırsa çalıştırılsın, bu işlem bitmeden yaş düşmez.
+- **bypassing nonessential maintenance ... as a failsafe:** tablonun yaşı `vacuum_failsafe_age`'i geçtiği için VACUUM **failsafe** moduna girdi: indeks temizliği gibi gereksiz işleri bırakıp (`after 0 index scans`) yalnızca dondurmaya odaklanıyor.
+
+Autovacuum da (bu kümede kapalı olduğu halde) aynı tablolar için arka planda aynı denemeyi yapıyor; log'u bu uyarılarla doluyor.
+
+## Durma noktası
+
+Uyarılar görmezden gelinir ve trafik devam ederse, örnek bunu ikinci bir ileri sarmayla canlandırıyor:
+
+<Komut id="24.1.5/dur" title="2.145.000.000'a ileri sarıldı" caption="Okuma çalışıyor; XID alan her komut reddediliyor." />
+
+Başa dönmeye 3 milyon işlem kalınca PostgreSQL yeni XID vermeyi durdurur. Okuma sorguları çalışır ama INSERT, UPDATE, DELETE ve DDL çalışmaz. Uygulama açısından bu bir **kesintidir**. Bu güvenlik sınırı, verinin kendisini korur: sayacın başa dönüp eski satırları görünmez yapmasındansa sunucu yazmayı reddeder.
+
+## Kurtarma
+
+<Komut id="24.1.5/kurtar" title="ROLLBACK PREPARED, sonra VACUUM" caption="Engel kalkınca vakum dondurabildi; tüm veritabanları güvenli yaşa indi ve yazma geri geldi." />
+
+Sıra önemlidir:
+
+1. **Engeli kaldır.** `pg_prepared_xacts`'te eski işlemleri bul; içeriğine göre `COMMIT PREPARED` ya da `ROLLBACK PREPARED` yap. Uzun açık oturumları `pg_stat_activity`'de `backend_xmin` yaşıyla bul ve sonlandır. Sahipsiz replikasyon slotlarını sil.
+2. **Vakumla.** Uyarıdaki veritabanında düz `VACUUM` çalıştır. Doküman iki şeyi açıkça yasaklar: `VACUUM FULL` bir XID ister, bu durumda başarısız olur; `VACUUM FREEZE` de gereğinden fazla iş yapar ve kurtarmayı uzatır. Sunucuyu durdurmaya ya da tek kullanıcı moduna geçmeye de gerek yoktur; doküman bunların gerekli de istenen de olmadığını söyler.
+
+Örnek `defter`'de elle VACUUM çalıştırdı; diğer veritabanlarını (template0 dahil) autovacuum'un wraparound vakumu halletti. `until` döngüsü, `pg_database`'teki tüm yaşların 200 milyonun altına inmesini bekliyor. `VACUUM`'un stderr'i `/dev/null`'a gidiyor, çünkü her katalog tablosu için bir failsafe uyarısı basıyor.
+
+Aynı tehlike **multixact** sayaçları için de vardır: birden fazla işlem aynı satırı kilitlediğinde (örneğin `SELECT ... FOR SHARE`) kullanılan multixact ID'leri de 32 bittir ve vakumla dondurulur. Ayarları `vacuum_multixact_freeze_*` ve `autovacuum_multixact_freeze_max_age`, izlenecek alan da `mxid_age(datminmxid)` ve `mxid_age(relminmxid)`'dir.
+
+<Tuzak>
+**Autovacuum'u kapatıp wraparound'u da kapattığını sanmak.** Örnekte `autovacuum = off` iken bile autovacuum wraparound vakumlarını çalıştırdı; `autovacuum_freeze_max_age`'i geçen tabloları her durumda vakumlar. Asıl tehlike vakumun çalışmaması değil, **çalışıp dondurmaması**dır. Bu yüzden izlemede `age(datfrozenxid)`'i ve en eski işlemleri birlikte izle: yaş 200 milyonu geçip düşmüyorsa vakum değil, onu engelleyen işlem sorunludur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- XID 32 bittir ve daire üzerinde karşılaştırılır; 2 milyardan eski dondurulmamış satır görünmez olur. Vakum bunu dondurarak önler.
+- `age(datfrozenxid)` ve `age(relfrozenxid)` izlenecek sayılardır; normalde 200 milyon civarında dolaşır.
+- 200 milyonda autovacuum kapalı olsa bile çalışır; 1,6 milyarda failsafe; 100 milyon kala uyarı; 3 milyon kala yeni XID reddedilir.
+- Dondurmayı uzun açık işlem, sahipsiz replikasyon slotu ya da unutulmuş prepared transaction engeller; `pg_prepared_xacts`'e mutlaka bak.
+- Kurtarma: önce engeli kaldır, sonra normal modda `VACUUM`. Tek kullanıcı moduna gerek yok.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Transaction ID wraparound nedir?"**
+
+"PostgreSQL her yazan işleme 32 bitlik bir transaction ID verir ve satırların görünürlüğünü bu numaraları karşılaştırarak belirler. Sayaç yaklaşık 4 milyarda başa döner ve karşılaştırma daire üzerinde yapılır; 2 milyardan eski bir satır birden gelecekte görünür, yani kaybolur. VACUUM bunu eski satırları dondurarak önler; dondurulmuş satır karşılaştırmaya girmez. age(datfrozenxid) ile veritabanlarının ne kadar yaşlandığını izlerim. Sınıra yaklaşılırsa PostgreSQL önce uyarı verir, sonunda veri kaybı yerine yeni işlem kabul etmeyi durdurur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Log'da 'database must be vacuumed within N transactions' uyarısı görüyorsun. Ne yaparsın?"**
+
+"Önce neden vakumun dondurmadığını bulurum, çünkü autovacuum bu yaşta zaten çalışıyordur. pg_prepared_xacts'te eski hazırlanmış işlemlere, pg_stat_activity'de backend_xmin'i en yaşlı oturumlara, pg_replication_slots'ta xmin ya da catalog_xmin tutan sahipsiz slotlara bakarım. Engeli kaldırırım: prepared transaction'ı commit ya da rollback ederim, oturumu sonlandırırım, slotu silerim. Sonra uyarıdaki veritabanında normal bir VACUUM çalıştırırım; en yaşlı tabloları age(relfrozenxid) ile bulup önce onlarla başlayabilirim. age(datfrozenxid) düşene kadar izlerim. VACUUM FULL ya da VACUUM FREEZE kullanmam, sunucuyu durdurmam ve tek kullanıcı moduna geçmem."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Günde yüz milyonlarca işlem yapan bir sistemde wraparound riskini nasıl yönetirsin?"**
+
+"Bu hızda 200 milyonluk autovacuum_freeze_max_age birkaç günde dolar; en büyük tabloların agresif vakumu da günlerce sürebilir. Önce ölçerim: günlük XID tüketimi, en büyük tabloların age(relfrozenxid)'i ve bir agresif vakumun süresi. Büyük tablolarda autovacuum'un maliyet sınırlarını gevşetirim ki vakum yetişsin; yazma bitmiş bölümleri bir kez VACUUM FREEZE ile dondururum, sonraki vakumlar all-frozen sayfaları atlar. Gereksiz XID tüketimini azaltırım: her satır için ayrı işlem yerine toplu işlemler. İzlemede age(datfrozenxid), mxid_age(datminmxid), en eski backend_xmin, pg_prepared_xacts ve slotların xmin'i için eşikli uyarılar kurarım; max_prepared_transactions'ı gerçekten gerekmiyorsa 0 bırakırım. Failsafe'in devreye girmesi benim için bir kazadır; ona hiç ulaşmamak hedeftir."
+</Mulakat>
+
+<Kaynak page="routine-vacuuming.html#VACUUM-FOR-WRAPAROUND" label="24.1.5 Preventing Transaction ID Wraparound Failures" />
+
+<Gezinti id="24.1.5" />

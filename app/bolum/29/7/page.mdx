@@ -1,0 +1,98 @@
+export const metadata = {
+  title: "29.7 Sekans Replikasyonu",
+  description: "PostgreSQL 19'la gelen sekans replikasyonu: CREATE PUBLICATION ... FOR ALL SEQUENCES, abonelik kurulurken sekans değerinin kopyalanması, satırlar akarken sekansın geride kalması, abonede INSERT'in duplicate key hatası vermesi, ALTER SUBSCRIPTION ... REFRESH SEQUENCES, tanımı farklı sekansta 'mismatched or renamed sequence' uyarısı ve düzeltilmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="29.7"
+  lead="Mantıksal replikasyon uzun süre sekansları taşımadı: tablodaki satırlar abone tarafa giderdi ama onları numaralandıran sekans geride kalırdı. Bu, mantıksal replikasyonla sürüm yükseltmenin en bilinen tuzağıydı. PostgreSQL 19 sekansları yayınlayabiliyor; ama sürekli değil, istendiğinde eşitleyerek. Bu farkı anlamak, geçiş gününü kurtarır."
+/>
+
+<Senaryo>
+**Cüzdan** uygulaması eski sunucudan yeni bir sunucuya mantıksal replikasyonla taşınacak. Plan: yeni sunucu aylarca abone olarak beklesin, geçiş günü uygulama oraya çevrilsin. Transferlerin `id`'si bir identity kolonu, fatura numaraları ayrı bir sekanstan geliyor.
+</Senaryo>
+
+## Sekansları yayınlamak
+
+<Komut id="29.7/kur" title="FOR ALL SEQUENCES ve abonelik" caption="Abonelik tabloyu ve iki sekansı kapsıyor; sekans değerleri de kopyalandı." />
+
+Sekanslar `FOR ALL SEQUENCES` ile yayınlanır (süper kullanıcı gerekir); yalnızca kalıcı sekanslar dahil, geçici ve unlogged olanlar değil. Identity kolonlarının arkasındaki sekans (`transferler_id_seq`) da bir sekanstır ve yayına girer. Aynı abonelik birden fazla yayına bağlanabilir: burada `tablolar` ve `sekanslar`.
+
+`pg_subscription_rel` artık tablolar yanında sekansları da listeler. Abonelik kurulurken sekansların o anki değeri kopyalandı: `fatura_no` 40, `transferler_id_seq` 3. Bunun için yayıncının da PostgreSQL 19 ya da sonrası olması gerekir.
+
+## Sekans geride kalır
+
+Geçişten önceki haftalarda eski sunucu çalışmaya devam ediyor:
+
+<Komut id="29.7/geride" title="Yeni transferler" caption="Satırlar yeni sunucuya geldi; sekans 3'te kaldı." />
+
+İşte kritik nokta: **sekans değişiklikleri sürekli akmaz.** Satırlar her INSERT'te aboneye gider, ama sekansın değeri yalnızca abonelik kurulurken ve istendiğinde eşitlenir.
+
+Geçiş günü uygulama yeni sunucuya döndü ve ilk transferi yazdı:
+
+<Komut id="29.7/cakisma" title="Yeni sunucuda ilk INSERT" caption="Sekans 4'ü verdi; 4 numaralı transfer zaten var." />
+
+Yeni sunucunun sekansı 3'ten devam ediyor; ama tabloda 5'e kadar satır var. Bu hata, geçişin en kötü anında, yani uygulama yeni sunucuya döndüğü anda gelir.
+
+## REFRESH SEQUENCES
+
+<Komut id="29.7/yenile" title="ALTER SUBSCRIPTION ... REFRESH SEQUENCES" caption="Sekanslar yayıncıdaki değerlere çekildi: transferler 5." />
+
+`REFRESH SEQUENCES`, abonelikteki tüm sekansların değerini yayıncıdan yeniden alır. `REFRESH PUBLICATION`'dan (29.2) farkı: o, yayına **eklenen ya da çıkarılan** sekansları ve tabloları aboneliğe tanıtır; bu ise zaten bilinen sekansların **değerini** günceller. Yayına yeni bir sekans eklendiyse önce REFRESH PUBLICATION çalıştırılır.
+
+Doğru geçiş sırası:
+
+1. Eski sunucuda yazmaları durdur.
+2. Abonenin tüm satırları aldığını doğrula (29.1'deki `confirmed_flush_lsn` döngüsü).
+3. `ALTER SUBSCRIPTION ... REFRESH SEQUENCES` çalıştır ve değerlerin geldiğini kontrol et.
+4. Uygulamayı yeni sunucuya çevir; sonra aboneliği kapat ya da sil.
+
+Sıra önemlidir: sekansları yazmalar durmadan eşitlersen, arada eski sunucuda alınan numaralar yine çakışır.
+
+## Tanımlar uyuşmazsa
+
+Yeni sunucuda biri, fatura numaralarının 10'ar 10'ar artmasını istedi:
+
+<Komut id="29.7/uyumsuz" title="Abonede INCREMENT BY 10" caption="Sekans eşitlemesi tanımı farklı sekansta uyarı verip durdu." />
+
+Eşitleme, iki taraftaki sekansın tanımını karşılaştırır. Tanım farklıysa (burada artış miktarı) ya da abonede sekansın adı değiştirilmişse uyarı verir ve eşitleme başarısız olur. Hata yalnızca abonenin log'unda görünür; komutun kendisi `ALTER SUBSCRIPTION` diye başarıyla döner. Bu yüzden REFRESH'ten sonra değerleri her zaman kontrol et.
+
+<Komut id="29.7/duzelt" title="Tanım eşitlendi, yeniden REFRESH" caption="Artış tekrar 1; fatura_no yayıncıdaki 55'e çekildi." />
+
+<Tuzak>
+**REFRESH SEQUENCES bir anlık fotoğraftır.** Komuttan bir saniye sonra yayıncıda alınan her numara aboneye gitmez. Mantıksal replikasyonla yapılan bir geçişte bu komut yazmalar durduktan sonra, geçişin son adımı olarak çalıştırılır; haftalar önce bir kez çalıştırıp unutmak, yukarıdaki duplicate key hatasını geçiş gününe taşır.
+
+Yayıncı PostgreSQL 19'dan eski ise sekans yayınlanamaz; bu durumda eski yöntem geçerlidir: geçişte yayıncıda her sekansın değeri okunup abonede `setval()` ile, bir güvenlik payıyla (örneğin +1000) ayarlanır. Sekans aralığında boşluk kalması sorun değildir; çakışma sorundur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL 19: `CREATE PUBLICATION ... FOR ALL SEQUENCES`; identity kolonlarının sekansları dahil, yayıncı da 19 olmalı.
+- Sekans değeri abonelik kurulurken kopyalanır, sonra **sürekli akmaz**; satırlar gelir, sekans geride kalır.
+- `ALTER SUBSCRIPTION ... REFRESH SEQUENCES` değerleri yeniden alır; yeni sekanslar için önce `REFRESH PUBLICATION`.
+- Geçişte sıra: yazmaları durdur, abonenin yetiştiğini doğrula, REFRESH SEQUENCES, sonra uygulamayı çevir.
+- Tanımı farklı sekansta eşitleme yalnızca log'da uyarı verip durur; REFRESH'ten sonra `pg_sequences` ile değerleri kontrol et.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Mantıksal replikasyonla taşınan bir veritabanında, geçişten sonra ilk INSERT 'duplicate key' hatası veriyor. Neden?"**
+
+"Tablo satırları mantıksal replikasyonla yeni sunucuya gelmiş, ama sekansın değeri gelmemiş ya da geride kalmış. Yeni sunucuda sekans eski bir değerden devam ediyor ve zaten var olan bir id'yi üretiyor. PostgreSQL 19'da sekanslar FOR ALL SEQUENCES ile yayınlanabiliyor, ama değerleri sürekli akmıyor; ALTER SUBSCRIPTION ... REFRESH SEQUENCES ile eşitlenmeleri gerekiyor. Daha eski sürümlerde her sekansı setval ile elle ayarlamak gerekir. Geçişte bunu yazmaları durdurduktan sonra yaparım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Mantıksal replikasyonla bir geçiş planlıyorsun. Sekansları nasıl ele alırsın?"**
+
+"Yayıncı 19 ise sekansları FOR ALL SEQUENCES ile ayrı bir yayına koyar, aboneliğe eklerim; kurulumda değerler kopyalanır. Şemayı taşırken sekans tanımlarının iki tarafta aynı olduğundan emin olurum, çünkü artış miktarı ya da tip farkı eşitlemeyi log'da bir uyarıyla durdurur. Geçiş günü yazmaları durdurur, abonenin son LSN'e geldiğini doğrular, REFRESH SEQUENCES çalıştırır ve pg_sequences'ta iki taraftaki last_value'ları karşılaştırırım; ancak ondan sonra uygulamayı çeviririm. Yayıncı daha eski bir sürümse aynı adımda yayıncıdaki değerleri okuyup abonede setval ile bir güvenlik payı ekleyerek ayarlarım. Geri dönüş planı için ters yöndeki abonelikte de aynısını hazırlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Sıfır kesintiye yakın bir büyük sürüm yükseltmesini mantıksal replikasyonla tasarla. Sekanslar ve diğer replike edilmeyen nesneler için ne yaparsın?"**
+
+"Replike edilmeyenleri bir kontrol listesine çeviririm: DDL, sekans değerleri (19 öncesi yayıncıda tamamen, 19'da sürekli olmayan şekilde), büyük nesneler, roller ve yetkiler (globals), materialized view içerikleri. Şemayı ve globals'ı önceden taşır, geçiş süresince DDL'i dondururum. Sekansları 19'da REFRESH SEQUENCES ile, eski yayıncıda bir betikle setval ve güvenlik payıyla eşitlerim. Geçişi bir bağlantı havuzunun arkasında yaparım: havuzda yazmaları duraklatır, abonenin yetiştiğini LSN ile doğrular, sekansları eşitler, havuzu yeni sunucuya çevirir ve yazmaları açarım; kesinti birkaç saniyeye iner. Geri dönüş için yeni sunucudan eskiye ters bir abonelik hazırlarım. Tüm adımı bir prova ortamında, pg_sequences karşılaştırması ve uygulamanın ilk yazma testleriyle tekrarlarım."
+</Mulakat>
+
+<Kaynak page="logical-replication-sequences.html" label="29.7 Replicating Sequences" />
+
+<Gezinti id="29.7" />

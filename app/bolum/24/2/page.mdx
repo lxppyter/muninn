@@ -1,0 +1,89 @@
+export const metadata = {
+  title: "24.2 Rutin Reindex",
+  description: "Rutin reindex: satırların çoğu silinip vakumlanan bir B-tree indeksin boyutunu koruması, pgstattuple'daki pgstatindex ile yaprak doluluğu, REINDEX ile sıkışması, REINDEX'in indeksi kullanmak isteyen okumaları da engellemesi, REINDEX CONCURRENTLY, yarıda kalan REINDEX CONCURRENTLY'nin bıraktığı geçersiz _ccnew indeksi ve temizliği; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="24.2"
+  lead="24.1.2'de VACUUM'un tablodaki boş yeri yeniden kullanılabilir yaptığını gördük. İndeksler için durum biraz farklıdır: VACUUM ölü girdileri indeksten de siler, ama bir indeks sayfası ancak tamamen boşalınca geri kazanılır. Seyrek silmelerden sonra indeks, içi büyük ölçüde boş sayfalarla dolu kalır. Bu sayfa o şişmeyi ölçmeyi ve REINDEX ile gidermeyi gösteriyor."
+/>
+
+<Senaryo>
+**Patili Veteriner** kliniği, 200.000 muayene kaydının yalnızca son kayıtlarını tutmaya karar verdi ve geri kalanını sildi. Tablo vakumlandı ama primary key indeksi hâlâ eskisi kadar büyük. Klinik gün içinde kapanmadığı için çözümün yazmaları durdurmaması da gerekiyor.
+</Senaryo>
+
+İndeksin içini görmek için `pgstattuple` eklentisinin `pgstatindex` fonksiyonu kullanılıyor; contrib ile gelir. `avg_leaf_density`, yaprak sayfalarının ortalama doluluk yüzdesidir. Yeni kurulmuş bir B-tree'de yaklaşık %90'dır, çünkü indeksin varsayılan `fillfactor`'ı 90'dır.
+
+<Komut id="24.2/kur" title="200.000 muayene" caption="Primary key indeksi 4408 kB, sayfalar %90 dolu." />
+
+## Seyrek silme indeksi şişirir
+
+<Komut id="24.2/sisme" title="Her 10 kayıttan 9'u silindi, VACUUM" caption="Kayıtlar 20.000'e indi; indeks hâlâ 4408 kB, sayfalar %9 dolu." />
+
+VACUUM ölü girdileri indeksten de sildi. Ama silinen kayıtlar her sayfaya dağılmıştı: her sayfada hâlâ birkaç canlı girdi kaldı. B-tree, bir sayfayı ancak **tamamen boşalınca** silebilir ve yeniden kullanabilir. Sonuç: aynı sayıda sayfa, her birinin onda biri dolu. Bu indeksi tarayan her sorgu, gerekenden on kat fazla sayfa okur ve önbellekte on kat fazla yer kaplar.
+
+Aynı silme tek bir aralığa toplansaydı (örneğin en eski kayıtlar), o aralığın sayfaları tamamen boşalır ve indeksin yeni girdileri için yeniden kullanılabilirdi; dosya yine küçülmezdi. Şişmeyi asıl üreten, anahtar aralığının her yerine dağılmış silme ve güncellemelerdir.
+
+## REINDEX
+
+<Komut id="24.2/reindex" title="REINDEX INDEX muayeneler_pkey" caption="456 kB, yani yaklaşık onda biri; doluluk yeniden %89." />
+
+REINDEX indeksi tablodan sıfırdan kurar; sonuç yeni oluşturulmuş bir indeks kadar sıkıdır. `REINDEX TABLE` bir tablonun, `REINDEX DATABASE` bir veritabanının tüm indekslerini yeniden kurar. Ama normal REINDEX'in bir bedeli var:
+
+<Komut id="24.2/kilit" title="REINDEX sürerken bir okuma" caption="Sorgu başka bir indeksi kullanacak olsa da bekledi ve lock_timeout ile iptal edildi." />
+
+REINDEX, tablodaki yazmaları engeller ve yeniden kurduğu indekse **ACCESS EXCLUSIVE** kilit alır. Örnekte REINDEX `muayeneler_hayvan_idx`'i kurarken, `id = 10` arayan ve o indeksi hiç kullanmayacak bir okuma bile bekledi: planlayıcı, sorgu ne olursa olsun tablonun her indeksine ACCESS SHARE kilidi almaya çalışır. Hata mesajındaki `relation 16403`, REINDEX'in kilitlediği indeksin OID'idir. Yani büyük bir tabloda normal REINDEX, süresi boyunca o tabloya gelen neredeyse tüm sorguları durdurur.
+
+Örnek REINDEX'i bir işlemin içinde çalıştırıp `ROLLBACK` ile geri alıyor; böylece kilidi birkaç saniye tutabiliyor ve indeksi değiştirmiyor.
+
+## REINDEX CONCURRENTLY
+
+<Komut id="24.2/concurrently" title="REINDEX INDEX CONCURRENTLY" caption="hayvan_id indeksi 1400 kB'tan 160 kB'a indi; yazmalar engellenmedi." />
+
+`CONCURRENTLY` ile PostgreSQL yeni bir indeksi yanına kurar, bu sırada gelen değişiklikleri ona da işler, sonunda eskisiyle yer değiştirir ve eskisini siler. Okuma ve yazmalar sürer. Bedeli daha uzun süre, daha fazla iş ve geçici olarak iki indeks kadar disk alanıdır. Bir işlem bloğunun içinde çalıştırılamaz ve bir tabloda aynı anda yalnızca bir eşzamanlı indeks kurulumu yapılabilir.
+
+Ayrıca, her aşamada tablodaki eski işlemlerin bitmesini bekler. Bu bekleme yarıda kesilirse:
+
+<Komut id="24.2/yarim" title="Uzun bir işlem varken, statement_timeout 2 saniye" caption="REINDEX iptal edildi; geride geçersiz bir _ccnew indeksi kaldı." />
+
+Örnekte arka planda 4 saniye açık kalan bir işlem var; REINDEX CONCURRENTLY onun bitmesini beklerken `statement_timeout`'a takıldı. Hata mesajındaki işlem numarası her çalıştırmada değiştiği için `…` ile maskelendi. Yarıda kalan işin izi, `indisvalid = f` olan `muayeneler_hayvan_idx_ccnew` indeksidir. Geçersiz bir indeks sorgularda kullanılmaz ama **her yazmada güncellenir** ve disk kaplar.
+
+<Komut id="24.2/temizle" title="DROP INDEX CONCURRENTLY ..._ccnew" caption="Geçersiz indeks silindi; asıl indeks hiç etkilenmedi." />
+
+REINDEX dokümanına göre: geçersiz indeksin adı `_ccnew` ile bitiyorsa yarıda kalan yeni kopyadır; silip REINDEX CONCURRENTLY'yi yeniden dene. `_ccold` ile bitiyorsa yeniden kurulum başarılı olmuş ama eski indeks silinememiştir; onu silmek yeter.
+
+<Tuzak>
+**Her şeyi düzenli olarak REINDEX'lemek ya da hiç kontrol etmemek.** Çoğu indeks normal iş yükünde makul bir dolulukta dengede kalır ve REINDEX'e ihtiyaç duymaz. Ölç, sonra karar ver: `pgstatindex` ile `avg_leaf_density`'ye, `pg_relation_size` ile boyutun satır sayısına göre büyümesine bak. Üretimde her zaman `REINDEX ... CONCURRENTLY` kullan ve bittikten sonra `indisvalid = f` olan bir indeks kalmadığını kontrol et; geride kalan bir `_ccnew`, kimse fark etmeden her yazmayı yavaşlatır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- B-tree sayfası ancak tamamen boşalınca yeniden kullanılır; anahtar aralığına dağılmış silme ve güncellemeler indeksi şişirir.
+- `pgstattuple` eklentisindeki `pgstatindex(...).avg_leaf_density` şişmeyi ölçer; yeni bir B-tree'de yaklaşık %90'dır.
+- Normal REINDEX yazmaları ve o tablonun indekslerini kullanan neredeyse tüm okumaları engeller.
+- `REINDEX ... CONCURRENTLY` işi durdurmadan yapar; daha yavaştır, işlem bloğunda çalışmaz.
+- Yarıda kalan eşzamanlı kurulum geçersiz bir `_ccnew` indeksi bırakır: `pg_index.indisvalid` ile bul, `DROP INDEX` ile sil.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablodan satırların çoğunu sildin ve VACUUM çalıştırdın. İndeks neden küçülmedi?"**
+
+"VACUUM ölü girdileri indeksten siler ama bir B-tree sayfası ancak tamamen boşalınca geri kazanılır. Silinen satırlar indeksin her yerine dağılmışsa, her sayfada birkaç canlı girdi kalır ve sayfa sayısı aynı kalır. Bunu pgstattuple eklentisindeki pgstatindex ile görürüm: avg_leaf_density çok düşük çıkar. İndeksi küçültmek için REINDEX gerekir; üretimde REINDEX INDEX CONCURRENTLY kullanırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Mesai saatinde normal REINDEX ile REINDEX CONCURRENTLY arasında nasıl seçim yaparsın?"**
+
+"Normal REINDEX tablodaki yazmaları durdurur ve yeniden kurduğu indekse ACCESS EXCLUSIVE kilit alır. Planlayıcı her sorguda tablonun tüm indekslerine kilit almaya çalıştığı için, pratikte o tabloya gelen neredeyse tüm sorgular da bekler. Bu yüzden mesai saatinde CONCURRENTLY kullanırım: daha uzun sürer, geçici olarak iki kat yer ister ama işi durdurmaz. Uzun açık işlemlerin onu bekleteceğini bilirim. Bittikten sonra pg_index'te indisvalid = f olan indeks kalmadığını kontrol ederim. Yarıda kaldıysa _ccnew indeksini silip yeniden denerim. Bakım penceresinde, küçük bir tabloda ya da indeks bozulmuşsa normal REINDEX de kabul edilebilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir sistemde indeks şişmesini nasıl yönetirsin?"**
+
+"Önce hangi indekslerin gerçekten şiştiğini ölçerim. pgstatindex tüm indeksi okuduğu için pahalıdır; düzenli izlemede indeks boyutunun satır sayısına oranını ve zaman içindeki değişimini takip ederim, şüpheli olanlara pgstatindex ile bakarım. Şişmenin sebebini anlarım: anahtar aralığına dağılmış silmeler mi, HOT olamayan güncellemeler mi? HOT güncellemeleri artırmak için tablonun fillfactor'ını düşürmek ya da gereksiz indeksleri kaldırmak, REINDEX'ten daha kalıcı bir çözümdür. Şişmiş indeksleri düşük trafik saatlerinde REINDEX CONCURRENTLY ile, bir betikle tek tek yeniden kurarım; her birinden sonra geçersiz indeks kalmadığını ve replikaların WAL'ı yetiştirdiğini kontrol ederim, çünkü yeniden kurulum çok WAL üretir. Zamana göre artan anahtarlarda eski verileri bölümleyip bölüm düşürmeyi tercih ederim; o zaman ne tablo ne indeks şişer."
+</Mulakat>
+
+<Kaynak page="routine-reindex.html" label="24.2 Routine Reindexing" />
+
+<Gezinti id="24.2" />

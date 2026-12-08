@@ -1,0 +1,94 @@
+export const metadata = {
+  title: "24.1.3 Planlayıcı İstatistikleri",
+  description: "Planlayıcı istatistiklerini güncel tutmak: ANALYZE'dan sonra yapılan toplu yüklemenin istatistikleri bayatlatması (n_mod_since_analyze, rows=1 tahmini), ANALYZE ile düzelmesi, default_statistics_target ve kolon başına SET STATISTICS, autovacuum'un bölümleri analiz edip bölümlenmiş ana tabloyu hiç analiz etmemesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="24.1.3"
+  lead="14.2, planlayıcının tahminlerini pg_stats'taki istatistiklerden yaptığını gösterdi. Bu istatistikler kendiliğinden güncellenmez: onları ANALYZE toplar. Tablo değiştikçe istatistikler eskir ve planlayıcı, artık var olmayan bir tabloya göre plan yapmaya başlar. Bu sayfa, istatistiklerin bakım tarafını anlatıyor: ne zaman eskirler, nasıl fark edilir, nerede autovacuum yetmez."
+/>
+
+<Senaryo>
+**Bereket Market** satışları bir tabloda tutuyor. Şimdiye kadar yalnızca sebze satılıyordu; yeni sezonda meyve reyonu açıldı ve gece bir toplu yüklemeyle 20.000 meyve satışı eklendi. Ertesi sabah meyve raporu beklenenden yavaş çalışıyor.
+</Senaryo>
+
+Örnekler, 24.1.2'deki gibi `autovacuum = off` olan bir deneme kümesinde çalışıyor; böylece istatistikleri yalnızca bizim ANALYZE'larımız güncelliyor.
+
+<Komut id="24.1.3/kur" title="10.000 sebze satışı ve ANALYZE" caption="İstatistikler toplandı; son analizden beri değişen satır yok." />
+
+`pg_stat_user_tables`'ta iki kolon istatistiklerin tazeliğini söyler:
+
+- **n_mod_since_analyze:** son ANALYZE'dan beri eklenen, güncellenen ya da silinen satırların tahmini sayısı.
+- **last_analyze** ve **last_autoanalyze:** son elle ve son otomatik analizin zamanı. Örnek, değişen zaman yerine yalnızca dolu olup olmadığını yazdırıyor.
+
+## Bayat istatistik
+
+<Komut id="24.1.3/bayat" title="20.000 meyve satışı eklendi" caption="Planlayıcı 1 satır bekliyor, gerçekte 20.000 satır geliyor." />
+
+Planlayıcının bildiği son durumda `kategori` kolonunda tek bir değer var: `sebze`. `meyve` istatistiklerde hiç yok, bu yüzden tahmin `rows=1`. Bu tek bir sorgu için zararsız görünebilir. Ama bu tahmin bir birleştirmenin içinde olsaydı, planlayıcı "1 satır geliyor" diye 20.000 kez çalışacak bir nested loop seçebilirdi.
+
+Tablonun satır sayısını planlayıcı yine doğru biliyor: `cost` aynı kaldı. Bunun nedeni, planlayıcının satır sayısını tablonun o anki sayfa sayısına göre ölçeklemesidir. Eskiyen, kolonların **dağılımıdır**: hangi değerlerin ne sıklıkta olduğu.
+
+## ANALYZE
+
+<Komut id="24.1.3/analyze" title="ANALYZE satislar" caption="Tahmin 20.000, gerçek 20.000; n_mod_since_analyze sıfırlandı." />
+
+ANALYZE tablodan bir örneklem okur ve pg_stats'ı yeniden yazar. Örneklem büyüklüğü istatistik hedefinin 300 katı satırdır; varsayılan hedefle 30.000 satır. Buradaki tablo 30.000 satır olduğu için ANALYZE her satırı okudu ve sonuç her seferinde aynı çıktı. Büyük tablolarda örneklem rastgeledir; iki ANALYZE arasında tahminlerin biraz değişmesi normaldir.
+
+ANALYZE hafif bir kilit alır (SHARE UPDATE EXCLUSIVE); okuma ve yazmalar sürerken çalışabilir, yalnızca aynı tabloda başka bir VACUUM, ANALYZE ya da şema değişikliğiyle çakışır. Bu yüzden toplu bir yüklemeden hemen sonra elle çalıştırmak ucuz ve güvenli bir alışkanlıktır. `VACUUM ANALYZE` ikisini tek komutta yapar.
+
+## İstatistik hedefi
+
+`default_statistics_target`, her kolon için en sık değerler (most_common_vals) listesinin ve histogramın en fazla kaç kutudan oluşacağını belirler. Çarpık dağılımlı ya da çok farklı değeri olan bir kolonda tahminler kötüyse, hedef yalnızca o kolon için büyütülebilir:
+
+<Komut id="24.1.3/hedef" title="SET STATISTICS 500" caption="urun_kodu histogramı 101 sınırdan 501 sınıra çıktı." />
+
+`ANALYZE satislar (urun_kodu)` yalnızca o kolonu analiz eder. Hedefi büyütmenin bedeli daha uzun süren ANALYZE, daha büyük pg_statistic ve biraz daha uzun planlama süresidir. Bu yüzden önce sorunlu kolonu bulmak (14.2'deki gibi tahmin ile gerçeği karşılaştırmak), sonra yalnızca ona dokunmak gerekir.
+
+## Autovacuum'un görmediği tablo
+
+Autovacuum (24.1.6) tablolar değiştikçe ANALYZE'ı kendisi çalıştırır. Ama bir yeri hiç analiz etmez: **bölümlenmiş tablonun ana tablosu**. Örnek bu kez autovacuum'u açıyor ve bölümlerin analiz edilmesini bekliyor:
+
+<Komut id="24.1.3/bolumlu" title="Bölümlenmiş siparisler, autovacuum açık" caption="Bölümler otomatik analiz edildi; ana tablonun (relkind p) hiç istatistiği yok." />
+
+Veri bölümlere (`siparisler_izmir`, `siparisler_bursa`) yazıldı ve autovacuum onları analiz etti. Ana tablo `siparisler`'in (relkind `p`) kendi satırı yoktur; autovacuum onu hiç işlemez. Oysa planlayıcı, ana tablo üzerinden yapılan birleştirme ve gruplamalarda tüm hiyerarşinin istatistiklerini kullanır. Bunları ancak elle ANALYZE toplar:
+
+<Komut id="24.1.3/elle" title="ANALYZE siparisler" caption="Ana tablonun üç kolonu için istatistik oluştu." />
+
+`ANALYZE siparisler` tüm bölümlerden örneklem alır, ana tablonun istatistiklerini yazar ve bölümleri de yeniden analiz eder. Bölümler autovacuum'a bırakılacaksa `ANALYZE ONLY siparisler` yalnızca ana tabloyu işler. Kalıtımla (inheritance) kurulmuş tablolarda da durum benzerdir: autovacuum yalnızca ana tablonun kendi değişikliklerine bakar.
+
+<Tuzak>
+**Toplu yüklemeden hemen sonra sorgu çalıştırmak.** Autovacuum açık olsa bile analiz hemen olmaz: işçi tabloya sırası gelince ve değişiklik eşiği aşılınca uğrar (24.1.6). Bir ETL işi tabloyu boşaltıp yeniden doldurup hemen ardından rapor sorgularını çalıştırıyorsa, o sorgular bayat istatistiklerle planlanır. Yükleme betiğinin sonuna `ANALYZE tablo` eklemek bunu çözer. Aynısı geçici tablolar için de geçerlidir: autovacuum geçici tablolara erişemez.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- İstatistikleri ANALYZE toplar; tablo değişince kendiliğinden güncellenmezler. Bayatlığı `n_mod_since_analyze` ve `last_analyze`/`last_autoanalyze` gösterir.
+- Bayat istatistikte satır sayısı değil **dağılım** eskir: istatistikte olmayan bir değer için planlayıcı 1 satır tahmin eder.
+- Toplu yüklemeden sonra elle `ANALYZE` çalıştır; hafif bir kilit alır, yazmaları engellemez.
+- Kötü tahmin yapılan kolon için hedefi yalnızca o kolonda büyüt: `ALTER COLUMN ... SET STATISTICS n`.
+- Autovacuum bölümlenmiş ana tabloyu hiç analiz etmez; ana tablo için düzenli bir elle `ANALYZE` planla.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tabloya büyük miktarda veri yükledin. Sorgular yavaşladı. İlk neye bakarsın?"**
+
+"İstatistiklerin güncel olup olmadığına bakarım. pg_stat_user_tables'ta tablonun n_mod_since_analyze değeri yüksekse ve last_analyze ile last_autoanalyze yüklemeden önceyse, planlayıcı eski dağılıma göre plan yapıyordur. EXPLAIN ANALYZE ile tahmin edilen ve gerçek satır sayısını karşılaştırırım; büyük fark varsa ANALYZE tablo çalıştırırım ve planı yeniden kontrol ederim. Yükleme düzenli yapılıyorsa, betiğin sonuna ANALYZE eklerim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Autovacuum açık olduğu halde bölümlenmiş bir tablo üzerindeki sorgularda tahminler kötü. Neden olabilir?"**
+
+"Autovacuum bölümleri analiz eder ama bölümlenmiş ana tabloyu hiç işlemez; ana tablonun kendi satırı yoktur. Planlayıcı ana tablo üzerinden yapılan birleştirme ve gruplamalarda hiyerarşinin tamamına ait istatistikleri kullanır, bunlar ya hiç yoktur ya da çok eskidir. pg_stats'ta ana tablo adıyla satır olup olmadığına bakarım. Çözüm olarak ana tablo için düzenli bir ANALYZE planlarım; bölümler zaten autovacuum'da analiz ediliyorsa ANALYZE ONLY ile yalnızca ana tabloyu işlerim. Yeni bir bölüm ekleyip doldurduktan sonra da ana tabloyu analiz ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"default_statistics_target'ı tüm veritabanı için 1000'e çıkaralım mı?"**
+
+"Genelde hayır. Hedef, her kolon için örneklem büyüklüğünü (300 × hedef), en sık değerler listesini ve histogramı büyütür; bedeli tüm tablolarda daha uzun ANALYZE, daha büyük pg_statistic ve her sorguda biraz daha uzun planlama süresidir. Önce sorunu kanıtlarım: hangi sorgularda tahmin ile gerçek ayrışıyor, hangi kolonda. Sorun tek kolondaki çarpık dağılımsa yalnızca o kolonda SET STATISTICS ile hedefi büyütürüm. Kolonlar arası ilişki yüzündense hedef yardımcı olmaz; 14.2'deki CREATE STATISTICS gerekir. Değişikliğin etkisini ANALYZE süresi ve planlama süresi üzerinden ölçerim. Ayrıca istatistiklerin bayatlığını, özellikle toplu yükleme yapılan ve bölümlenmiş tablolarda, izlemeye alırım; çoğu kötü tahmin hedeften değil eski istatistikten gelir."
+</Mulakat>
+
+<Kaynak page="routine-vacuuming.html#VACUUM-FOR-STATISTICS" label="24.1.3 Updating Planner Statistics" />
+
+<Gezinti id="24.1.3" />

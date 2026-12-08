@@ -51,12 +51,14 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 | | 20 İstemci Kimlik Doğrulama | 6 / 6 (seçilmiş) |
 | | 21 Veritabanı Rolleri | 6 / 6 |
 | | 22 Veritabanlarını Yönetmek | 4 / 4 (seçilmiş) |
-| | 23–24 | planlandı |
+| | 23 | planlandı |
+| | 24 Rutin Bakım İşleri | 7 / 7 (seçilmiş) |
 | | 25 Yedekleme ve Geri Yükleme | 5 / 5 (seçilmiş) |
 | | 26 Yüksek Erişilebilirlik, Yük Dengeleme ve Replikasyon | 6 / 6 (seçilmiş) |
 | | 27 | planlandı |
 | | 28 Güvenilirlik ve WAL | 3 / 3 (seçilmiş) |
-| | 29–30 | planlandı |
+| | 29 Mantıksal Replikasyon | 7 / 7 (seçilmiş) |
+| | 30 | planlandı |
 
 ## Teknolojiler
 

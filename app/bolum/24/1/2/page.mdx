@@ -1,0 +1,110 @@
+export const metadata = {
+  title: "24.1.2 Vakum ve Disk Alanı",
+  description: "VACUUM ile disk alanını geri kazanmak: tüm satırları güncelleyen UPDATE'in tabloyu iki katına çıkarması, pg_stat_user_tables'ta n_dead_tup, VACUUM'un yeri yeniden kullanılabilir yapıp dosyayı küçültmemesi, sonraki UPDATE'in boş yeri kullanması, tablonun sonundaki boş sayfaların kesilmesi, VACUUM FULL'un dosyayı küçültmesi ve AccessExclusiveLock beklemesi, açık bir işlemin ölü satırları tutması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="24.1.2"
+  lead="PostgreSQL'de UPDATE bir satırı yerinde değiştirmez: yeni bir sürüm yazar, eskisini 'ölü' olarak bırakır (13.1'deki MVCC). DELETE de satırı silmez, ölü olarak işaretler. Bu ölü satırlar, onları görebilecek hiçbir işlem kalmayınca temizlenmelidir; yoksa tablo sonsuza kadar büyür. Bu temizliği yapan komut VACUUM'dur ve rutin bakımın kalbidir."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 24. bölümünden yedi sayfa: vakum ve disk alanı (24.1.1'deki temeller dahil), planlayıcı istatistikleri, visibility map, transaction ID wraparound, autovacuum (19.10'daki vakum ayarları dahil), rutin reindex ve log dosyası bakımı. Menüde olmayan 24.1.7 paralel vakumdur: `VACUUM (PARALLEL n)` bir tablonun **indekslerini** birden fazla işçiyle temizler; tablonun kendisi yine tek işçiyle taranır. PostgreSQL 19, autovacuum için de paralel vakumu getirdi (`autovacuum_max_parallel_workers`), ama varsayılanı 0, yani kapalıdır. Çok sayıda büyük indeksi olan tabloları elle vakumlarken işe yarar.
+</Derin>
+
+<Senaryo>
+**Hızlı Kargo**'nun gönderi tablosunda her gönderinin durumu gün içinde birkaç kez değişiyor. Tablonun satır sayısı aynı kalmasına rağmen diskteki boyutu sürekli büyüyor. Ekip, nedenini ve ne yapılacağını anlamak istiyor.
+</Senaryo>
+
+Bu sayfadaki örnekler, otomatik vakumun (24.1.6) araya girmemesi için `autovacuum = off` olan bir deneme kümesinde çalışıyor. Gerçek bir sunucuda bunu kapatma.
+
+<Komut id="24.1.2/kur" title="100.000 gönderi" caption="Tablo yaklaşık 5 MB." />
+
+## Ölü satırlar
+
+Akşam tüm gönderilerin durumu güncelleniyor:
+
+<Komut id="24.1.2/olu" title="UPDATE gonderiler SET durum = ..." caption="Satır sayısı aynı, tablo iki katına çıktı: 100.000 ölü satır." />
+
+Her satırın yeni bir sürümü yazıldı; eski sürümler hâlâ diskte duruyor. `pg_stat_user_tables` bunu sayar: **n_live_tup** canlı, **n_dead_tup** ölü satırların tahmini sayısıdır. Ölü satırlar yalnızca yer kaplamaz; sıralı taramalar onları da okur, indeksler onları da gösterir.
+
+## VACUUM
+
+<Komut id="24.1.2/vacuum" title="VACUUM (VERBOSE)" caption="100.000 ölü satır temizlendi; dosya hâlâ 11 MB." />
+
+VACUUM ölü satırları temizler ve yerlerini **boş alan haritasına** (free space map) kaydeder. Dosya küçülmez: boşalan yer, işletim sistemine geri verilmez, tablonun gelecekteki satırları için ayrılır. `VERBOSE` çıktısındaki `tuples:` satırı özeti verir; örnek `grep -m 1 -o` ile yalnızca tablonun bu satırını alıyor (VERBOSE, indeksler ve TOAST tablosu için de satırlar yazar).
+
+Boşalan yerin gerçekten kullanıldığını görelim:
+
+<Komut id="24.1.2/yeniden" title="Bir UPDATE daha" caption="Tablo büyümedi: yeni satır sürümleri vakumun açtığı yere yazıldı." />
+
+Rutin VACUUM'un amacı budur: tabloyu küçültmek değil, **büyümesini durdurmak**. Düzenli vakumlanan bir tablo, iş yüküne göre bir dengeye ulaşır ve orada kalır.
+
+## Sondaki boş sayfalar
+
+VACUUM'un dosyayı küçülttüğü tek durum, tablonun **sonundaki** sayfaların tamamen boşalmasıdır:
+
+<Komut id="24.1.2/kesme" title="Son yarıyı silmek" caption="VACUUM sondaki boş sayfaları kesti; dosya yarıya indi." />
+
+ID'si 50.000'den büyük gönderiler dosyanın sonundaki sayfalardaydı; silinip vakumlanınca o sayfalar tamamen boşaldı ve VACUUM dosyayı kısalttı (`truncated 1471 to 637 pages`). Boş sayfalar dosyanın ortasında olsaydı kesilemezdi. Kesme işlemi kısa süreli bir AccessExclusiveLock ister; çok yoğun tablolarda tablo bazında `vacuum_truncate = off` ile kapatılabilir.
+
+## VACUUM FULL
+
+Dosyayı gerçekten küçültmenin yolu VACUUM FULL'dur: tabloyu canlı satırlarla **yeni bir dosyaya** baştan yazar ve eskisini siler. Bedeli kilittir:
+
+<Komut id="24.1.2/kilit" title="Bir rapor tabloyu okurken VACUUM FULL" caption="VACUUM FULL AccessExclusiveLock istedi ve okuyan işlemi bekledi." />
+
+Örnekte arka planda (`&`) bir rapor işlemi tabloyu okuyup 4 saniye açık kalıyor; `sleep 1` ona başlama zamanı veriyor. VACUUM FULL, tabloya **en güçlü kilidi** (AccessExclusiveLock) ister: okuyanlar da dahil herkesin çıkmasını bekler ve çalıştığı süre boyunca kimse tabloyu okuyamaz. `lock_timeout` bu bekleyişi 1 saniyede kesti. Üretimde bunu `lock_timeout` olmadan çalıştırmak, 13.3'teki kilit kuyruğunu oluşturur: VACUUM FULL'un arkasında yeni gelen sorgular da bekler.
+
+<Komut id="24.1.2/full" title="VACUUM FULL" caption="Dosya canlı satırlara göre yeniden yazıldı: 5096 kB'tan 2944 kB'a." />
+
+| | VACUUM | VACUUM FULL |
+| --- | --- | --- |
+| Ölü satırlar | Temizler, yeri yeniden kullanılır | Temizler, dosya yeniden yazılır |
+| Dosya boyutu | Küçülmez (sondaki boş sayfalar hariç) | Küçülür |
+| Kilit | Okuma ve yazmaya izin verir | AccessExclusiveLock: kimse erişemez |
+| Ek disk | Gerekmez | Tablonun yeni kopyası kadar |
+
+VACUUM FULL, tablo bir kez aşırı şiştiğinde (örneğin büyük bir toplu silme sonrası) yapılan bir **onarımdır**, rutin bakım değildir. Kesintiye izin verilemiyorsa `pg_repack` gibi araçlar tabloyu kilitlemeden yeniden yazar. PostgreSQL 19'da bunun yerleşik karşılığı olarak `REPACK` komutu da var; `VACUUM FULL` ve `CLUSTER`'ın yerini alması amaçlanıyor.
+
+<Tuzak>
+**Açık bir işlem, VACUUM'u boşa çalıştırır.** VACUUM yalnızca **hiçbir işlemin artık göremeyeceği** satırları temizleyebilir. Birinin açık bıraktığı bir işlem, ondan sonra ölen her satırı canlı tutar:
+
+<Komut id="24.1.2/engel" title="Uzun bir REPEATABLE READ işlemi açıkken" caption="Ölü satırlar temizlenemedi; işlem bitince ikinci VACUUM temizledi." />
+
+İlk VACUUM 50.000 satırı **dead but not yet removable** olarak bıraktı: satırlar ölü ama açık işlemin snapshot'ı onları hâlâ görebilir. `pg_stat_activity`'deki `backend_xmin` bu snapshot'ın sınırıdır. İşlem bitince aynı VACUUM satırları temizledi.
+
+Üretimde bunun en sık sebepleri: `idle in transaction` kalmış bir uygulama bağlantısı, saatlerce süren bir rapor, unutulmuş bir hazırlanmış işlem (`pg_prepared_xacts`) ya da `hot_standby_feedback` açık bir replikadaki uzun sorgu (26.4) ve unutulmuş bir replikasyon slotu. Tablo şişiyorsa ilk soru "vakum çalışıyor mu?" değil, "**en eski xmin kimde?**" olmalıdır. `idle_in_transaction_session_timeout` (19.11) bu sorunun ilk savunmasıdır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- UPDATE ve DELETE ölü satır sürümleri bırakır; `pg_stat_user_tables.n_dead_tup` onları sayar.
+- VACUUM ölü satırları temizler ve yeri yeniden kullanılabilir yapar; dosyayı küçültmez, büyümesini durdurur.
+- Dosya yalnızca sondaki sayfalar boşaldığında kesilir; gerçek küçültme VACUUM FULL'dur.
+- VACUUM FULL tabloyu yeniden yazar ve AccessExclusiveLock alır; rutin değil, onarım işidir. Kesintisiz alternatif: pg_repack.
+- Açık bir işlem ya da snapshot, sonrasında ölen satırları "dead but not yet removable" bırakır; önce en eski xmin'i bul.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"VACUUM ile VACUUM FULL arasındaki fark nedir?"**
+
+"VACUUM, UPDATE ve DELETE'in bıraktığı ölü satırları temizler ve boşalan yeri aynı tablonun yeni satırları için kullanılabilir yapar. Tabloyu kilitlemez, okuma ve yazma devam eder, ama dosya genellikle küçülmez. VACUUM FULL ise tabloyu canlı satırlarla yeni bir dosyaya baştan yazar ve dosyayı gerçekten küçültür. Bunun için AccessExclusiveLock alır, yani çalıştığı süre boyunca tabloya kimse erişemez, ayrıca tablonun yeni kopyası kadar ek disk gerekir. Rutin bakım için VACUUM, nadiren ve bakım penceresinde onarım için VACUUM FULL kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tablo düzenli vakumlanmasına rağmen sürekli şişiyor. Ne kontrol edersin?"**
+
+"Önce VACUUM VERBOSE çıktısında ya da autovacuum log'unda 'dead but not yet removable' sayısına bakarım. Sayı yüksekse ölü satırları bir işlem tutuyordur: pg_stat_activity'de backend_xmin'i en eski olan oturumu, idle in transaction bağlantıları, pg_prepared_xacts'teki unutulmuş hazırlanmış işlemleri, pg_replication_slots'ta xmin ya da catalog_xmin tutan slotları ve hot_standby_feedback açık replikaları kontrol ederim. Sebebi kaldırırım ve idle_in_transaction_session_timeout gibi önlemler koyarım. Ölü satırlar temizleniyorsa autovacuum'un yeterince sık çalışıp çalışmadığına bakarım: pg_stat_user_tables'ta last_autovacuum ve n_dead_tup, gerekirse tablo bazında eşikleri düşürürüm. Tablo bir kez aşırı şiştiyse, kesintiye izin varsa VACUUM FULL, yoksa pg_repack ile küçültürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüksek güncelleme oranlı büyük bir tabloda şişmeyi kalıcı olarak nasıl yönetirsin?"**
+
+"Önce şişmeyi ölçerim: pgstattuple ya da tahmin sorgularıyla ölü ve boş alan oranı, pg_stat_user_tables'ta güncelleme ve vakum sıklığı. Şemada güncellemeleri ucuzlatırım: sık değişen kolonlar indekslenmiyorsa fillfactor'ı düşürüp HOT güncellemeleri artırırım (28.3), böylece indeksler şişmez ve vakumun işi azalır. Çok sık değişen durum bilgilerini ayrı, dar bir tabloya ayırmayı düşünürüm. Autovacuum'u tablo bazında agresifleştiririm: düşük scale_factor, yüksek cost limit ya da sıfır cost delay (24.1.6). xmin'i tutan her şeyi izler ve zaman aşımlarıyla sınırlarım: uzun raporları replikaya taşır, hot_standby_feedback'in bedelini hesaba katarım. Zaman bazlı veriyi bölümlerim, eski bölümleri DROP ile silerim; bu, DELETE ve vakumdan çok daha ucuzdur. Birikmiş şişme için pg_repack ya da PostgreSQL 19'daki REPACK'i bakım takvimine koyarım."
+</Mulakat>
+
+<Kaynak page="routine-vacuuming.html#VACUUM-FOR-SPACE-RECOVERY" label="24.1.2 Recovering Disk Space" />
+
+<Gezinti id="24.1.2" />

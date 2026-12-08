@@ -1,0 +1,115 @@
+export const metadata = {
+  title: "29.1 Yayın",
+  description: "Mantıksal replikasyonda yayın (publication): CREATE PUBLICATION FOR TABLE, \\dRp+, replica identity ve anahtarı olmayan tabloda reddedilen UPDATE, REPLICA IDENTITY FULL, küçük bir abone, PostgreSQL 19'da ilk mantıksal slotla effective_wal_level'ın logical olması, publish = 'insert, update' ile DELETE'lerin gitmemesi ve FOR ALL TABLES EXCEPT; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="29.1"
+  lead="26'daki fiziksel replikasyon, birincilin bire bir kopyasını üretiyordu: tüm küme, blok blok, aynı major sürümde ve salt okunur. Mantıksal replikasyon satır değişikliklerini taşır: 'şu tabloya şu satır eklendi'. Hangi tabloların gideceğini sen seçersin; hedef farklı bir major sürümde olabilir ve kendi tablolarına yazmaya açıktır. Kaynak tarafta değişiklikleri yayınlayan nesneye yayın (publication) denir."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 29. bölümünden yedi sayfa: yayın, abonelik (29.2; slot yönetimi, mimari, güvenlik, ayarlar ve hızlı kurulum dahil), satır filtreleri, kolon listeleri (üretilmiş kolonlar dahil), PostgreSQL 19'la gelen sekans replikasyonu, çakışmalar ve izleme. Menüde olmayanlar: 29.3, mantıksal slotların fiziksel bir replikaya senkronize edilip failover'dan sonra aboneliğin yeni birincilden devam etmesidir; kurulumu 26.3'teki failover'ın üzerine bir katman daha ekler. 29.9'daki kısıtlamalar (DDL'in ve büyük nesnelerin gitmemesi gibi) ilgili sayfaların Tuzak bloklarında. 29.14, mantıksal replikasyonlu kümelerin pg_upgrade ile yükseltilmesidir; temeli 18.6'da.
+
+PostgreSQL 18 dokümanını okuduysan numaralara dikkat: 19'da 29.7 olarak sekans replikasyonu eklendi; çakışmalar 29.7'den 29.8'e, sonraki bölümler de birer numara kaydı.
+</Derin>
+
+<Senaryo>
+**Sayfa Kitapçısı**'nın merkez veritabanında kitaplar, satışlar ve personel tutuluyor. Yeni web sitesi kendi sunucusunda çalışacak ve yalnızca kitap kataloğuna ihtiyacı var. Personel maaşlarının, hatta satışların web sunucusuna gitmesi istenmiyor. Fiziksel replika bunu yapamaz; o, her şeyi kopyalar.
+</Senaryo>
+
+## Yayın oluşturmak
+
+<Komut id="29.1/kur" title="CREATE PUBLICATION katalog FOR TABLE kitaplar" caption="Yayın yalnızca kitaplar tablosunu kapsıyor; dört işlemin hepsi yayınlanıyor." />
+
+Yayın, bir veritabanına aittir ve bir tablo listesidir: "bu tablolardaki değişiklikleri isteyene ver". Kendisi hiçbir şey göndermez; abone (29.2) bağlanana kadar hiçbir şey olmaz. `\dRp+` (describe replication publication) çıktısındaki kolonlar:
+
+- **Inserts, Updates, Deletes, Truncates:** hangi işlemlerin yayınlandığı; varsayılan hepsi.
+- **All tables / All sequences:** `FOR ALL TABLES` ya da `FOR ALL SEQUENCES` (29.7) ile oluşturulmuşsa `t`.
+- **Generated columns:** üretilmiş kolonların gönderilip gönderilmediği (29.5).
+- **Via root:** bölümlenmiş tablolarda değişikliklerin bölüm yerine kök tablo adıyla yayınlanması (`publish_via_partition_root`).
+
+Yayın oluşturmak için veritabanında CREATE yetkisi ve tabloların sahipliği gerekir; `FOR ALL TABLES` için süper kullanıcı.
+
+## Replica identity
+
+Abone bir UPDATE ya da DELETE aldığında, **hangi satırı** değiştireceğini bilmelidir. Fiziksel replikada bu soru yoktu (blok blok kopya). Mantıksal replikada satırı tanımlayan kolonlar gerekir; buna **replica identity** denir. Varsayılan, tablonun primary key'idir. Satışlar tablosunun primary key'i yok:
+
+<Komut id="29.1/identity" title="Anahtarsız tablo yayına giriyor" caption="INSERT geçiyor; UPDATE yayıncıda, daha abone yokken reddediliyor." />
+
+Dikkat: hata **yayıncıda**, kendi uygulamanın UPDATE'inde çıkıyor. Bir tabloyu yayına eklemek, o tabloya yazan uygulamayı anında kırabilir. INSERT'in bir satırı tanımlamaya ihtiyacı yok; o yüzden geçiyor.
+
+<Komut id="29.1/identity-full" title="REPLICA IDENTITY FULL" caption="relreplident: d varsayılan (primary key), f tüm satır." />
+
+Replica identity seçenekleri:
+
+| Değer | Satırı ne tanımlar |
+| --- | --- |
+| `DEFAULT` (`d`) | Primary key; varsa en iyisi |
+| `USING INDEX ad` (`i`) | Benzersiz, NOT NULL kolonlarda bir indeks |
+| `FULL` (`f`) | Satırın tamamı; son çare |
+| `NOTHING` (`n`) | Hiçbir şey; UPDATE/DELETE yayınlanamaz |
+
+`FULL`'da her UPDATE ve DELETE, eski satırın tamamını WAL'a yazar; abone de satırı bulmak için uygun bir indeks yoksa tabloyu tarar. Büyük bir tabloda bu, aboneyi geride bırakır. Doğru çözüm genellikle tabloya bir primary key eklemektir.
+
+## Bir abone ve wal_level
+
+Yayının etkisini görmek için web sitesinin sunucusunu 5433'te kuruyoruz. Aboneliğin ayrıntısı 29.2'de; burada tek bir komut yeterli. Önce yayıncının WAL seviyesine bakalım:
+
+<Komut id="29.1/abone" title="CREATE SUBSCRIPTION ve effective_wal_level" caption="Abonelik yayıncıda bir mantıksal slot oluşturdu; WAL seviyesi kendiliğinden logical oldu." />
+
+Mantıksal replikasyon, WAL'ın satır değişikliklerini çözebilecek kadar bilgi içermesini gerektirir. PostgreSQL 18'e kadar bunun tek yolu `wal_level = logical` ayarı ve **yeniden başlatmaydı**; üretimde bu, bir bakım penceresi demekti. PostgreSQL 19'da `wal_level` `replica` kalırken, ilk mantıksal slot oluşturulduğunda **effective_wal_level** kendiliğinden `logical` olur ve son mantıksal slot silinince `replica`'ya döner. Çıktının ilk satırı aboneden önceki, son satırı sonraki durumu gösteriyor. `wal_level = logical` ayarı hâlâ geçerlidir ve WAL'ı sürekli mantıksal seviyede tutar.
+
+## Hangi işlemler gider
+
+Web sitesi, merkezde silinen kitapları da göstermeye devam etmek istiyor ("tükendi" etiketiyle). Yayından DELETE'leri çıkaralım:
+
+<Komut id="29.1/publish" title="publish = 'insert, update'" caption="Ekleme ve güncelleme siteye geçti; silinen 978-1 sitede duruyor." />
+
+`until` döngüsü, yayıncıdaki slotun `confirmed_flush_lsn` değerinin yayıncının o anki konumuna gelmesini bekliyor: abone, o noktaya kadar her şeyi aldığını onayladı demektir. Sonra iki taraf karşılaştırılıyor.
+
+<Tuzak>
+**Yayın yalnızca veriyi taşır, şemayı değil.** `CREATE TABLE`, `ALTER TABLE ADD COLUMN`, indeksler: DDL mantıksal replikasyonla gitmez. Abonedeki tablo elle oluşturulmalıdır (örnekte öyle yaptık) ve yayıncıda bir kolon eklenirse abonede de eklenmelidir; yoksa replikasyon durur (29.2). Sekans değerleri de varsayılan olarak gitmez (29.7). Mantıksal replikasyon "her şeyi kopyalayan" bir araç değil; ne gittiğini tablo tablo, işlem işlem bilerek kurulur.
+
+Bir de: `publish` listesinden çıkarmak bir **filtre**, bir senkronizasyon garantisi değil. Bu örnekte site ve merkez artık bilerek farklı; abonede değişen her satırın yayıncıdaki karşılığı olacağını varsayan bir işlem, ileride çakışma (29.8) üretebilir.
+</Tuzak>
+
+## Tüm tablolar, biri hariç
+
+Merkezin, felaket kurtarma için her şeyi başka bir sunucuya gönderen ikinci bir yayını olsun; ama personel maaşları hariç. PostgreSQL 19, `FOR ALL TABLES` ile birlikte hariç tutmayı destekliyor:
+
+<Komut id="29.1/hepsi" title="FOR ALL TABLES EXCEPT (TABLE personel)" caption="yedekleme yayını personel dışındaki tabloları kapsıyor." />
+
+`FOR ALL TABLES` ileride oluşturulacak tabloları da kendiliğinden kapsar. `FOR TABLES IN SCHEMA` ise bir şemadaki tabloları kapsar. **pg_publication_tables**, hangi yayının hangi tabloyu içerdiğini her durumda doğru gösterir; tablo listesini oradan kontrol et.
+
+## Akılda kalsın
+
+<Ozet>
+- Mantıksal replikasyon tablo seviyesinde satır değişikliklerini taşır; yayıncı tarafta bunu `CREATE PUBLICATION` tanımlar.
+- UPDATE ve DELETE yayınlanacaksa tablonun replica identity'si olmalı: primary key, ya da `USING INDEX`; `FULL` son çaredir.
+- Anahtarsız bir tabloyu yayına eklemek, yayıncıdaki uygulamanın UPDATE'lerini anında hatayla kırar.
+- PostgreSQL 19: `wal_level = replica` iken ilk mantıksal slot `effective_wal_level`'ı `logical` yapar; yeniden başlatma gerekmez.
+- DDL ve sekans değerleri gitmez; `publish` ile işlemler, `EXCEPT` ile tablolar dışarıda bırakılabilir; `pg_publication_tables` ile kontrol et.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Fiziksel ve mantıksal replikasyon arasındaki fark nedir?"**
+
+"Fiziksel replikasyon tüm kümenin WAL'ını blok seviyesinde taşır; replika birincilin bire bir kopyasıdır, aynı major sürümde olmalıdır ve salt okunurdur. Mantıksal replikasyon ise seçilen tabloların satır değişikliklerini taşır: INSERT, UPDATE, DELETE, TRUNCATE. Kaynakta bir yayın, hedefte bir abonelik tanımlanır. Hedef farklı bir major sürümde olabilir, yazmaya açıktır ve başka tablolar da içerebilir. Buna karşılık şema değişiklikleri ve sekanslar kendiliğinden gitmez. Failover için fiziksel, seçici kopyalama ya da sürüm yükseltme için mantıksal replikasyon kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tabloyu yayına ekledikten sonra uygulama 'does not have a replica identity' hatası almaya başladı. Ne oldu, nasıl çözersin?"**
+
+"Tablonun primary key'i yok. UPDATE ve DELETE yayınlanırken abonenin satırı bulabilmesi için replica identity gerekir; yoksa PostgreSQL bu işlemleri yayıncıda reddeder, yani kendi uygulamamız kırılır. Acil durumda tabloyu yayından çıkarır ya da yayının publish listesini daraltırım. Kalıcı çözüm bir primary key eklemektir; mümkün değilse benzersiz ve NOT NULL kolonlarda bir indeksle REPLICA IDENTITY USING INDEX kullanırım. REPLICA IDENTITY FULL'u son çare olarak düşünürüm, çünkü her değişiklikte eski satırın tamamı WAL'a yazılır ve abonede uygun indeks yoksa her UPDATE tablo taraması yapar. Bir daha olmaması için yayına eklemeden önce relreplident ve primary key kontrolü yaparım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Mantıksal replikasyonla bir sistemi PostgreSQL 19'a yükseltmeyi planla. Yayın tarafında nelere dikkat edersin?"**
+
+"Önce tüm tabloların replica identity'sini denetlerim: primary key'i olmayanlara anahtar eklerim, olmazsa bilinçli olarak FULL seçerim ve abonede uygun indeks kurarım. Yeni sunucuya şemayı pg_dump --schema-only ile taşırım; DDL gitmediği için geçiş süresince şema değişikliklerini dondururum. Yayını FOR ALL TABLES ile, gerekiyorsa hassas tabloları EXCEPT ile dışarıda bırakarak kurarım; sekansları da yayına alıp geçişten hemen önce REFRESH SEQUENCES ile eşitlerim (29.7). Eski sürüm yayıncıysa wal_level = logical için bir yeniden başlatma planlarım; 19'da effective_wal_level bunu gereksiz kılar. Büyük tabloların ilk kopyasının süresini ve yayıncıda slotun tutacağı WAL'ı (26.2.6) hesaplarım. Geçişte yazmaları durdurur, abonenin yetiştiğini LSN ile doğrular, uygulamayı yeni sunucuya çeviririm; geri dönüş için ters yönde bir abonelik de hazırlarım."
+</Mulakat>
+
+<Kaynak page="logical-replication-publication.html" label="29.1 Publication" />
+
+<Gezinti id="29.1" />

@@ -1,0 +1,98 @@
+export const metadata = {
+  title: "29.4 Satır Filtreleri",
+  description: "Mantıksal replikasyonda satır filtreleri: CREATE PUBLICATION ... WHERE, ilk kopyanın filtreye uyması, değişken fonksiyonların reddedilmesi, filtre kolonu replica identity'de değilse UPDATE'in yayıncıda reddedilmesi, benzersiz indeksle REPLICA IDENTITY USING INDEX ve filtreye giren ya da çıkan satırların abonede INSERT ya da DELETE'e dönüşmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="29.4"
+  lead="29.1'de hangi tabloların yayınlanacağını seçtik. Satır filtresi bir adım daha ileri gider: bir tablonun yalnızca belirli satırlarını yayınlar. Filtre yayıncıda uygulanır; filtreye uymayan satırlar aboneye hiç gönderilmez. Ama bir satırın filtreyle ilişkisi UPDATE ile değişebilir ve o an işler ilginçleşir."
+/>
+
+<Senaryo>
+**Martı Otel** zincirinin merkezi, tüm şubelerin rezervasyonlarını tutuyor. Her şubenin kendi sunucusu var ve yalnızca kendi rezervasyonlarını görmeli. İzmir şubesinin sunucusuna Bodrum'un misafir listesi gitmemeli.
+</Senaryo>
+
+## Filtreli yayın
+
+<Komut id="29.4/kur" title="WHERE (sube = 'İzmir')" caption="İlk kopya da filtreye uydu: abonede yalnızca İzmir'in iki rezervasyonu var." />
+
+Filtre, tablo adının ardından `WHERE (...)` olarak yazılır ve `\dRp+` çıktısında tablonun yanında görünür. Yalnızca değişiklikler değil, **ilk kopya** da filtrelenir: abonelik kurulurken Bodrum'un satırları hiç kopyalanmadı. Aynı tablo farklı filtrelerle birden çok yayında yer alabilir; her şube kendi yayınına abone olur.
+
+## Filtrenin kuralları
+
+Filtre, yayıncıda her değişiklikte, WAL'ı çözen süreç içinde değerlendirilir. Bu yüzden ifade basit ve her zaman aynı sonucu verecek türden olmalıdır:
+
+<Komut id="29.4/ifade" title="WHERE (giris > now())" caption="now() değişken (mutable) bir fonksiyon; filtrede kullanılamaz." />
+
+`now()` her çağrıldığında farklı sonuç verir; bir satırın bugün filtreye uyup yarın uymaması, abonenin hangi satırlara sahip olacağını belirsizleştirirdi. Kullanıcı tanımlı fonksiyonlar, operatörler ve tipler de, sistem kolonları da filtrede kullanılamaz; yalnızca yerleşik ve değişmez (immutable) olanlar.
+
+İkinci kural daha sinsidir. Filtreli yayın oluştu, INSERT'ler sorunsuz; resepsiyon bir misafirin adını düzeltmek istiyor:
+
+<Komut id="29.4/kimlik" title="Sıradan bir UPDATE" caption="Yayıncıdaki UPDATE reddedildi: filtre kolonu replica identity'de değil." />
+
+UPDATE ve DELETE yayınlanırken WAL'da satırın yalnızca **replica identity** kolonları (29.1) bulunur; burada primary key, yani `id`. Filtre `sube` kolonuna bakıyor; eski satırın şubesi WAL'da olmadığı için filtre değerlendirilemez. PostgreSQL bu durumda UPDATE'i yayıncıda reddeder. 29.1'deki gibi: filtreli yayın, yayıncıdaki uygulamayı kırdı.
+
+Çözüm, filtre kolonunu replica identity'ye katmaktır. `REPLICA IDENTITY FULL` işe yarar ama pahalıdır (29.1). Daha iyisi, hem `id`'yi hem `sube`'yi içeren benzersiz bir indeks:
+
+<Komut id="29.4/indeks" title="REPLICA IDENTITY USING INDEX" caption="Replica identity artık (id, sube); UPDATE geçti ve aboneye ulaştı." />
+
+`USING INDEX` için indeks benzersiz olmalı, kolonları `NOT NULL` olmalı ve kısmi ya da ifade indeksi olmamalıdır. `id` zaten benzersiz olduğu için `(id, sube)` de benzersizdir. Replica identity olarak kullanılan bu indeks yayıncıda bir maliyettir (her yazmada güncellenir); bunu filtrenin bedeli olarak hesaba kat.
+
+Kural yalnızca UPDATE ve DELETE yayınlanıyorsa geçerlidir. `publish = 'insert'` olan bir yayında filtre herhangi bir kolona bakabilir.
+
+## UPDATE'in dönüşümü
+
+Rezervasyonlar şubeler arasında taşınabiliyor: misafir Bodrum'dan İzmir'e geçiyor ya da tersi. Bir UPDATE, satırı filtrenin içine ya da dışına taşıyabilir:
+
+<Komut id="29.4/tasima" title="Şube değiştiren rezervasyonlar" caption="2 İzmir'e geldi ve abonede belirdi; 3 Bodrum'a gitti ve abonede silindi; 4'teki değişiklik gelmedi." />
+
+Yayıncı, her UPDATE için eski ve yeni satırı filtreyle ayrı ayrı değerlendirir:
+
+| Eski satır | Yeni satır | Aboneye giden |
+| --- | --- | --- |
+| uymuyor | uyuyor | `INSERT` (satır 2) |
+| uyuyor | uymuyor | `DELETE` (satır 3) |
+| uyuyor | uyuyor | `UPDATE` (satır 1, önceki örnek) |
+| uymuyor | uymuyor | hiçbir şey (satır 4) |
+
+Dönüşüm sayesinde abone her zaman "şu an filtreye uyan satırlar" kümesine sahip olur.
+
+<Tuzak>
+**Satır filtresi bir güvenlik sınırı değildir.** Filtre, aboneye neyin gideceğini belirler; ama bağlantı rolü yayıncıda tablonun tamamında SELECT yetkisine sahiptir (ilk kopya için gerekir, 29.2). İzmir sunucusunu yöneten biri, aynı bağlantı bilgisiyle yayıncıya bağlanıp Bodrum'un satırlarını da okuyabilir ya da kendi filtresiz yayınına abone olabilir. Şube verilerinin gerçekten ayrılması gerekiyorsa bağlantı bilgisi şubeye verilmez: abonelikleri merkezin ekibi kurar ve yönetir, şube sunucusunda yalnızca abone tablolarına erişim açılır; ya da hassas veri ayrı tablolarda tutulup hiç yayınlanmaz.
+
+Bir de: aynı aboneliğin birden fazla yayınında aynı tablo farklı filtrelerle varsa filtreler **OR** ile birleşir; yayınlardan birinde tablo filtresizse filtre hiç uygulanmaz. Bir aboneliğe "sadece bir yayın daha" eklemek, şubenin göreceği satırları beklenmedik şekilde genişletebilir.
+</Tuzak>
+
+Bölümlenmiş tablolarda (5.13) filtrenin hangi tablodan alınacağını `publish_via_partition_root` belirler: `true` ise kök tablonun, `false` ise (varsayılan) her bölümün kendi filtresi kullanılır.
+
+## Akılda kalsın
+
+<Ozet>
+- `CREATE PUBLICATION ... FOR TABLE t WHERE (...)` yalnızca uyan satırları yayınlar; ilk kopya da filtrelenir.
+- Filtrede yalnızca yerleşik, değişmez (immutable) ifadeler: `now()`, kullanıcı fonksiyonları, sistem kolonları yasak.
+- UPDATE/DELETE yayınlanıyorsa filtre kolonları replica identity'de olmalı; yoksa yayıncıdaki UPDATE reddedilir. `(id, filtre_kolonu)` üzerinde benzersiz indeks + `USING INDEX`.
+- Filtreye giren UPDATE abonede INSERT, çıkan UPDATE DELETE olur; abone her zaman filtreye uyan kümeyi tutar.
+- Filtre güvenlik değildir: bağlantı rolü tüm tabloyu okuyabilir. Aynı tablonun birden fazla filtresi OR ile birleşir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Mantıksal replikasyonda bir tablonun yalnızca bazı satırlarını nasıl gönderirsin?"**
+
+"Yayını oluştururken tablonun ardından bir WHERE ifadesi yazarım: CREATE PUBLICATION p FOR TABLE t WHERE (sube = 'İzmir'). Filtre yayıncıda uygulanır, uymayan satırlar aboneye hiç gitmez; ilk kopya da bu filtreyle yapılır. İfadede now() gibi değişken fonksiyonlar ya da kullanıcı fonksiyonları kullanılamaz. UPDATE ve DELETE de yayınlanıyorsa filtredeki kolonların replica identity içinde olması gerekir; değilse yayıncıdaki UPDATE'ler hata verir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Filtreli bir yayın oluşturduktan sonra yayıncıda UPDATE'ler 'Column used in the publication WHERE expression is not part of the replica identity' hatası vermeye başladı. Ne yaparsın?"**
+
+"WAL'da UPDATE için eski satırın yalnızca replica identity kolonları var; filtre o kolonlarda olmayan bir kolona baktığı için yayıncı eski satırın filtreye uyup uymadığını bilemiyor ve UPDATE'i reddediyor. Acil durumda filtreyi kaldırır ya da yayının publish listesinden update ve delete'i çıkarırım. Kalıcı çözüm olarak, primary key ile filtre kolonunu içeren, NOT NULL kolonlarda benzersiz bir indeks oluşturup ALTER TABLE ... REPLICA IDENTITY USING INDEX ile onu kullanırım. REPLICA IDENTITY FULL da çözer ama her UPDATE'te tüm eski satırı WAL'a yazdığı için büyük tablolarda kaçınırım. İndeksi CONCURRENTLY oluşturur, yayını bu değişiklik yapılmadan üretime almam."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok kiracılı (multi-tenant) bir sistemde her kiracının verisini kendi bölgesindeki sunucuya mantıksal replikasyonla dağıtacaksın. Satır filtreleriyle nasıl tasarlarsın?"**
+
+"Her tabloda kiracı kolonunu replica identity'nin parçası yaparım: tercihen (kiracı_id, id) primary key, olmazsa benzersiz indeks ve USING INDEX. Bölge başına bir yayın, filtre WHERE (bolge = '...'); filtre ifadelerini basit eşitliklerle sınırlarım. Kiracı bölge değiştirdiğinde UPDATE dönüşümü eski bölgede DELETE, yenisinde INSERT üretir; büyük kiracılar için bunun yaratacağı yükü ve alt tabloların sırasını (yabancı anahtarlar abonede sorun çıkarabilir) planlarım. Filtrenin güvenlik olmadığını bildiğim için yayıncıya bağlanan kimlik bilgilerini bölge ekiplerine vermem; abonelikleri merkezden yönetirim. Aynı tablonun birden fazla yayında farklı filtrelerle bulunmasını OR birleşimi yüzünden kural olarak yasaklarım. Bölümlenmiş tablolarda publish_via_partition_root ile filtreyi kökte tek yerde tutarım."
+</Mulakat>
+
+<Kaynak page="logical-replication-row-filter.html" label="29.4 Row Filters" />
+
+<Gezinti id="29.4" />

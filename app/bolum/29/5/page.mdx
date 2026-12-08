@@ -1,0 +1,79 @@
+export const metadata = {
+  title: "29.5 Kolon Listeleri",
+  description: "Mantıksal replikasyonda kolon listeleri: CREATE PUBLICATION ... FOR TABLE t (kolonlar) ile kişisel verileri (TC kimlik no, telefon) hiç göndermemek, abonede yalnızca o kolonlarla tablo, replica identity'yi kapsamayan kolon listesinin yayıncıdaki UPDATE'i kırması ve üretilmiş kolonların publish_generated_columns = stored ile yayınlanması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="29.5"
+  lead="Satır filtresi (29.4) hangi satırların gideceğini seçiyordu; kolon listesi hangi kolonların gideceğini seçer. Listede olmayan kolonların değerleri yayıncıdan hiç çıkmaz: ne ilk kopyada ne de sonraki değişikliklerde. Kişisel verileri başka bir sisteme taşımadan analiz yapmanın en basit yollarından biri budur."
+/>
+
+<Senaryo>
+**Şifa Aile Sağlığı Merkezi**, il bazında kan grubu dağılımını bir istatistik sunucusuna göndermek zorunda. KVKK gereği hastaların adı, TC kimlik numarası ve telefonu o sunucuya gitmemeli. İstatistik için yalnızca hasta numarası, kan grubu ve il yeterli.
+</Senaryo>
+
+<Komut id="29.5/kur" title="FOR TABLE hastalar (id, kan_grubu, il)" caption="Abonedeki tabloda yalnızca üç kolon var; ad, TC kimlik no ve telefon hiç gelmedi." />
+
+Kolon listesi tablo adının ardından parantez içinde yazılır ve `\dRp+` çıktısında tablonun yanında görünür. Abonedeki tablonun yalnızca listedeki kolonlara sahip olması yeterlidir; örnekte tablo abonede elle, üç kolonla oluşturuldu (bu yüzden `pg_dump --schema-only` kullanmadık, o tüm kolonları getirirdi). Abonede fazladan kolonlar olabilir; eksik kolon replikasyonu durdurur (29.2).
+
+<Komut id="29.5/degisiklik" title="Yeni hasta ve güncelleme" caption="Yalnızca listedeki kolonlar aktı: il değişikliği geldi, telefon değişikliği hiç gönderilmedi." />
+
+1 numaralı hastanın hem telefonu hem ili değişti. Aboneye yalnızca `il` ulaştı; telefonun yeni değeri yayıncıdan çıkmadı.
+
+## Replica identity yine şart
+
+Merkezde biri, hasta numarasını da göndermeyen "tam anonim" bir yayın daha oluşturuyor:
+
+<Komut id="29.5/kimlik" title="Kolon listesinde id yok" caption="Yayın oluştu; aynı tablodaki her UPDATE artık reddediliyor." />
+
+29.1 ve 29.4'teki kural burada da geçerli: UPDATE ve DELETE yayınlanıyorsa abone satırı bulabilmelidir, o yüzden kolon listesi **replica identity kolonlarını kapsamalıdır**. Dikkat edilecek nokta, hatayı yeni yayının kendisinin değil, o tabloya yapılan bir sonraki UPDATE'in vermesidir. Yayıncıda tabloyu içeren **her** yayın için kural kontrol edilir; yeni bir yayın, iyi çalışan eskisini değil, uygulamayı kırar.
+
+Gerçekten anonim bir akış gerekiyorsa iki yol var: `publish = 'insert'` ile yalnızca INSERT'leri yayınlamak (kural yalnızca UPDATE ve DELETE için), ya da anonim veriyi yayıncıda ayrı bir tabloya yazıp o tabloyu yayınlamak.
+
+## Üretilmiş kolonlar
+
+Muayenede ölçülen boy ve kilodan vücut kitle indeksi (VKİ) hesaplanıyor; VKİ yayıncıda `GENERATED ALWAYS AS (...) STORED` bir kolon (5.4):
+
+<Komut id="29.5/uretilmis" title="publish_generated_columns = stored" caption="Ayardan önce eklenen ölçümün VKİ'si abonede boş; sonrakininki geldi." />
+
+Üretilmiş kolonlar **varsayılan olarak yayınlanmaz** (`\dRp+`'daki "Generated columns: none"). Varsayım, abonenin değeri kendisinin hesaplayacağıdır: abonedeki kolon da üretilmiş kolonsa doğru olan budur. Abonedeki kolon sıradan bir kolonsa (örnekteki gibi, ya da hedef PostgreSQL dışı bir sistemse) değer boş kalır. `publish_generated_columns = stored` ile depolanan üretilmiş kolonlar da gönderilir. Bir üretilmiş kolonu kolon listesine açıkça yazmak da onu yayınlar. Sanal (virtual) üretilmiş kolonlar diskte durmadığı için yayınlanamaz.
+
+<Tuzak>
+**Kolon listesi yayıncıdaki tabloyu değil, yalnızca giden veriyi sınırlar.** Abonenin bağlantı rolü yayıncıda tablonun tamamında SELECT yetkisine sahipse (29.2) TC kimlik numaralarını doğrudan okuyabilir. KVKK gibi bir zorunluluk için bağlantı rolüne yalnızca listedeki kolonlarda yetki ver: `GRANT SELECT (id, kan_grubu, il) ON hastalar TO rol` (5.9). Kolon seviyesinde yetki, ilk kopyanın da yalnızca bu kolonları okumasıyla uyumludur.
+
+İkinci risk ileride gelir: yayıncıda tabloya yeni bir kişisel veri kolonu eklenirse, kolon listesi olan yayın onu göndermez; ama **kolon listesi olmayan** (ya da `FOR ALL TABLES` olan) bir yayın gönderir. Kişisel veri içeren tabloları geniş yayınların dışında tut (`EXCEPT`, 29.1) ve yayın tanımlarını şema değişikliği incelemesinin parçası yap.
+</Tuzak>
+
+Aynı aboneliğin birden fazla yayınında aynı tablo farklı kolon listeleriyle yer alamaz; satır filtrelerindeki gibi bir birleştirme yapılmaz, abonelik hata verir. Kolon listesi ile satır filtresi birlikte kullanılabilir: `FOR TABLE hastalar (id, kan_grubu, il) WHERE (il = 'Konya')`.
+
+## Akılda kalsın
+
+<Ozet>
+- `FOR TABLE t (k1, k2, ...)` yalnızca listedeki kolonları yayınlar; diğerlerinin değeri yayıncıdan hiç çıkmaz.
+- Abonedeki tabloya listedeki kolonlar yeterlidir; eksik kolon replikasyonu durdurur, fazlası sorun değildir.
+- UPDATE/DELETE yayınlanıyorsa liste replica identity'yi kapsamalı; kapsamayan bir yayın, tablodaki her UPDATE'i yayıncıda kırar.
+- Üretilmiş kolonlar varsayılan olarak gitmez; `publish_generated_columns = stored` ya da listeye açıkça yazmak gönderir; sanal kolonlar gönderilemez.
+- Kolon listesi güvenlik değildir: bağlantı rolüne de yalnızca o kolonlarda `GRANT SELECT (...)` ver.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablonun yalnızca bazı kolonlarını başka bir sunucuya nasıl replike edersin?"**
+
+"Yayını oluştururken tablo adından sonra kolonları parantez içinde yazarım: CREATE PUBLICATION p FOR TABLE hastalar (id, kan_grubu, il). Listede olmayan kolonların değerleri yayıncıdan hiç gönderilmez. Abonedeki tabloyu yalnızca bu kolonlarla oluşturabilirim. UPDATE ve DELETE'in de gitmesini istiyorsam listede primary key, yani replica identity kolonları olmalıdır; yoksa yayıncıdaki UPDATE'ler hata verir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kişisel verileri içeren bir tabloyu analiz sunucusuna kolon listesiyle gönderiyorsun. KVKK açısından neleri kontrol edersin?"**
+
+"Kolon listesinin yalnızca gerekli ve kişisel olmayan kolonları içerdiğini, replica identity'nin de kişisel veri olmadığını kontrol ederim; örneğin TC kimlik numarası primary key ise onun yerine bir vekil anahtar kullanırım. Abonenin bağlantı rolüne tablonun tamamında değil, yalnızca listedeki kolonlarda SELECT veririm; böylece aynı kimlik bilgisiyle diğer kolonlar okunamaz. Tablonun FOR ALL TABLES ya da kolon listesiz başka bir yayında olmadığını pg_publication_tables'tan doğrularım. Üretilmiş kolonlar kişisel veriden türetiliyorsa publish_generated_columns ayarına bakarım. Yeni kolon eklendiğinde yayının gözden geçirilmesini şema değişikliği sürecine bağlarım ve abonenin log'larının da kişisel veri içermediğinden emin olurum."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Operasyonel veritabanından bir analiz platformuna anonimleştirilmiş veri akışı tasarla. Kolon listeleri yeterli mi?"**
+
+"Kolon listesi 'göndermemek' için yeterlidir ama 'dönüştürmek' için değil: maskeleme, yaş aralığına çevirme ya da takma ad üretme yapamaz. Bu yüzden iki katman kurarım. Doğrudan gidebilecek, kişisel olmayan kolonlar için kolon listeli yayın; dönüştürülmesi gerekenler için yayıncıda, tetikleyici ya da periyodik işle beslenen ayrı bir anonim tablo ve onun yayını. Replica identity'yi kişisel olmayan vekil anahtarlara dayandırırım. Bağlantı rolünü kolon seviyesinde yetkilerle sınırlar, kişisel veri içeren tabloları EXCEPT ile geniş yayınların dışında tutarım. Çok sayıda kolon ve tablo varsa yayın tanımlarını kod olarak saklar, şema değişikliklerinde otomatik bir kontrolle yeni kolonların hangi yayınlara düştüğünü raporlarım. Son olarak abonedeki veriye de erişim politikası uygularım; anonimleştirme yalnızca kaynağın değil, uçtan uca akışın özelliğidir."
+</Mulakat>
+
+<Kaynak page="logical-replication-col-lists.html" label="29.5 Column Lists" />
+
+<Gezinti id="29.5" />

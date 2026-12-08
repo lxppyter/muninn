@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "24.3 Log Dosyası Bakımı",
+  description: "Log dosyası bakımı: logging_collector ile log/ dizinine yazmak, log_filename'deki strftime kalıpları, pg_current_logfile() ve pg_ls_logdir(), pg_rotate_logfile() ve pg_ctl logrotate ile döndürmek, log_rotation_size ile boyuta göre döndürme, log_truncate_on_rotation ile sabit sayıda dosya, jsonlog'u pg_read_file ile SQL'den okumak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="24.3"
+  lead="Bu rehberin örneklerinde sunucu log'unu hep pg_ctl -l ile tek bir dosyaya yazdık. Kısa ömürlü bir deneme kümesi için bu yeterli; aylarca çalışan bir sunucuda ise o dosya diski doldurana kadar büyür. Bu sayfa, PostgreSQL'in log'u nasıl dosyalara bölüp döndürdüğünü ve eski log'ların nasıl sınırlandığını gösteriyor."
+/>
+
+<Senaryo>
+**Altın Kuyumculuk**'un sunucusunda log tek bir dosyada tutuluyordu ve dosya birkaç gigabayta ulaştı. Ekip log'ları gün gün ayırmak, eskilerini otomatik silmek ve hataları bir izleme aracına kolayca aktarabilmek istiyor.
+</Senaryo>
+
+## logging_collector
+
+Sunucu log'unu iki yoldan yazabilir:
+
+- **stderr'e:** pg_ctl `-l` ile ya da systemd gibi bir servis yöneticisiyle bir dosyaya yönlendirilir. PostgreSQL bu dosyayı döndüremez; döndürmeyi dışarıdaki bir araç yapmalıdır.
+- **logging_collector ile:** sunucunun kendi **log toplayıcı** süreci stderr'i yakalar ve `log_directory` altındaki dosyalara yazar. Dosyaları zamana ya da boyuta göre kendisi döndürür.
+
+`logging_collector`'ın varsayılanı `off`'tur ve değiştirmek yeniden başlatma ister. Örnek kümeyi baştan açık kuruyor:
+
+<Komut id="24.3/kur" title="logging_collector = on" caption="Sunucu çıktıyı toplayıcıya yönlendirdi; log artık log/ dizininde." />
+
+`pg_ctl -l` ile verilen dosyaya yalnızca toplayıcı devreye girene kadarki iki satır yazıldı; gerisi `log/` altındaki dosyaya gidiyor. Örnek bu satırların başındaki zaman damgasını ve PID'i `sed` ile kesiyor, çünkü her çalıştırmada değişiyorlar. Bu kümede `log_line_prefix` varsayılan değerinde (`%m [%p] `: milisaniyeli zaman ve süreç numarası). Diğer örneklerde `''` yapılmasının sebebi de buydu.
+
+`log_directory` göreli bir yolsa veri dizinine göre çözülür. `log_filename` bir **strftime** kalıbıdır: `%Y`, `%m`, `%d`, `%H`, `%M`, `%S` dosya açıldığı andaki zamanla doldurulur. Varsayılanı `postgresql-%Y-%m-%d_%H%M%S.log`'dur. `pg_current_logfile()` şu an yazılan dosyayı verir; örnek dosya adındaki saati SQL'de `regexp_replace` ile `HHMMSS` yapıyor.
+
+## Döndürmek
+
+<Komut id="24.3/dondur" title="pg_rotate_logfile() ve pg_ctl logrotate" caption="İki döndürme, üç dosya." />
+
+Döndürme, toplayıcının yeni bir dosya açmasıdır. Kendiliğinden iki durumda olur:
+
+| Ayar | Varsayılan | Anlamı |
+|---|---|---|
+| log_rotation_age | 1 gün | Bu süre dolunca yeni dosya |
+| log_rotation_size | 10 MB | Dosya bu boyutu geçince yeni dosya |
+| log_truncate_on_rotation | off | Aynı adlı eski dosyanın üzerine yaz |
+
+Elle döndürmek için SQL'den `pg_rotate_logfile()` ya da kabuktan `pg_ctl logrotate` kullanılır. Örnek her döndürmeden önce bir saniye bekliyor, çünkü kalıp saniye hassasiyetinde: aynı saniyede yeni dosya aynı ada sahip olurdu. `pg_ls_logdir()`, log dizinindeki dosyaları adı, boyutu ve değişiklik zamanıyla listeler.
+
+<Komut id="24.3/boyut" title="log_rotation_size = 100kB, 1.500 sorgu" caption="Dosya boyutu sınırı geçtikçe yeni dosyalar açıldı; hiçbiri sınırdan çok büyük değil." />
+
+Örnek `log_statement = 'all'` ile her sorguyu log'a yazdırıyor ve 1.500 sorgu gönderiyor. Dosya sayısı ve boyutları çalıştırmadan çalıştırmaya biraz değişebileceği için sonuç evet/hayır olarak yazdırılıyor.
+
+## Sabit sayıda dosya
+
+Toplayıcı döndürür ama **silmez**: varsayılan kalıpla her gün yeni bir dosya açılır ve dizin sonsuza kadar büyür. Bunu PostgreSQL'in kendisiyle çözmenin yolu, adı tekrar eden bir kalıp ve `log_truncate_on_rotation = on`'dur. Doküman şu örneği verir:
+
+- `log_filename = 'postgresql-%a.log'`, `log_rotation_age = 1d`, `log_truncate_on_rotation = on`: haftanın her günü için bir dosya (`postgresql-Mon.log` ...). Bir hafta sonra aynı ad yeniden gelir ve eski dosyanın üzerine yazılır. Her zaman en fazla 7 dosya, son bir haftanın log'u.
+- `%H` ile günün saati kullanılırsa 24 dosya, son 24 saatin log'u tutulur.
+
+`log_truncate_on_rotation` yalnızca **zamana bağlı** döndürmede üzerine yazar; boyuta bağlı döndürmede ya da sunucu başlarken dosyaya ekler. Daha uzun saklama, sıkıştırma ya da merkezi toplama gerekiyorsa, logrotate gibi işletim sistemi araçları ya da bir log toplama sistemi kullanılır.
+
+## jsonlog
+
+`log_destination`, `stderr`'e ek olarak `csvlog` ve `jsonlog` biçimlerini de alır (ikisi de logging_collector ister). Her biri aynı adla, `.csv` ya da `.json` uzantılı ayrı bir dosyaya yazılır. jsonlog'da her satır tek bir JSON nesnesidir; izleme araçları onu ayrıştırmadan okur.
+
+<Komut id="24.3/json" title="log_destination = 'stderr,jsonlog'" caption="Sıfıra bölme hatası JSON log'dan SQL ile okundu." />
+
+`pg_read_file`, veri dizinine göre verilen bir dosyayı metin olarak okur; varsayılan olarak yalnızca süper kullanıcı çalıştırabilir. Örnek dosyayı satırlara bölüyor, her satırı `json`'a çeviriyor ve `error_severity = 'ERROR'` olanları seçiyor. `state_code`, hatanın SQLSTATE kodudur (22012: division_by_zero); izlemede hata türlerini saymak için mesajdan daha güvenilirdir.
+
+<Tuzak>
+**logging_collector kapalıyken log'u bir dosyaya yönlendirip unutmak.** `pg_ctl -l` ile ya da bir servis betiğinde stderr'e yazılan dosyayı PostgreSQL döndürmez; dosya, disk dolana kadar büyür. Log'un veri dizini içinde (`log/`) tutulması da aynı riski taşır: log diski doldurursa veritabanı da durur. Ya logging_collector'ı açıp `log_truncate_on_rotation` ile ya da bir dış araçla saklama süresini sınırla, ya da log'u ayrı bir diske yaz. `log_statement = 'all'` gibi ayarları da yalnızca kısa süreli inceleme için aç; örnekteki 1.500 sorgu bile birkaç dosyayı doldurdu.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `logging_collector = on` log'u `log_directory`'deki dosyalara yazar ve döndürür; açmak yeniden başlatma ister.
+- `log_filename` bir strftime kalıbıdır; şu anki dosyayı `pg_current_logfile()`, tüm dosyaları `pg_ls_logdir()` gösterir.
+- Döndürme: `log_rotation_age`, `log_rotation_size`, elle `pg_rotate_logfile()` ya da `pg_ctl logrotate`.
+- Toplayıcı eski dosyaları silmez; `%a` gibi tekrar eden bir ad ve `log_truncate_on_rotation = on` ile sabit sayıda dosya tutulur.
+- `jsonlog` ve `csvlog` izleme araçları için yapılandırılmış log üretir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL log'larının diski doldurmasını nasıl önlersin?"**
+
+"logging_collector'ı açarım, böylece sunucu log'u log_directory altında dosyalara yazar ve log_rotation_age ile log_rotation_size'a göre döndürür. Toplayıcı eski dosyaları silmediği için log_filename'i haftanın günü gibi tekrar eden bir kalıpla, örneğin postgresql-%a.log, ayarlarım ve log_truncate_on_rotation'ı açarım; böylece en fazla yedi dosya kalır. Daha uzun saklama gerekiyorsa logrotate gibi bir araç ya da merkezi bir log sistemi kullanırım. Log dizininin bulunduğu diskin doluluğunu da izlerim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Log'larda hangi hataların ne sıklıkla oluştuğunu bir izleme aracına aktarmak istiyorsun. Nasıl kurarsın?"**
+
+"log_destination'a jsonlog eklerim; her satır tek bir JSON nesnesi olur ve alanlar adıyla gelir: error_severity, state_code, message, user, database_name, application_name ve benzerleri. Log toplama aracı dosyayı ayrıştırmadan okur. Hataları mesaj metniyle değil state_code ile gruplarım, çünkü SQLSTATE sabittir. Hızlı bir kontrol için pg_read_file ile log'u SQL'den de okuyabilirim. Log'u gürültüden korumak için log_min_duration_statement gibi eşikleri bilinçli seçerim, log_statement = 'all' kullanmam. Dosyaların bir döndürme kalıbıyla sınırlı kaldığından ve aracın döndürmeyi izleyebildiğinden emin olurum."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok sayıda PostgreSQL sunucusu için log stratejisi tasarla."**
+
+"Sunucuda log'u kısa süreli bir tampon olarak görürüm: logging_collector açık, gün ya da saat bazlı tekrar eden dosya adları ve log_truncate_on_rotation ile birkaç günlük sabit bir pencere. Log'u veri diskinden ayırırım ki log patlaması veritabanını durdurmasın. Uzun süreli saklama ve arama merkezi bir sistemde olur: jsonlog'u bir ajanla toplarım, sunucu, veritabanı ve uygulama adıyla etiketlerim. Neyin loglanacağını standartlaştırırım: log_line_prefix ya da jsonlog alanları, yavaş sorgu eşiği, bağlantı ve kilit bekleme log'ları, autovacuum süreleri; her biri bir soruya cevap vermeli. Log'larda kişisel veri ya da parola olabileceği için erişimi ve saklama süresini güvenlik politikasıyla belirlerim. Son olarak log'lardan uyarı üretirim: FATAL ve PANIC satırları, wraparound uyarıları, iptal edilen autovacuum'lar ve tekrar eden SQLSTATE'ler."
+</Mulakat>
+
+<Kaynak page="logfile-maintenance.html" label="24.3 Log File Maintenance" />
+
+<Gezinti id="24.3" />
