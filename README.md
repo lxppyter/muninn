@@ -107,3 +107,7 @@ npm run build        # statik siteyi out/ klasörüne yazar
 ```
 
 `out/` klasörü herhangi bir statik barındırma hizmetine yüklenebilir.
+
+## Lisans
+
+Muninn, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.tr) lisansıyla paylaşılır: adını vererek paylaşabilir ve uyarlayabilirsin, ama ticari amaçla kullanamazsın ve uyarladığın içeriği aynı lisansla paylaşmalısın. Ayrıntılar [LICENSE](LICENSE) dosyasında.

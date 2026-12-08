@@ -107,3 +107,7 @@ npm run build        # writes the static site to out/
 ```
 
 Deploy the `out/` folder to any static host.
+
+## License
+
+Muninn is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): you may share and adapt it with attribution, not for commercial purposes, and adaptations must use the same license. See [LICENSE](LICENSE).
