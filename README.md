@@ -110,4 +110,4 @@ npm run build        # statik siteyi out/ klasörüne yazar
 
 ## Lisans
 
-Muninn, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.tr) lisansıyla paylaşılır: adını vererek paylaşabilir ve uyarlayabilirsin, ama ticari amaçla kullanamazsın ve uyarladığın içeriği aynı lisansla paylaşmalısın. Ayrıntılar [LICENSE](LICENSE) dosyasında.
+Muninn, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.tr) lisansıyla paylaşılır: adını vererek paylaşabilir ve uyarlayabilirsin, ama ticari amaçla kullanamazsın ve uyarladığın içeriği aynı lisansla paylaşmalısın. Tam metin [LICENSE](LICENSE) dosyasında. Muninn, [PostgreSQL License](https://www.postgresql.org/about/licence/) ile yayımlanan resmî PostgreSQL dokümanına dayanır.
