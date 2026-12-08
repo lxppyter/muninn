@@ -2,8 +2,11 @@ import createMDX from "@next/mdx";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Static site: `next build` writes plain HTML/CSS/JS to `out/` (for Netlify).
+  // Static site: `next build` writes plain HTML/CSS/JS to `out/`.
   output: "export",
+  // Published on GitHub Pages at lxppyter.github.io/muninn, so every link
+  // and asset path starts with /muninn.
+  basePath: "/muninn",
   trailingSlash: true,
   images: { unoptimized: true },
   // Do not write AGENTS.md (editor-assistant instructions) into the project.

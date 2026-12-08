@@ -4,6 +4,8 @@
 
 > *Just the source.* — lxppyter
 
+**Site:** https://lxppyter.github.io/muninn/
+
 Muninn, resmi PostgreSQL 19 dokümanının Türkçe anlatımıdır. Dokümanı bölüm bölüm, aynı sırayla izler ve her konuyu gerçek bir senaryo, etkileşimli görseller ve gerçek bir PostgreSQL 19 sunucusundan alınmış sorgu çıktılarıyla anlatır.
 
 *Muninn, İskandinav mitolojisinde Odin'in hafızayı temsil eden kuzgunudur: her gün dünyayı dolaşır ve gördüklerini geri getirir.*

@@ -4,6 +4,8 @@
 
 > *Just the source.* — lxppyter
 
+**Site:** https://lxppyter.github.io/muninn/
+
 Muninn is a Turkish walkthrough of the official PostgreSQL 19 documentation. It follows the docs chapter by chapter, in the same order, and explains every topic with a real-world scenario, interactive visuals and query outputs taken from a real PostgreSQL 19 server.
 
 *Muninn is Odin's raven of memory in Norse mythology: every day it flies over the world and brings back what it has seen.*
