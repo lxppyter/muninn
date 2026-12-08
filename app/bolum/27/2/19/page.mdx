@@ -1,0 +1,98 @@
+export const metadata = {
+  title: "27.2.19 pg_stat_database",
+  description: "pg_stat_database ile veritabanı düzeyinde sağlık: commit ve rollback sayıları, geri alınan işlemlerin satır sayaçlarına yine de girmesi, önbellek isabet oranı (blks_hit, blks_read), work_mem'e sığmayan sıralamanın geçici dosyası (temp_files), deadlock sayacı ve oturumların nasıl bittiği (sessions_killed, sessions_fatal); hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.2.19"
+  lead="pg_stat_activity o anı gösterir; pg_stat_database ise bir veritabanının geçmişini özetler: kaç işlem commit edildi, kaçı geri alındı, veri ne kadar bellekten geldi, kaç geçici dosya yazıldı, kaç deadlock oldu, oturumlar nasıl bitti. Bir veritabanının genel sağlığına tek satırda bakmanın en hızlı yoludur."
+/>
+
+<Senaryo>
+**Defter Muhasebe**, müşterilerinin hesaplarını tutan veritabanı için haftalık bir sağlık raporu hazırlamak istiyor: hata oranı, önbellek verimi, belleğe sığmayan sorgular, kilitlenmeler ve beklenmedik şekilde kopan bağlantılar.
+</Senaryo>
+
+<Komut id="27.2.19/kur" title="Görünümdeki satırlar" caption="Her veritabanı için bir satır, ayrıca paylaşılan nesneler için datid 0." />
+
+Doküman görünümü şöyle tanımlar: kümedeki her veritabanı için bir satır ve paylaşılan nesneler (örneğin `pg_database` gibi küme çapındaki kataloglar) için bir satır. `numbackends` o veritabanına şu an bağlı süreç sayısıdır ve **o anki durumu gösteren tek kolondur**; diğer tüm kolonlar son sıfırlamadan beri birikmiş değerlerdir.
+
+Örnek her bölümden önce `pg_stat_reset()` ile o veritabanının sayaçlarını sıfırlıyor (27.2.2); böylece her bölümün sayıları yalnızca kendi işini gösteriyor.
+
+## Commit, rollback ve satırlar
+
+<Komut id="27.2.19/islemler" title="Beş güncelleme, bir ROLLBACK, bir hata" caption="İki işlem geri alındı; ama geri alınan UPDATE'in 100.000 satırı da tup_updated'e girdi." />
+
+- **xact_commit / xact_rollback:** commit edilen ve geri alınan işlemler. Hata alan bir sorgu (`division by zero`) da işlemi geri aldırır. Commit sayısına örneğin kendi sıfırlama ve izleme sorguları da girdiği için örnek yalnızca "en az beş" kontrolünü yazdırıyor.
+- **tup_inserted, tup_updated, tup_deleted:** sorguların eklediği, güncellediği, sildiği satırlar. Örnekte geri alınan UPDATE'in 100.000 satırı da sayıldı: bu sayaçlar işlemin sonucuna bakmaz, yapılan işi sayar.
+
+Rollback oranının birden artması genelde bir uygulama hatasının işaretidir: bir kısıt ihlali, bir zaman aşımı ya da bir deadlock döngüsü.
+
+## Önbellek isabeti
+
+<Komut id="27.2.19/isabet" title="Yeniden başlatmadan sonra iki tarama" caption="Bir kısmı diskten okundu, büyük kısmı bellekte bulundu; oran %90'ın üstünde." />
+
+- **blks_read:** diskten okunan blok sayısı.
+- **blks_hit:** bloğun zaten tampon önbellekte bulunduğu sefer sayısı.
+
+`blks_hit / (blks_hit + blks_read)` en çok bakılan **önbellek isabet oranıdır**. Doküman bir sınırı vurgular: buradaki isabet yalnızca PostgreSQL'in kendi önbelleğidir (shared buffers). `blks_read`'e sayılan bir okuma işletim sisteminin dosya önbelleğinden gelmiş olabilir; diske gerçekten gidilip gidilmediğini bu görünüm söylemez. Ayrıntı için `pg_stat_io` (27.2.14) ve `track_io_timing` ile `blk_read_time`'a bakılır.
+
+## Geçici dosyalar
+
+<Komut id="27.2.19/gecici" title="work_mem = 64kB ile 100.000 satırlık sıralama" caption="Sıralama belleğe sığmadı ve bir geçici dosya yazdı." />
+
+Bir sıralama ya da hash, `work_mem`'e sığmazsa diske, geçici dosyaya taşar. `temp_files` ve `temp_bytes`, doküman ifadesiyle, sebebi ne olursa olsun ve `log_temp_files` ayarından bağımsız olarak tüm geçici dosyaları sayar. Sürekli artan `temp_bytes`, `work_mem`'in iş yüküne göre küçük olduğunu ya da bazı sorguların gereğinden büyük veri sıraladığını gösterir. Hangi sorgunun yazdığını bulmak için `log_temp_files` ile log'a bakılır.
+
+## Deadlock
+
+<Komut id="27.2.19/kilitlenme" title="İki havale, ters sırada" caption="Biri 1→2, öteki 2→1 hesabını kilitledi; ikincisi deadlock ile iptal edildi ve sayaç 1 oldu." />
+
+Birinci oturum 1 numaralı hesabı, ikinci oturum 2 numaralıyı kilitliyor; sonra her biri ötekinin hesabını istiyor. PostgreSQL `deadlock_timeout` (varsayılan 1 saniye) kadar bekledikten sonra kilitlenmeyi arar ve oturumlardan birini iptal eder. Örnekte birinci oturuma `deadlock_timeout = '10s'` verildi; böylece kontrolü her seferinde ikinci oturum yapıyor ve iptal edilen hep o oluyor. Hata mesajındaki süreç ve işlem numaraları `sed` ile maskelendi. Sorguların tam metni, HINT'in söylediği gibi sunucu log'undadır.
+
+Deadlock'un kalıcı çözümü uygulamadadır: aynı kaynakları her zaman aynı sırada kilitlemek (örneğin hesapları numaraya göre).
+
+## Oturumlar nasıl bitti
+
+<Komut id="27.2.19/oturumlar" title="Biri sonlandırıldı, biri zaman aşımına uğradı" caption="pg_terminate_backend killed olarak, idle_session_timeout fatal olarak sayıldı." />
+
+- **sessions:** açılan toplam oturum.
+- **sessions_killed:** yönetici müdahalesiyle sonlandırılan (`pg_terminate_backend`).
+- **sessions_fatal:** ölümcül bir hatayla biten; burada `idle_session_timeout`.
+- **sessions_abandoned:** istemciyle bağlantı koptuğu için biten (ağ kesintisi, istemcinin çökmesi).
+
+`session_time`, `active_time` ve `idle_in_transaction_time` da oturumların zamanını nasıl geçirdiğini milisaniye olarak verir. Doküman bir uyarı ekler: bu süreler oturumun durumu değişince güncellenir; uzun süredir boşta duran bir oturumun boşta geçen süresi henüz eklenmemiş olabilir.
+
+<Tuzak>
+**Önbellek isabet oranını tek başına sağlık ölçüsü saymak.** %99 isabet oranı, büyük bir taramanın her gün diski boğduğu gerçeğini saklayabilir; oran milyonlarca küçük isabetin ortalamasıdır. Ayrıca sayaçlar kümülatif olduğu için aylar önceki iyi günler bugünkü kötü durumu örter. Oranı ve diğer sayaçları iki ölçüm arasındaki **farkla** hesapla, `temp_bytes`, `deadlocks` ve `xact_rollback` artışlarıyla birlikte değerlendir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_stat_database` her veritabanı için birikmiş sayaçlardır; yalnızca `numbackends` anlıktır.
+- `tup_*` sayaçları geri alınan işlemlerin satırlarını da sayar; rollback oranı uygulama hatalarının göstergesidir.
+- İsabet oranı yalnızca shared buffers içindir; işletim sistemi önbelleğini göremez.
+- `temp_files`/`temp_bytes` belleğe sığmayan sıralama ve hash'leri, `deadlocks` kilitlenmeleri sayar.
+- `sessions_killed`, `sessions_fatal`, `sessions_abandoned` bağlantıların nasıl bittiğini ayırır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir veritabanının önbellek isabet oranını nasıl hesaplarsın?"**
+
+"pg_stat_database'te blks_hit'i blks_hit ile blks_read'in toplamına bölerim. blks_hit bloğun shared buffers'ta bulunduğu, blks_read ise bulunamayıp okunduğu sayıdır. Sayaçlar kümülatif olduğu için anlamlı bir sonuç için iki ölçüm arasındaki farkı kullanırım. Bu oranın işletim sisteminin dosya önbelleğini görmediğini de bilirim; blks_read'deki bir okuma aslında bellekten gelmiş olabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_stat_database'te temp_bytes hızla artıyor. Ne yaparsın?"**
+
+"Bazı sorgular sıralama ya da hash için work_mem'den fazla bellek istiyor ve diske taşıyor demektir. Önce hangi sorguların olduğunu bulurum: log_temp_files'ı uygun bir eşiğe ayarlayıp log'daki geçici dosya satırlarına, pg_stat_statements'taki temp_blks_written'a bakarım. Sorguların planını EXPLAIN ANALYZE ile incelerim; gereksiz büyük sıralamalar bir indeksle ya da sorgunun yeniden yazılmasıyla ortadan kalkabilir. Gerekiyorsa work_mem'i yalnızca ilgili rol ya da oturum için artırırım; genel artırmanın, her bağlantıdaki her sıralama düğümü için bellek kullanımını çoğaltacağını bilirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"pg_stat_database'ten hangi metrikleri uyarıya bağlarsın?"**
+
+"Hepsini fark olarak, belirli aralıklarla ölçerim. Rollback oranındaki ani artış uygulama hatalarını gösterir. deadlocks'taki her artış bir olay kaydına değer; log'daki ayrıntıyla uygulama ekibine giderim. checksum_failures sıfırdan farklıysa acil durumdur: veri bozulması vardır, depolama katmanını ve yedekleri incelerim. temp_bytes'ın eğilimi work_mem ve sorgu kalitesi için, isabet oranının düşmesi bellek ya da çalışma kümesi değişimi için uyarıdır. sessions_abandoned artışı ağ ya da bağlantı havuzu sorunlarını, sessions_fatal artışı zaman aşımı ayarlarını ya da kimlik doğrulama sorunlarını gösterir. numbackends'i max_connections'a oranla izlerim. stats_reset değişirse farkları sıfırdan başlatırım."
+</Mulakat>
+
+<Kaynak page="monitoring-stats.html#MONITORING-PG-STAT-DATABASE-VIEW" label="27.2.19 pg_stat_database" />
+
+<Gezinti id="27.2.19" />

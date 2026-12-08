@@ -1,0 +1,94 @@
+export const metadata = {
+  title: "27.2.7 pg_stat_recovery",
+  description: "PostgreSQL 19'daki yeni pg_stat_recovery görünümü: birincilde boş, replikada tek satır; son uygulanan WAL kaydının LSN'i ve timeline'ı, son uygulanan commit'in zamanı, pg_wal_replay_pause ile uygulamayı duraklatmak (pause_state), alınan ama uygulanmayan WAL, devam ettirmek ve promote'tan sonra görünümün boşalması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.2.7"
+  lead="Bir replikayı izlerken iki soru sorulur: WAL geliyor mu ve gelen WAL uygulanıyor mu? İlkini 26.2.5'te pg_stat_replication ve pg_stat_wal_receiver ile gördük. İkincisi için şimdiye kadar ayrı ayrı fonksiyonlar vardı (pg_last_wal_replay_lsn, pg_last_xact_replay_timestamp, pg_get_wal_replay_pause_state). PostgreSQL 19, uygulama (replay) tarafını tek bir görünümde topluyor: pg_stat_recovery."
+/>
+
+<Senaryo>
+**Şifa ASM**'nin randevu veritabanının bir replikası var; raporlar oradan okunuyor. Bir sabah raporda son randevular görünmüyor. Ekip sorunun WAL'ın gelmemesi mi, yoksa gelip uygulanmaması mı olduğunu ayırmak istiyor.
+</Senaryo>
+
+Örnekte 5432'de birincil, 5433'te `pg_basebackup -R` ile kurulmuş bir replika var (26.2.5). LSN'ler ve zamanlar her çalıştırmada değiştiği için örnekler yalnızca karşılaştırmaları (`t`/`f`) yazdırıyor.
+
+<Komut id="27.2.7/kur" title="Birincil ve replika" caption="Birincilde satır yok; replikada tek satır: promote yok, timeline 1, şu an uygulanan kayıt yok, duraklatılmamış." />
+
+Doküman görünümü şöyle tanımlar: en fazla bir satır içerir ve **startup** sürecinin, yani WAL'ı uygulayan sürecin kurtarma durumunu gösterir. Sunucu kurtarma modunda değilse ya da kullanıcı `pg_read_all_stats` yetkisine sahip değilse satır dönmez. Birincildeki 0 bu yüzden.
+
+| Kolon | Anlamı |
+|---|---|
+| last_replayed_read_lsn, last_replayed_end_lsn | Başarıyla uygulanan son WAL kaydının başı ve sonu |
+| replay_end_lsn | Şu an uygulanan kaydın sonu; uygulanan kayıt yoksa last_replayed_end_lsn'e eşit |
+| last_replayed_tli, replay_end_tli | Aynı kayıtların timeline'ı |
+| recovery_last_xact_time | Uygulanan son commit ya da abort kaydının birincilde oluşturulduğu zaman |
+| pause_state | `not paused`, `pause requested` ya da `paused` |
+| promote_triggered | Promote istendiyse `true` |
+
+`current_chunk_start_time` kolonu da vardır: startup sürecinin akışla gelen son WAL parçasına yetiştiğini gördüğü an. Doküman onu çakışma zamanlaması (26.4) ve gecikme teşhisi için kullanıldığını söyler.
+
+## Uygulanan WAL
+
+<Komut id="27.2.7/uygula" title="Birincilde bir randevu" caption="Replika kaydı uyguladı; görünüm eski fonksiyonlarla aynı değerleri veriyor." />
+
+Örnek, INSERT'in döndürdüğü WAL konumunu bir kabuk değişkenine alıyor ve replikanın `last_replayed_end_lsn`'i oraya ulaşana kadar bekliyor. Sonra görünümün değerlerini eski fonksiyonlarla karşılaştırıyor: `last_replayed_end_lsn` `pg_last_wal_replay_lsn()` ile, `recovery_last_xact_time` `pg_last_xact_replay_timestamp()` ile aynı.
+
+`now() - recovery_last_xact_time`, replikanın birincilden ne kadar geride olduğunun yaygın bir ölçüsüdür. Ama dikkat: birincilde hiç yazma yoksa bu fark da büyür; geride olmasa bile replika "eski" görünür.
+
+## Duraklatmak
+
+Bir replikada uygulamayı elle durdurmak mümkündür: örneğin yanlışlıkla silinen bir verinin replikaya ulaşmasını engellemek ya da replikadan tutarlı bir kopya almak için.
+
+<Komut id="27.2.7/duraklat" title="pg_wal_replay_pause()" caption="Uygulama duraklatıldı; yeni randevu WAL olarak geldi ama uygulanmadı." />
+
+`pg_wal_replay_pause()` önce `pause requested` durumuna geçer; startup süreci duraklayınca `paused` olur. Örnek bu yüzden `paused`'ı bekliyor. Duraklatma yalnızca **uygulamayı** durdurur: WAL alıcı çalışmaya devam eder. Bunu iki LSN'in karşılaştırması gösteriyor: `pg_last_wal_receive_lsn()` (alınan) `last_replayed_end_lsn`'den (uygulanan) ileride. Replikadaki sorgular duraklatma anındaki veriyi görür: tek randevu.
+
+Şifa ASM'nin sorusunun cevabı bu ayrımdadır. Alınan LSN ilerliyor ama uygulanan ilerlemiyorsa sorun replikadadır: duraklatılmış, bir çakışmada bekliyor (26.4) ya da `recovery_min_apply_delay` (26.2.9) ayarlı. Alınan da ilerlemiyorsa sorun bağlantıdadır ya da birincildedir.
+
+<Komut id="27.2.7/devam" title="pg_wal_replay_resume()" caption="Uygulama sürdü; ikinci randevu replikada." />
+
+Bu örnek ayrı bir kabukta çalıştığı için bir önceki örneğin `LSN` değişkenini göremez; hedefi birincilin `pg_current_wal_lsn()`'inden yeniden alıyor.
+
+## Promote
+
+<Komut id="27.2.7/promote" title="pg_promote()" caption="Replika birincil oldu; kurtarma bitti, görünüm boş." />
+
+`pg_promote()` varsayılan olarak promote tamamlanana kadar bekler. Sunucu artık kurtarma modunda olmadığı için görünüm satır döndürmez. `promote_triggered` kolonu, promote istendiği ama henüz tamamlanmadığı kısa aralıkta `true` görünür.
+
+<Tuzak>
+**Duraklatılmış bir replikayı unutmak.** Duraklatma bir kez yapılır ve kalıcıdır: replika yeniden başlatılana ya da `pg_wal_replay_resume()` çağrılana kadar uygulama durur. Bu sürede replika WAL almaya devam eder; `pg_wal` dizini büyür ve raporlar giderek eskiyen veriyi gösterir. Hiçbir hata da oluşmaz. İzlemede replika için `pause_state <> 'not paused'` ve alınan ile uygulanan LSN arasındaki büyüyen farkı ayrı uyarılar olarak kur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_stat_recovery` (PostgreSQL 19) replikada WAL uygulamasının durumunu tek satırda verir; birincilde boştur.
+- Alınan LSN (`pg_last_wal_receive_lsn()`) ile uygulanan LSN'i (`last_replayed_end_lsn`) karşılaştır: hangisinin durduğu sorunun yerini söyler.
+- `recovery_last_xact_time` son uygulanan commit'in birincildeki zamanıdır; birincil boştayken gecikme abartılı görünür.
+- `pg_wal_replay_pause()` yalnızca uygulamayı durdurur; `pause_state` `paused` olana kadar bekle, işin bitince `pg_wal_replay_resume()`.
+- Promote'tan sonra görünüm boşalır; `promote_triggered` promote'un sürdüğü anı gösterir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Replikadaki raporda son veriler görünmüyor. Nasıl kontrol edersin?"**
+
+"Replikada iki şeye bakarım: WAL geliyor mu ve uygulanıyor mu. pg_last_wal_receive_lsn() alınan son konumu, PostgreSQL 19'da pg_stat_recovery'deki last_replayed_end_lsn uygulanan son konumu verir. Alınan ilerliyor ama uygulanan ilerlemiyorsa pause_state'e bakarım; paused ise biri uygulamayı duraklatmıştır. Alınan da ilerlemiyorsa birincilde pg_stat_replication'da bu replikanın bağlı olup olmadığına bakarım. recovery_last_xact_time ile son uygulanan commit'in zamanını görürüm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir geliştirici birincilde yanlışlıkla bir tabloyu sildi. Replikadan veriyi kurtarabilir misin?"**
+
+"Fiziksel replika silme işlemini de uygular, ama hızlı davranırsam şansım olabilir. Replikada hemen pg_wal_replay_pause() çağırırım ve pg_stat_recovery'de pause_state paused olana kadar beklerim. Sonra silmenin uygulanıp uygulanmadığını kontrol ederim; tablo hâlâ duruyorsa veriyi pg_dump ya da COPY ile dışarı alırım. İşim bitince pg_wal_replay_resume() ile uygulamayı sürdürürüm. Bu bir kurtarma yöntemi değil, şanstır; asıl çözüm için recovery_min_apply_delay ile bilerek geciktirilmiş bir replika ya da PITR yedeği tutarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Replika gecikmesini izlemek için hangi ölçüleri kullanırsın ve neden tek bir sayı yetmez?"**
+
+"Gecikmenin üç ayrı aşaması vardır: birincilden gönderilmesi, replikada alınması ve uygulanması. Birincilde pg_stat_replication'daki sent, write, flush ve replay LSN'leri ile write_lag, flush_lag, replay_lag bunları ayırır. Replikada alınan LSN ile pg_stat_recovery'deki last_replayed_end_lsn arasındaki fark uygulama birikimini gösterir; pause_state ve çakışmalar (pg_stat_database_conflicts) birikimin sebebini söyler. Zaman olarak now() - recovery_last_xact_time yaygındır ama birincil boştayken yanlış alarm üretir; bunu birincilde düzenli yazılan bir kalp atışı tablosuyla düzeltirim. Uyarıları bayt farkına, zamana ve pause_state'e ayrı ayrı kurarım; çünkü 'WAL gelmiyor' ile 'WAL geliyor ama uygulanmıyor' farklı kişilerin farklı müdahalelerini gerektirir."
+</Mulakat>
+
+<Kaynak page="monitoring-stats.html#MONITORING-PG-STAT-RECOVERY-VIEW" label="27.2.7 pg_stat_recovery" />
+
+<Gezinti id="27.2.7" />

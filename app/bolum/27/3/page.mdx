@@ -1,0 +1,102 @@
+export const metadata = {
+  title: "27.3 Kilitleri Görmek",
+  description: "Kilitleri izlemek: pg_locks'ta bir oturumun tuttuğu kilitler, açık bir işlemin arkasında bekleyen ALTER TABLE ve onun arkasında bekleyen sıradan bir SELECT (kilit kuyruğu), pg_blocking_pids ile engelleme ağacı, log_lock_waits log satırları ve PostgreSQL 19'daki yeni pg_stat_lock ile kilit türü başına bekleme sayısı ve süresi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.3"
+  lead="13.3'te kilit türlerini ve hangisinin hangisiyle çakıştığını öğrendik. Üretimde soru farklıdır: şu an kim neyi tutuyor, kim kimi bekliyor ve bu bekleme ne kadar sık oluyor? pg_locks o anı gösterir, log_lock_waits uzun beklemeleri log'a yazar, PostgreSQL 19'daki pg_stat_lock da beklemeleri zaman içinde sayar."
+/>
+
+<Senaryo>
+**Martı Otel**'de bir geliştirici, öğleden sonra oda tablosuna küçük bir kolon eklemek için `ALTER TABLE` çalıştırdı. Komut "bir saniyelik iş" olmalıydı. Birkaç saniye içinde resepsiyon ekranları, kat görevlilerinin uygulaması ve rapor ekranı birden dondu.
+</Senaryo>
+
+## pg_locks
+
+<Komut id="27.3/kur" title="Bir oturumun kilitleri" caption="Basit bir SELECT bile tabloya, indekse ve kendi sanal işlem numarasına kilit alır." />
+
+`pg_locks`, sunucudaki her kilit için bir satır gösterir:
+
+- **locktype:** neyin kilitlendiği: `relation` (tablo, indeks), `transactionid` (bir işlem), `virtualxid` (her işlemin kendi sanal numarası), `tuple` ve diğerleri.
+- **relation, page, tuple, transactionid ...:** kilitlenen nesnenin kimliği; `relation::regclass` onu isme çevirir.
+- **mode:** kilit türü (`AccessShareLock`, `RowExclusiveLock`, `AccessExclusiveLock` ...).
+- **granted:** `t` kilit alındı, `f` bekleniyor.
+- **pid:** kilidi tutan ya da bekleyen süreç; `pg_stat_activity` ile bu kolondan birleştirilir.
+
+Örnekteki SELECT `odalar` tablosuna ve indeksine `AccessShareLock` aldı; `pg_locks`'u okuduğu için o görünüme de. Bu kilitler işlem bitene kadar tutulur.
+
+## Kilit kuyruğu
+
+Senaryoyu canlandıralım. Dört oturum, yarım saniye arayla:
+
+1. **resepsiyon:** 101 numaralı odayı günceller ve işlemi 5 saniye açık bırakır (27.1'deki `( echo ...; sleep ...) | psql` kalıbı).
+2. **temizlik:** aynı satırı güncellemek ister.
+3. **gelistirici:** `ALTER TABLE odalar ADD COLUMN ...` çalıştırır.
+4. **rapor:** `SELECT count(*) FROM odalar` çalıştırır.
+
+<Komut id="27.3/kuyruk" title="Dört oturum, tek tablo" caption="Rapor, sıradan bir SELECT olduğu halde ALTER TABLE'ın arkasında bekliyor." />
+
+İlk sorgu `granted = f` olan, yani **bekleyen** kilitleri gösteriyor:
+
+- **temizlik** `transactionid` üzerinde `ShareLock` bekliyor: aynı satırı güncelleyen resepsiyonun işleminin bitmesini.
+- **gelistirici** tabloya `AccessExclusiveLock` bekliyor: ALTER TABLE tabloyu tamamen kilitlemek ister, ama resepsiyon ve temizlik tabloyu kullanıyor.
+- **rapor** `AccessShareLock` bekliyor. Bu kilit normalde neredeyse hiçbir şeyle çakışmaz; ama **kuyrukta önünde bekleyen** bir `AccessExclusiveLock` var.
+
+İkinci sorgu `pg_blocking_pids` ile engelleme ağacını çıkarıyor. Rapor yalnızca gelistiriciyi bekliyor; gelistirici hem resepsiyonu hem temizliği. PostgreSQL kilitleri sırayla verir: sonradan gelen bir isteğin, önde bekleyen çakışan bir isteği atlamasına izin vermez. Yani sorunu başlatan resepsiyonun açık işlemidir, ama herkesi durduran ALTER TABLE'dır.
+
+Resepsiyon 5. saniyede commit edince kuyruk sırayla çözüldü; tüm komutlar tamamlandı.
+
+## log_lock_waits
+
+<Komut id="27.3/log" title="Log'daki bekleme satırları" caption="deadlock_timeout'tan uzun bekleyen her oturum log'a yazıldı." />
+
+`log_lock_waits` açıkken, bir oturum bir kilidi `deadlock_timeout` (varsayılan 1 saniye) kadar beklerse log'a bir satır yazılır. PostgreSQL 19'da varsayılanı `on`. Satırların devamında (`DETAIL`) kilidi tutan ve kuyruktaki süreçler, (`STATEMENT`) bekleyen sorgu yazar; örnek yalnızca ilk satırları alıyor ve süreç numaralarını, nesne kimliklerini ve süreleri maskeliyor. Geriye dönük "dün öğleden sonra ne oldu" sorusunun cevabı bu satırlardadır.
+
+## pg_stat_lock
+
+<Komut id="27.3/pg-stat-lock" title="Kilit türü başına beklemeler" caption="İki relation ve bir transactionid beklemesi; hepsi 1 saniyeden uzun sürdü." />
+
+`pg_stat_lock` PostgreSQL 19'da geldi: küme çapında her kilit türü için bir satır. Örnek kuyruk örneğinden önce sayaçları `pg_stat_reset_shared('lock')` ile sıfırladı. Doküman kolonları şöyle tanımlar:
+
+- **waits:** bu türden bir kilidin çakışan bir kilit yüzünden beklemek zorunda kaldığı sayı. **Yalnızca kilit `deadlock_timeout`'tan uzun beklendikten sonra alındıysa** artar.
+- **wait_time:** aynı koşulla, bu türden kilitler için beklenen toplam süre (milisaniye).
+- **fastpath_exceeded:** fast path yuvaları dolduğu için kilidin hızlı yoldan alınamadığı sayı. Doküman bunu azaltmak için `max_locks_per_transaction`'ı artırmayı önerir.
+
+Yani pg_stat_lock kısa, zararsız beklemeleri saymaz; `log_lock_waits` ile aynı eşiği kullanır. `relation` beklemelerinin artması DDL ya da `LOCK TABLE` sorunlarına, `transactionid` beklemelerinin artması aynı satırlar üzerindeki çekişmeye işaret eder.
+
+<Tuzak>
+**Kalabalık bir tabloda `lock_timeout` olmadan DDL çalıştırmak.** `ALTER TABLE` kilidi alır almaz işini bitirse bile, kilidi **beklediği** süre boyunca arkasına gelen her sorguyu durdurur. Önündeki tek bir uzun işlem, tüm uygulamayı dondurmaya yeter. DDL'den önce oturumda `SET lock_timeout = '2s'` gibi kısa bir süre ver: kilit alınamazsa komut hata verip çekilir ve kuyruk dağılır; sonra yeniden denersin. DDL'den önce `pg_stat_activity`'de uzun açık işlemlere bakmak da iyi bir alışkanlıktır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_locks` her kilit için bir satırdır; `granted = f` bekleyenleri gösterir; `pid` ile `pg_stat_activity`'ye bağlanır.
+- `pg_blocking_pids(pid)` engelleme ağacını verir; kökteki oturum sorunun başlangıcıdır.
+- Kilitler sırayla verilir: bekleyen bir `AccessExclusiveLock`, arkasındaki sıradan SELECT'leri de durdurur.
+- `log_lock_waits` (19'da varsayılan açık) `deadlock_timeout`'tan uzun beklemeleri log'a yazar.
+- `pg_stat_lock` (PostgreSQL 19) aynı eşikle kilit türü başına bekleme sayısını ve süresini biriktirir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir sorgu kilit bekliyor. Kimi beklediğini nasıl bulursun?"**
+
+"pg_stat_activity'de sorgunun wait_event_type'ı Lock'tur. pg_blocking_pids(pid) ile beklediği kilidi tutan süreçlerin PID'lerini alırım ve onları yine pg_stat_activity'de bulurum: kullanıcı, uygulama adı, sorgu, durum ve xact_start. pg_locks'ta granted = f olan satır neyin beklendiğini, granted = t olan satırlar kimin tuttuğunu gösterir. Engelleyen genelde uzun açık kalmış bir işlemdir; sahibine sorar ya da gerekiyorsa pg_terminate_backend ile oturumu kapatırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir ALTER TABLE yüzünden tüm uygulama dondu. Ne oldu ve bir dahaki sefere ne yaparsın?"**
+
+"ALTER TABLE AccessExclusiveLock ister ve tabloyu kullanan bir işlem bitene kadar bekler. Kilitler sırayla verildiği için, bekleyen bu istek arkasından gelen ve normalde onunla çakışmayacak sıradan SELECT'leri de bekletir; uygulama donar. Anında müdahalede ya ALTER TABLE'ı iptal ederim ya da önündeki uzun işlemi sonlandırırım. Kalıcı çözüm olarak DDL'leri lock_timeout ile çalıştırırım ve başarısız olursa yeniden denerim; DDL'den önce uzun açık işlemleri kontrol ederim. Mümkünse tabloyu yeniden yazmayan DDL biçimlerini ve düşük trafik saatlerini seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kilit çekişmesini sistematik olarak nasıl izlersin?"**
+
+"Üç kaynak kullanırım. Anlık için pg_locks ve pg_stat_activity'den, pg_blocking_pids ile engelleme ağacını düzenli örneklerim ve kökteki oturumu kaydederim. Geçmiş için log_lock_waits'i açık tutar, log'lardaki 'still waiting' satırlarını DETAIL kısmındaki tutan ve bekleyen süreçlerle birlikte merkezi sistemde ararım. Eğilim için PostgreSQL 19'da pg_stat_lock'tan kilit türü başına waits ve wait_time farklarını zaman serisi olarak tutarım; transactionid beklemeleri satır çekişmesini, relation beklemeleri DDL ve tablo kilitlerini, fastpath_exceeded artışı max_locks_per_transaction ihtiyacını gösterir. deadlock_timeout'u gereksiz yere küçültmem, çünkü bu eşik hem kilitlenme kontrolünün hem de bu sayaçların sınırıdır. Uygulama tarafında DDL için lock_timeout standardı ve işlemleri kısa tutma kuralı koyarım."
+</Mulakat>
+
+<Kaynak page="monitoring-locks.html" label="27.3 Viewing Locks" />
+
+<Gezinti id="27.3" />

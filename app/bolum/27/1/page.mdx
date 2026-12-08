@@ -1,0 +1,95 @@
+export const metadata = {
+  title: "27.1 Standart Unix Araçları",
+  description: "PostgreSQL'i işletim sisteminden izlemek: ps ile süreç başlıkları, cluster_name öneki, yardımcı süreçler (checkpointer, walwriter, autovacuum launcher, io worker), istemci süreçlerinde kullanıcı, veritabanı, bağlantı ve durum, idle in transaction ve kilit bekleyen bir UPDATE'in 'waiting' ile görünmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.1"
+  lead="Bir sunucuda sorun olduğunda ilk bakılan yer çoğu zaman veritabanı değil, işletim sistemidir: hangi süreçler çalışıyor, hangisi CPU yiyor, hangisi bekliyor. PostgreSQL her bağlantı ve her arka plan işi için ayrı bir işletim sistemi süreci açar ve her birinin başlığına ne yaptığını yazar. Bu sayfa, ps çıktısını okumayı gösteriyor."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 27. bölümünden on sayfa: Unix araçları, istatistiklere genel bakış, `pg_stat_activity`, PostgreSQL 19'daki yeni `pg_stat_recovery`, `pg_stat_io`, `pg_stat_database`, tablo ve indeks istatistikleri, kilitler (19'daki yeni `pg_stat_lock` dahil), ilerleme raporları ve disk kullanımı.
+
+Menüde olmayanlar:
+
+- **27.5 Dynamic Tracing:** PostgreSQL'in `--enable-dtrace` ile derlenmiş olmasını ister; paketlerle gelen sunucularda genellikle yoktur.
+- **Başka bölümlerde işlenen görünümler:** `pg_stat_replication` (26.2.5), `pg_stat_replication_slots` ve `pg_stat_subscription` (29.11), `pg_stat_subscription_stats` (29.8), `pg_stat_archiver` (25.3.1), `pg_stat_checkpointer` ve `pg_stat_wal` (28.3, 28.6), `pg_stat_database_conflicts` (26.4), `pg_stat_autovacuum_scores` (24.1.6).
+- **Daha seyrek kullanılanlar:** `pg_stat_ssl`, `pg_stat_gssapi`, `pg_stat_slru`, `pg_stat_bgwriter`, `pg_stat_user_functions`.
+</Derin>
+
+<Senaryo>
+**Sayfa Kitapçısı**'nın sunucusunda aynı makinede iki PostgreSQL kümesi çalışıyor. Bir sabah bir kasiyer, stok güncellemesinin "takıldığını" söylüyor. Nöbetteki yönetici, veritabanına bağlanmadan önce makinede neler olduğuna bakmak istiyor.
+</Senaryo>
+
+<Komut id="27.1/kur" title="Bir küme ve süreçleri" caption="Ana süreç ve altındaki yardımcı süreçler; her başlıkta kümenin adı var." />
+
+Komutlar:
+
+- `head -1 .../postmaster.pid`: veri dizinindeki `postmaster.pid` dosyasının ilk satırı ana sürecin (postmaster) PID'idir.
+- `ps -o args= --ppid PID`: o PID'in çocuk süreçlerini yalnızca komut satırlarıyla listeler (`args=` başlık satırını kaldırır). `sort` sırayı her çalıştırmada aynı yapar.
+- `ps -o args= -p PID`: ana sürecin kendisi; hangi veri dizinini (`-D`) kullandığı burada görünür.
+
+Ana süreç dışındaki tüm süreçlerin başlığı `postgres:` ile başlar. Ardından gelen `kitapci:`, `cluster_name` ayarıdır. Aynı makinede birden fazla küme varsa, hangi sürecin hangi kümeye ait olduğunu ayırmanın en kolay yolu budur. Yardımcı süreçler, önceki bölümlerde gördüğümüz işleri yapar:
+
+- **checkpointer** ve **background writer:** kirli sayfaları diske yazar (28.3).
+- **walwriter:** WAL'ı diske yazar.
+- **autovacuum launcher:** autovacuum işçilerini başlatır (24.1.6).
+- **logical replication launcher:** abonelik işçilerini başlatır (29.2).
+- **io worker:** `io_method = worker` (varsayılan) ile disk okumalarını eşzamansız yapan süreçlerdir. PostgreSQL 19'da sayıları yüke göre `io_min_workers` (varsayılan 2) ile `io_max_workers` (varsayılan 8) arasında değişir; boş bir sunucuda burada iki tane var.
+
+## İstemci süreçleri
+
+Her istemci bağlantısı için bir **backend** süreci açılır. Başlığı şu biçimdedir:
+
+`postgres: küme: kullanıcı veritabanı bağlantı durum`
+
+Bağlantı, ağdan gelenlerde istemcinin adresi ve portudur; Unix soketinden gelenlerde `[local]`. Durum ya çalışan komutun türüdür (`SELECT`, `UPDATE`) ya da `idle`, `idle in transaction` gibi bir bekleme durumudur.
+
+<Komut id="27.1/oturumlar" title="Üç oturum" caption="Biri işlemi açık bırakıp bekliyor, biri onun kilidini bekliyor, biri sorgu çalıştırıyor." />
+
+Örnek arka planda üç oturum açıyor:
+
+1. Bir işlem başlatıp bir UPDATE yapıyor ve komut göndermeden 4 saniye bekliyor. `( echo ...; sleep 4; echo ... ) | psql` kalıbı komutları psql'e parça parça verir: arada psql boşta bekler, işlem açık kalır. Başlıkta **idle in transaction**.
+2. Aynı satırı güncellemek istiyor. Başlıkta **UPDATE waiting**: sondaki `waiting`, sürecin bir kilidi beklediğini söyler.
+3. `pg_sleep(3)` çalıştırıyor. Başlıkta **SELECT**: çalışan bir sorgu.
+
+Kasiyerin "takılan" güncellemesi tam olarak ikincisidir; sebebi de birincisi. ps bunu söyler ama **kimin kimi beklediğini** söylemez. Bunun için veritabanının içine, `pg_stat_activity` (27.2.3) ve `pg_locks`'a (27.3) bakmak gerekir.
+
+ps'te ayrıca bir sürecin CPU ve bellek kullanımı görünür (`ps -o pid,pcpu,rss,args` ya da `top`). CPU'yu yiyen bir backend'in PID'i, `pg_stat_activity`'deki `pid` kolonuyla eşleşir; böylece işletim sistemindeki sorun bir sorguya bağlanır.
+
+<Tuzak>
+**ps'te gördüğün backend'i `kill -9` ile öldürmek.** Bir backend'in SIGKILL ile ölmesi, ana sürecin paylaşılan belleğin bozulmuş olabileceğini varsaymasına yol açar: **tüm bağlantılar kesilir** ve sunucu kurtarma moduna girip yeniden başlar. Bir sorguyu durdurmak için veritabanından `pg_cancel_backend(pid)`, oturumu kapatmak için `pg_terminate_backend(pid)` kullan. İşletim sisteminden yapmak zorundaysan düz `kill` (SIGTERM) de oturumu kapatır, ama `-9` asla.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL her bağlantı ve her arka plan işi için ayrı bir süreç açar; başlıklar ne yaptığını söyler.
+- `cluster_name`, aynı makinedeki kümelerin süreçlerini ayırmanın en kolay yoludur.
+- Backend başlığı: kullanıcı, veritabanı, bağlantı, durum; `waiting` kilit beklediğini gösterir.
+- ps kimin kimi beklediğini söylemez; ayrıntı için `pg_stat_activity` ve `pg_locks`.
+- Backend'i asla `kill -9` ile öldürme; `pg_cancel_backend` ya da `pg_terminate_backend` kullan.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"ps çıktısında 'postgres: app satis 10.0.0.5(51234) idle in transaction' satırını görüyorsun. Ne anlama gelir?"**
+
+"Bu bir istemci bağlantısının backend sürecidir: app kullanıcısı, satis veritabanına 10.0.0.5 adresinden, 51234 portundan bağlanmış. Durumu idle in transaction: bir işlem başlatmış ama şu an komut göndermiyor. İşlem açık kaldıkça tuttuğu kilitler serbest kalmaz ve vakum o işlemden sonra ölen satırları temizleyemez. Ne zamandır böyle olduğunu pg_stat_activity'deki state_change'den bakarım; uygulamanın işlemi kapatmayı unutup unutmadığını araştırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Sunucuda bir postgres süreci CPU'nun %100'ünü kullanıyor. Nasıl ilerlersin?"**
+
+"Önce top ya da ps ile PID'i ve başlığını alırım; başlık bunun bir backend mi yoksa checkpointer, autovacuum işçisi gibi bir yardımcı süreç mi olduğunu söyler. Backend ise veritabanına bağlanıp pg_stat_activity'de o pid'e bakarım: kullanıcı, uygulama adı, sorgu metni, ne zamandır çalıştığı. Sorgu meşru ama pahalıysa planına EXPLAIN ile bakarım; kontrolden çıkmışsa pg_cancel_backend ile iptal ederim, gerekirse pg_terminate_backend ile oturumu kapatırım. Süreci işletim sisteminden kill -9 ile öldürmem; bu tüm sunucuyu yeniden başlatır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Aynı makinede birden fazla PostgreSQL kümesi çalıştırıyorsun. İşletim sistemi düzeyinde izlemeyi nasıl kurarsın?"**
+
+"Her kümeye anlamlı bir cluster_name veririm ki ps, top ve izleme ajanları süreçleri kümeye göre ayırabilsin. Süreçleri systemd birimleriyle yönetirim; her küme ayrı bir birim, ayrı bir veri dizini ve portla çalışır. İzleme ajanı süreç başlıklarını cluster_name ve süreç türüne göre gruplar: backend sayısı, idle in transaction sayısı, waiting sayısı ve yardımcı süreçlerin ayakta olup olmadığı. Bu sayılar veritabanından alınan metriklerle (pg_stat_activity) karşılaştırılır; veritabanına bağlanılamadığı anlarda bile işletim sistemi görünümü çalışmaya devam eder. Kümeler arasında CPU, bellek ve disk G/Ç'yi cgroup'larla sınırlarım ki bir kümenin sorunu ötekini etkilemesin."
+</Mulakat>
+
+<Kaynak page="monitoring-ps.html" label="27.1 Standard Unix Tools" />
+
+<Gezinti id="27.1" />

@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "23.3 Karakter Kümeleri",
+  description: "Encoding (karakter kümesi): UTF8 bir kümede LATIN5 ve SQL_ASCII veritabanları, encoding'in locale ile uyumlu olması, UTF8 istemci ile LATIN5 sunucu arasında otomatik dönüşüm, LATIN5'te karşılığı olmayan € işareti, yanlış client_encoding ile bozulan Türkçe metin, SQL_ASCII'nin baytları denetlemeden saklaması, UTF8'in geçersiz baytı reddetmesi ve client_encoding'i ayarlamak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="23.3"
+  lead="Bir metin diskte bayt olarak durur; hangi baytın hangi harf olduğunu encoding söyler. Aynı 'ş' UTF8'de iki bayt, LATIN5'te tek bayttır. PostgreSQL her veritabanının encoding'ini bilir, istemciden gelen metni ona çevirir ve geçersiz baytları reddeder. Bu sayfa bu korumayı ve onu devre dışı bırakan ayarları gösteriyor."
+/>
+
+<Senaryo>
+**Altın Kuyumculuk**'un eski stok programı Türkçe karakterleri LATIN5 ile yazıyor; yeni web sitesi ise UTF8 kullanıyor. Taşıma sırasında bazı ürün adları "Ãeyrek altÄ±n" gibi bozuk görünmeye başladı. Ekip encoding'lerin nasıl çalıştığını anlamak ve bozulmanın nerede olduğunu bulmak istiyor.
+</Senaryo>
+
+<Komut id="23.3/kur" title="UTF8 küme" caption="initdb encoding'i locale'den seçti: en_US.UTF-8 için UTF8." />
+
+`server_encoding` veritabanının encoding'i, `client_encoding` istemcinin gönderdiği ve beklediği encoding'dir. İkisi farklıysa PostgreSQL arada çevirir. Doküman encoding'in initdb'de `-E` (`--encoding`) ile verilebildiğini, verilmezse locale'den seçildiğini söyler (23.1.1'deki `LC_ALL=C` örneği SQL_ASCII'ye düşmüştü).
+
+## Encoding ve locale
+
+<Komut id="23.3/uyumsuz" title="en_US.UTF-8 locale'i ile LATIN5" caption="Locale UTF8 istiyor; LATIN5 reddedildi." />
+
+Doküman kuralı koyar: bir veritabanının encoding'i LC_CTYPE ve LC_COLLATE ile uyumlu olmalıdır. `C` ve `POSIX` her encoding'e izin verir; diğer libc locale'leri için yalnızca bir encoding doğru çalışır. ICU ile çoğu, ama hepsi değil.
+
+<Komut id="23.3/veritabanlari" title="LATIN5 ve SQL_ASCII" caption="C locale'i ile iki farklı encoding; template0 gerekli." />
+
+LATIN5 (ISO 8859-9) Türkçe için tek baytlık bir encoding'dir. Farklı encoding ile veritabanı oluştururken de `TEMPLATE template0` gerekir; doküman sebebini söyler: başka bir şablonu kopyalarken encoding ve locale değiştirmek veriyi bozabilir.
+
+## Otomatik dönüşüm
+
+<Komut id="23.3/donusum" title="Aynı metin, iki encoding" caption="Karakter sayısı aynı; UTF8'de Türkçe harfler iki bayt." />
+
+Örnek istemciyi `PGCLIENTENCODING=UTF8` ile açıkça UTF8 yapıyor. UTF8 veritabanında metin olduğu gibi saklandı: 24 karakter, 30 bayt (6 Türkçe harf × 2 bayt). LATIN5 veritabanında PostgreSQL metni LATIN5'e çevirip sakladı (24 bayt) ve okurken yeniden UTF8'e çevirdi; istemci farkı görmedi.
+
+<Komut id="23.3/euro" title="LATIN5'te € yok" caption="Karşılığı olmayan karakter hata verdi; veri sessizce bozulmadı." />
+
+Doküman: bir karakterin dönüşümü mümkün değilse hata verilir. € işareti LATIN5'te yoktur (onu içeren tek baytlık Türkçe encoding WIN1254'tür).
+
+## Yanlış istemci encoding'i
+
+<Komut id="23.3/yanlis-istemci" title="PGCLIENTENCODING olmadan" caption="İstemci LATIN5 sanıldı; UTF8 baytları tek tek harf olarak saklandı." />
+
+Bu örnekte `PGCLIENTENCODING` yok ve bu ortamda psql'in istemci encoding'i LATIN5 oldu (ilk satır). Ama terminal UTF8 baytları gönderiyor. Sunucu, istemciye güvenerek her baytı bir LATIN5 harfi saydı: 24 karakterlik metin 30 karakter olarak saklandı. Sonra UTF8 bir istemciyle okununca sorun ortaya çıktı: ilk satır doğru, ikincisi "Ãeyrek altÄ±n". Senaryodaki bozulma budur. Hata yoktur, çünkü bu baytların hepsi geçerli LATIN5 karakterleridir; bozulma sessizce veriye yazılır.
+
+## SQL_ASCII
+
+<Komut id="23.3/sql-ascii" title="Baytları denetlemeyen veritabanı" caption="Aynı kelime iki farklı bayt dizisi olarak saklandı; length bayt sayıyor." />
+
+Doküman SQL_ASCII'yi diğerlerinden "oldukça farklı" diye tanımlar: 0-127 arası baytlar ASCII olarak yorumlanır, 128-255 arası yorumlanmadan saklanır ve hiçbir dönüşüm yapılmaz. Doküman ifadesiyle bu bir encoding bildirimi değil, encoding hakkında **bilgisizlik bildirimidir**.
+
+Örnekte aynı kelime iki kez eklendi: biri UTF8 baytlarla, biri LATIN5 baytlarla (`E'g\xfcm\xfc\xfe'`, `\x` ile yazılmış bayt değerleri). İkisi de kabul edildi; veritabanında artık iki farklı encoding karışık duruyor. `length` baytları saydı ve `upper` ASCII dışı harflere dokunmadı. Doküman bu yüzden ASCII dışı veri varken SQL_ASCII kullanmayı akıllıca bulmaz: PostgreSQL bu karakterleri ne çevirebilir ne de doğrulayabilir.
+
+<Komut id="23.3/gecersiz" title="Aynı baytlar UTF8 veritabanında" caption="UTF8 geçersiz bayt dizisini reddetti." />
+
+UTF8 veritabanı aynı LATIN5 baytlarını kabul etmedi: 0xfc tek başına geçerli bir UTF8 dizisi değildir. Bozuk verinin içeri girmesini engelleyen koruma budur.
+
+## client_encoding'i ayarlamak
+
+<Komut id="23.3/istemci" title="SET client_encoding, convert_to" caption="Oturum LATIN5'e geçti; aynı kelime LATIN5'te 5, UTF8'de 8 bayt." />
+
+Doküman istemci encoding'ini ayarlamanın yollarını sayar: psql'de `\encoding`, `SET client_encoding TO '...'` (ya da standart SQL'deki `SET NAMES`), bağlanırken okunan `PGCLIENTENCODING` ortam değişkeni ve `client_encoding` ayarı. `convert_to(metin, encoding)` bir metnin o encoding'deki baytlarını verir. Hangi encoding'ler arasında dönüşüm olduğu `pg_conversion` kataloğundadır; LATIN5 için iki kayıt var (UTF8'e ve UTF8'den). Doküman, UTF8 bir sunucunun desteklenen tüm istemci encoding'lerine dönüşüm yapabildiğini belirtir.
+
+<Tuzak>
+**İstemci encoding'ini şansa bırakmak.** Sunucu, istemcinin `client_encoding` ile söylediğine güvenir. Uygulama UTF8 gönderirken bağlantı LATIN5 (ya da SQL_ASCII) diyorsa, Türkçe harfler hata vermeden bozuk saklanır ve bu sonradan ancak elle düzeltilebilir. Her uygulamada ve taşıma betiğinde istemci encoding'ini açıkça ayarla (`PGCLIENTENCODING`, sürücünün ayarı ya da `SET client_encoding`); yeni veritabanlarında UTF8 kullan, SQL_ASCII'den kaçın.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `server_encoding` veritabanının, `client_encoding` bağlantının encoding'idir; PostgreSQL arada otomatik çevirir.
+- Encoding locale ile uyumlu olmalıdır; farklı encoding için `TEMPLATE template0` gerekir.
+- Karşılığı olmayan karakter hata verir; ama yanlış `client_encoding` veriyi sessizce bozar.
+- SQL_ASCII baytları denetlemez ve çevirmez; ASCII dışı veri için kullanma.
+- UTF8 geçersiz bayt dizilerini reddeder; yeni sistemlerde varsayılan seçim UTF8'dir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"server_encoding ile client_encoding arasındaki fark nedir?"**
+
+"server_encoding veritabanının metinleri hangi encoding'le sakladığıdır ve veritabanı oluşturulurken belirlenir. client_encoding bağlantının, yani istemcinin gönderdiği ve almak istediği encoding'dir; her oturum değiştirebilir. İkisi farklıysa PostgreSQL metni arada otomatik olarak çevirir. Bir karakterin hedef encoding'de karşılığı yoksa hata verir. SHOW server_encoding ve SHOW client_encoding ile ikisine de bakabilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Türkçe karakterler 'Ã¼' gibi görünüyor. Sebebi ne olabilir ve nasıl araştırırsın?"**
+
+"Bu, UTF8 baytlarının tek baytlık bir encoding'deymiş gibi yorumlanmasının tipik görüntüsüdür. İki ihtimal var: veri doğru saklanmış ama okuyan istemcinin encoding'i yanlış, ya da yazan istemci yanlış encoding bildirdiği için veri bozuk saklanmış. Ayırmak için length ve octet_length'e, gerekirse convert_to ile baytlara bakarım. Veri doğruysa okuyan uygulamanın client_encoding'ini düzeltirim. Bozuk saklandıysa yazan uygulamayı düzeltir, sonra bozuk satırları convert_from(convert_to(...)) gibi dönüşümlerle, önce bir kopyada deneyerek onarırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"SQL_ASCII bir veritabanını UTF8'e nasıl taşırsın?"**
+
+"SQL_ASCII veritabanında hangi baytların hangi encoding'de olduğu bilinmez; içinde UTF8, LATIN5 ve WIN1254 karışık olabilir. Bu yüzden doğrudan pg_dump ile UTF8 bir veritabanına yüklemek geçersiz bayt hatalarıyla durur ya da yanlış dönüşüm yapar. Önce veriyi analiz ederim: ASCII dışı bayt içeren satırları bulur, hangi encoding'e uyduklarını sınıflandırırım; geçerli UTF8 olanlar, LATIN5 ya da WIN1254 gibi görünenler. Sonra yeni UTF8 veritabanını template0 ile oluşturur, her grubu doğru kaynak encoding'iyle çevirerek yüklerim. Taşıma betiğinde client_encoding'i açıkça ayarlar, sonuçları örnek satırlarla doğrularım. Taşıma bitene kadar uygulamaların yeni karışık veri yazmasını engellerim."
+</Mulakat>
+
+<Kaynak page="multibyte.html" label="23.3 Character Set Support" />
+
+<Gezinti id="23.3" />

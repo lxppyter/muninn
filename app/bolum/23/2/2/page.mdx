@@ -1,0 +1,103 @@
+export const metadata = {
+  title: "23.2.2 Collation Yönetimi",
+  description: "pg_collation'daki collation'lar: initdb'nin yüklediği libc ve ICU collation'ları, standart collation'lar (C, POSIX, ucs_basic, pg_c_utf8, pg_unicode_fast, unicode, default) ve sıralama farkları, CREATE COLLATION ile ICU, kopyalama ve libc collation'ı, ICU adının standart biçime çevrilmesi, nondeterministic büyük-küçük harf duyarsız collation ile benzersiz e-posta ve düzenli ifade sınırı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="23.2.2"
+  lead="Bir collation, SQL'de kullanılan bir adı bir sağlayıcının locale'ine bağlar. Bazıları her kurulumda vardır, bazılarını initdb işletim sisteminde ve ICU'da bulduklarından yükler, gerisini CREATE COLLATION ile kendimiz tanımlarız. Bu sayfa hangilerinin olduğunu, aralarındaki farkı ve büyük-küçük harf duyarsız karşılaştırma için nondeterministic collation'ları gösteriyor."
+/>
+
+<Senaryo>
+**Patili Veteriner**'de aynı hayvan sahibi bazen `Ayse.Kaya@Patili.com`, bazen `ayse.kaya@patili.com` yazılarak ikinci kez kaydediliyor. Ekip e-posta adreslerinin büyük-küçük harften bağımsız olarak benzersiz olmasını istiyor ve bunun için hangi collation'ın kullanılacağını araştırıyor.
+</Senaryo>
+
+<Komut id="23.2.2/kur" title="pg_collation'da ne var" caption="871 ICU, 5 libc, 3 builtin collation ve default." />
+
+`collprovider` sağlayıcıyı gösterir: `i` ICU, `c` libc, `b` builtin, `d` veritabanının varsayılanı. Doküman bunu açıklar: işletim sistemi destekliyorsa ya da PostgreSQL ICU ile derlenmişse, initdb `pg_collation`'ı bulduğu locale'lerle doldurur. Bu sunucuda işletim sisteminde yalnızca birkaç locale olduğu için libc collation'ları az; ICU ise kendi verisiyle yüzlerce dil getiriyor. psql'de `\dOS+` hepsini listeler.
+
+## Standart collation'lar
+
+<Komut id="23.2.2/standart" title="Her platformda olanlar" caption="collencoding -1 her encoding'de, 6 yalnızca UTF8'de demek." />
+
+Doküman bunları "her platformda bulunan" collation'lar olarak sayar:
+
+- **C** (ve aynısı **POSIX**): baytların değerine göre sıralar, yalnızca A-Z'yi harf sayar. Tüm sürümlerde kararlıdır, ama davranışı encoding'e göre değişebilir.
+- **ucs_basic:** Unicode kod noktasına göre sıralar, yalnızca A-Z'yi harf sayar; UTF8'de C ile aynı davranır.
+- **pg_c_utf8:** kod noktasına göre sıralar; basit büyük-küçük harf dönüşümü (23.1.4'teki builtin `C.UTF-8`).
+- **pg_unicode_fast:** kod noktasına göre sıralar; tam büyük-küçük harf dönüşümü (builtin `PG_UNICODE_FAST`).
+- **unicode:** Unicode Collation Algorithm ile dilden bağımsız sıralama; ICU gerektirir ve ICU sürümüyle değişebilir. ICU'nun kök locale'i `und-x-icu` ile aynıdır.
+- **default:** veritabanı oluşturulurken seçilen locale.
+
+<Komut id="23.2.2/siralama" title="Altı değer, beş collation" caption="Kod noktası sıralayanlar aynı; unicode ve en_US dile göre ama farklı." />
+
+`C`, `ucs_basic` ve `pg_c_utf8` aynı sonucu verdi: büyük harfler, `_`, küçük harfler, sonra `ç`. `unicode` dile göre sıraladı ve noktalama işaretini öne aldı; `en_US` (glibc) ise noktalamayı ilk planda yok saydı. Doküman, standart ve hazır collation'ların dışındakilerin verimliliğinin ve kararlılığının sağlayıcıya, sağlayıcının sürümüne ve locale'e bağlı olduğunu belirtir.
+
+## Hazır collation'lar
+
+<Komut id="23.2.2/onceden" title="en_US ve Türkçe collation'lar" caption="libc'de encoding ekli ve eksiz iki ad; ICU'da dil etiketi + -x-icu." />
+
+- **libc:** işletim sistemindeki `en_US.utf8` locale'i için iki collation var: aynı adla bir tane ve `.utf8` eki atılmış `en_US`. Doküman eksiz adı önerir.
+- **ICU:** adlar BCP 47 dil etiketi ve sonuna eklenen `-x-icu`'dur: `tr-x-icu` (Türkçe), `tr-TR-x-icu` (Türkiye Türkçesi), `tr-CY-x-icu` (Kıbrıs Türkçesi). `-x-icu`, libc adlarıyla karışmasın diye eklenen özel bir son ektir.
+
+## Collation oluşturmak
+
+<Komut id="23.2.2/olustur" title="CREATE COLLATION" caption="ICU ile, kopyalayarak ve libc tarzı bir adla; \dO kullanıcı collation'larını listeliyor." />
+
+- `provider = icu, locale = 'tr-TR'`: ICU'dan yeni bir collation.
+- `FROM "en_US"`: var olan bir collation'ın kopyası; başka bir adla kullanmak için.
+- `locale = 'tr_TR.utf8'` ICU için: PostgreSQL libc tarzı adı standart dil etiketine çevirdi ve NOTICE ile bildirdi (`tr-TR`). Doküman bu çeviriye güvenmek yerine baştan standart etiketi yazmayı önerir.
+
+Doküman bir ayrıntıyı da vurgular: standart ve hazır collation'lar `pg_catalog` şemasındadır; kullanıcının oluşturduğu collation'lar kullanıcı şemalarına konmalıdır ki `pg_dump` onları yedeklesin. Örnektekiler `public`'te.
+
+<Komut id="23.2.2/libc-yok" title="İşletim sisteminde olmayan locale" caption="libc collation'ı yalnızca sistemde var olan locale'den oluşturulabilir." />
+
+libc collation'ı işletim sisteminin locale'ine bağlıdır; sistemde `de_DE` yoksa oluşturulamaz. Sonradan işletim sistemine yeni locale'ler kurulursa `pg_import_system_collations()` onları toplu olarak içeri alır.
+
+## Nondeterministic collation'lar
+
+Doküman iki türü şöyle ayırır: **deterministic** bir collation'da iki metin yalnızca bayt dizileri aynıysa eşittir. **Nondeterministic** bir collation, farklı baytlardan oluşan metinleri eşit sayabilir: büyük-küçük harf ya da aksan duyarsız karşılaştırma için. Tüm standart ve hazır collation'lar deterministic'tir; `CREATE COLLATION` de varsayılan olarak deterministic oluşturur.
+
+<Komut id="23.2.2/duyarsiz" title="Harf duyarsız e-posta" caption="Arama farklı yazımı buldu; ikinci kayıt UNIQUE tarafından reddedildi." />
+
+`und-u-ks-level2` ICU dilinde "dilden bağımsız, karşılaştırma gücü 2. düzey" demektir: harf ve aksan farkına bakılır, büyük-küçük harfe bakılmaz (23.2.3). `deterministic = false` eşitliğin de bu kurala göre yapılmasını sağlar. Kolon bu collation'la tanımlanınca hem `=` araması hem de `UNIQUE` kısıtı büyük-küçük harften bağımsız çalıştı.
+
+<Komut id="23.2.2/sinirlar" title="LIKE ve düzenli ifade" caption="LIKE çalıştı; düzenli ifade nondeterministic collation'ı desteklemiyor." />
+
+Doküman nondeterministic collation'ların bedellerini sayar: performans kaybı, B-tree indekslerde tekilleştirme (deduplication) yapılamaması ve bazı desen eşleme işlemlerinin mümkün olmaması. Örnekte düzenli ifade hata verdi. Doküman alternatif olarak `normalize` ve `is normalized` fonksiyonlarını da anar.
+
+<Tuzak>
+**Harf duyarsızlık için tüm kolonu nondeterministic yapıp düzenli ifadeleri unutmak.** Kolonun collation'ı değişince, o kolon üzerinde `~` kullanan her sorgu hata vermeye başlar ve indekslerde tekilleştirme kaybolur. Yalnızca gerçekten büyük-küçük harften bağımsız eşitlik gereken kolonları (e-posta, kullanıcı adı) nondeterministic yap; düzenli ifade gereken sorgularda ifadeye `COLLATE "C"` gibi deterministic bir collation ver. Alternatif olarak kolonu olduğu gibi bırakıp `lower(eposta)` üzerinde benzersiz bir ifade indeksi kullanabilirsin.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_collation` sağlayıcıya göre collation'ları tutar; initdb sistemdeki locale'leri ve ICU dillerini yükler.
+- Standartlar: `C`/`POSIX`, `ucs_basic`, `pg_c_utf8`, `pg_unicode_fast` kod noktasına; `unicode` dilden bağımsız Unicode kuralına göre sıralar.
+- ICU collation adları dil etiketi + `-x-icu`'dur: `tr-x-icu`, `tr-TR-x-icu`.
+- `CREATE COLLATION` ile ICU, libc ya da kopya collation oluşturulur; libc için locale işletim sisteminde olmalıdır.
+- Nondeterministic collation farklı yazımları eşit sayar (`UNIQUE` dahil); düzenli ifadeyi desteklemez, tekilleştirmeyi kapatır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Sunucuda hangi collation'ların olduğunu nasıl görürsün?"**
+
+"pg_collation kataloğuna bakarım ya da psql'de \dOS+ kullanırım. collprovider sağlayıcıyı (c libc, i ICU, b builtin) gösterir. ICU collation'larının adları -x-icu ile biter, örneğin tr-x-icu. libc collation'ları işletim sistemindeki locale'lerden gelir; sistemde olmayan bir locale için collation yoktur. Kullanıcının oluşturduğu collation'ları \dO listeler."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"E-posta adreslerinin büyük-küçük harften bağımsız benzersiz olmasını nasıl sağlarsın?"**
+
+"İki yol var. Birincisi, kolonu ICU ile oluşturulmuş nondeterministic bir collation'la tanımlamak; örneğin locale 'und-u-ks-level2' ve deterministic = false. O zaman UNIQUE kısıtı ve eşitlik aramaları büyük-küçük harften bağımsız çalışır. Bedeli: düzenli ifadeler bu kolonda çalışmaz, B-tree tekilleştirmesi kapanır ve karşılaştırma yavaşlar. İkincisi, kolonu olduğu gibi bırakıp lower(eposta) üzerinde benzersiz bir ifade indeksi oluşturmak; o zaman aramaları da lower(eposta) = lower($1) biçiminde yazmak gerekir. Türkçe harfli verilerde lower'ın hangi locale kuralıyla çalıştığına dikkat ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"pg_dump ile taşınan bir veritabanında collation'larla ilgili ne gibi sorunlar çıkabilir?"**
+
+"Kullanıcı collation'ları pg_catalog'a değil kendi şemalarına konmalı; yoksa dump'a girmez ve geri yüklemede kolon tanımları hata verir. libc collation'ları hedef işletim sisteminde aynı locale'in kurulu olmasını ister; yoksa CREATE COLLATION 'could not create locale' hatasıyla başarısız olur. ICU collation'ları işletim sisteminden bağımsızdır, ama hedefteki ICU sürümü farklıysa sıralama değişebilir; indeksler geri yüklemede yeniden oluşturulduğu için bu yeni sunucuda tutarlıdır, ama uygulamanın gördüğü sıra değişebilir. Taşımadan önce kaynak ve hedefte pg_collation'ı ve kullanılan collation'ların sürümlerini karşılaştırır, eksik locale'leri kurar ya da gerekiyorsa pg_import_system_collations ile içeri alırım."
+</Mulakat>
+
+<Kaynak page="collation.html#COLLATION-MANAGING" label="23.2.2 Managing Collations" />
+
+<Gezinti id="23.2.2" />

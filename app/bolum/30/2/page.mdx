@@ -1,0 +1,92 @@
+export const metadata = {
+  title: "30.2 JIT Ne Zaman Kullanılır",
+  description: "JIT kararının maliyet eşikleri: jit_above_cost, jit_inline_above_cost ve jit_optimize_above_cost'un varsayılanları, artan maliyetli dört sorgunun eşiklerle karşılaştırılması, düşürülmüş eşiklerle JIT yok, JIT, inlining ve optimizasyon basamakları, kararın plan anında verilmesi ve hazırlanmış sorgunun önbellekteki planı, çalışma anında jit = off; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="30.2"
+  lead="JIT bedava değildir: her sorguda kod üretmek, gerekirse inlining ve optimizasyon yapmak zaman alır. PostgreSQL bu bedele değip değmeyeceğine sorgunun tahmini maliyetine bakarak karar verir. Bu sayfa üç eşiği, kararın ne zaman verildiğini ve bunun hazırlanmış sorgulara etkisini gösteriyor."
+/>
+
+<Senaryo>
+**Defter Muhasebe**'nin sunucusunda hem anlık sorgular (tek bir kaydı getirmek) hem de büyük hesap raporları çalışıyor. Ekip PostgreSQL 19'da JIT'i yalnızca raporlar için açmayı düşünüyor ve eşiklerin hangi sorguyu nereye düşüreceğini görmek istiyor.
+</Senaryo>
+
+<Komut id="30.2/kur" title="Varsayılan eşikler" caption="jit kapalı; eşikler 100.000, 500.000, 500.000." />
+
+Doküman kararı şöyle anlatır: sorgunun **toplam tahmini maliyeti** `jit_above_cost` ile karşılaştırılır; büyükse JIT yapılır. Maliyet `jit_inline_above_cost`'tan da büyükse kısa fonksiyon ve operatörler inline edilir. `jit_optimize_above_cost`'tan da büyükse pahalı optimizasyonlar uygulanır. Her biri JIT'in maliyetini artırır, ama sorgunun çalışma süresini önemli ölçüde kısaltabilir.
+
+| Ayar | Varsayılan | Aşılırsa |
+|---|---|---|
+| jit_above_cost | 100000 | JIT |
+| jit_inline_above_cost | 500000 | + inlining |
+| jit_optimize_above_cost | 500000 | + optimizasyon |
+
+Doküman, son iki eşiği `jit_above_cost`'tan küçük vermenin anlamlı olmadığını belirtir; `-1` ilgili adımı tamamen kapatır.
+
+Örnek `VACUUM ANALYZE` ile tablonun satır sayısını kesinleştiriyor; böylece maliyetler her çalıştırmada aynı çıkıyor.
+
+## Maliyet ve varsayılan eşikler
+
+<Komut id="30.2/varsayilan" title="Dört sorgu, jit = on" caption="En pahalı sorgu bile 100.000'in altında; hiçbirinde JIT yok." />
+
+Örnek dört sorguyu bir dosyaya yazıyor ve `while read` döngüsüyle her birini `EXPLAIN` ediyor. Planın ilk maliyetli satırından (`grep -m1 'cost='`) toplam maliyeti `sed` ile ayıklıyor, `grep -c 'JIT:'` ile de JIT bölümünün olup olmadığını sayıyor.
+
+1. Birincil anahtarla tek kayıt: 8.
+2. Bir milyon satırın toplamı: yaklaşık 18 bin.
+3. Hesap başına gruplama: yaklaşık 25 bin.
+4. Tablonun kendisiyle birleştirilmesi: yaklaşık 66 bin.
+
+`jit = on` olsa bile hiçbiri varsayılan 100.000 eşiğini geçmedi. Bu tablo bir milyon satırla küçük sayılır; varsayılan eşikler daha büyük analitik sorgular için düşünülmüştür.
+
+## Eşikleri düşürmek
+
+<Komut id="30.2/esikler" title="Eşikler 10.000, 20.000, 50.000" caption="Dört sorgu dört basamağa düştü: JIT yok, JIT, + inlining, + optimizasyon." />
+
+Aynı dört sorgu, oturumda düşürülmüş eşiklerle: tek kayıt hâlâ JIT'siz; toplam JIT'li; gruplama inlining'li; birleştirme optimizasyonlu. Bu, dokümandaki örneğin genişletilmiş halidir: orada `jit_above_cost = 10` ile JIT açılır ama inlining ve optimizasyon açılmaz, çünkü diğer iki eşik düşürülmemiştir.
+
+## Karar plan anında verilir
+
+<Komut id="30.2/hazir" title="Hazırlanmış sorgu ve jit = off" caption="Önbellekteki plan JIT kararını korudu; jit = off ise çalışma anında JIT'i engelledi." />
+
+Doküman açıkça söyler: bu maliyete dayalı kararlar **çalışma anında değil, plan anında** verilir. Hazırlanmış sorgularda genel (generic) plan kullanılıyorsa, karar o planın oluşturulduğu andaki ayarlara göredir.
+
+Örnek `plan_cache_mode = force_generic_plan` ile genel planı zorluyor. Genel plan ilk `EXECUTE`'ta, eşik 10.000 iken oluştu ve önbelleğe alındı. Sonra eşik 1.000.000'a çıkarıldı; ama `EXPLAIN EXECUTE` hâlâ JIT gösteriyor, çünkü plan yeniden yapılmadı.
+
+Son adımda `jit = off`. Doküman bu ayarın **hem plan hem çalışma anında** etkili olduğunu söyler: önbellekteki plan JIT'li olduğu halde `EXPLAIN ANALYZE`'da JIT bölümü yok.
+
+<Tuzak>
+**Eşikleri kısa sorguları JIT'e sokacak kadar düşürmek.** JIT kararı yalnızca tahmini maliyete bakar, gerçek süreye değil. Tahmini maliyeti yüksek ama gerçekte milisaniyeler süren sorgular her çalıştırmada derleme bedeli öder; PostgreSQL 19'da JIT'in varsayılan olarak kapatılmasının gerekçesi de bu maliyet hesabının güvenilmezliğidir. Eşikleri tüm sunucu için değiştirme; JIT'i ve eşikleri yalnızca uzun analitik sorguları çalıştıran rol ya da oturum için ayarla ve sonucu `EXPLAIN ANALYZE`'daki JIT süresiyle doğrula.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- JIT kararı toplam tahmini maliyetin `jit_above_cost` (100.000) ile karşılaştırılmasıdır.
+- `jit_inline_above_cost` ve `jit_optimize_above_cost` (500.000) ek adımları açar; her biri JIT'in maliyetini artırır.
+- Karar plan anında verilir; önbellekteki bir plan, ayarlar sonradan değişse de kararını korur.
+- `jit = off` hem plan hem çalışma anında etkilidir.
+- JIT en çok uzun süren, işlemci yoğun, çoğunlukla analitik sorgularda fayda sağlar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL bir sorguda JIT kullanıp kullanmayacağına nasıl karar verir?"**
+
+"Sorgunun toplam tahmini maliyetine bakar. jit açıksa ve maliyet jit_above_cost'tan (varsayılan 100.000) büyükse JIT yapılır. Maliyet jit_inline_above_cost'u geçerse kısa fonksiyonlar inline edilir, jit_optimize_above_cost'u geçerse pahalı optimizasyonlar da uygulanır; bu ikisinin varsayılanı 500.000'dir. Karar gerçek süreye değil tahmine dayanır ve plan anında verilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir sorgunun JIT süresi çalışma süresinin yarısı kadar. Ne yaparsın?"**
+
+"JIT bu sorguda kazançtan çok maliyet getiriyor. Önce EXPLAIN ANALYZE'daki JIT Timing satırına bakarım: süre Inlining ve Optimization aşamalarındaysa jit_inline_above_cost ve jit_optimize_above_cost'u yükseltirim; JIT temel adımları açık kalır. Generation ve Emission bile pahalıysa jit_above_cost'u yükseltir ya da bu iş yükü için JIT'i kapatırım. Değişikliği tüm sunucu yerine ilgili rol ya da veritabanı için yaparım. Ayrıca planlayıcı istatistiklerinin doğru olup olmadığına bakarım; yanlış satır tahmini maliyeti şişirip gereksiz JIT'e yol açabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bağlantı havuzu ve hazırlanmış sorgular kullanan bir uygulamada JIT ayarlarını değiştirdin ama etkisini göremiyorsun. Neden olabilir?"**
+
+"JIT kararı plan anında verilir. Uygulama hazırlanmış sorgular kullanıyor ve genel plan önbellekteyse, eski ayarlarla yapılmış plan kararını korur; yeni eşikler o oturumlarda plan yeniden yapılana kadar etki etmez. Bağlantı havuzunda oturumlar uzun yaşadığı için bu süre uzun olabilir. Ayarları ALTER ROLE ya da ALTER DATABASE ile verdiysem yalnızca yeni oturumlar alır. Etkiyi görmek için havuzdaki bağlantıları yenilerim ya da DISCARD ALL ile planları boşaltırım. jit = off ise çalışma anında da etkili olduğu için, acil durumda JIT'i kapatmanın en hızlı yoludur."
+</Mulakat>
+
+<Kaynak page="jit-decision.html" label="30.2 When to JIT?" />
+
+<Gezinti id="30.2" />

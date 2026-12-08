@@ -1,0 +1,77 @@
+export const metadata = {
+  title: "30.4 Genişletilebilirlik",
+  description: "JIT'in genişletilebilirliği: inlining için kullanılan LLVM bitcode dosyalarının yeri ($pkglibdir/bitcode), PostgreSQL'in kendi fonksiyonlarının bitcode'u, bir eklentinin (pg_trgm) bitcode'u ve onun operatörüyle inlining'li bir JIT sorgusu, takılabilir JIT sağlayıcısı ve llvmjit.so; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="30.4"
+  lead="PostgreSQL'in gücü genişletilebilirliğinden gelir: eklentiler kendi tiplerini, fonksiyonlarını ve operatörlerini getirir. JIT'in bunlardan da yararlanabilmesi için iki şey gerekir: eklenti fonksiyonlarının inline edilebilmesi ve JIT'i yapan kütüphanenin değiştirilebilmesi. Bu sayfa ikisinin sunucuda nasıl göründüğünü gösteriyor."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in hayvan arama ekranı, yazım hatalarını tolere etmek için `pg_trgm` eklentisinin benzerlik operatörünü kullanıyor. Ekip, büyük raporlarda JIT açıldığında bu eklenti fonksiyonlarının da inline edilip edilemeyeceğini merak ediyor.
+</Senaryo>
+
+## Eklentiler için inlining
+
+Doküman şöyle açıklar: JIT, `C` ve `internal` dilindeki fonksiyonların gövdelerini, ve bu fonksiyonlara dayanan operatörleri inline edebilir. Bunun için fonksiyonların tanımlarının JIT'e açılmış olması gerekir: derlenmiş kodun yanında, LLVM'in okuyabildiği **bitcode** biçiminde bir kopyası. PGXS ile, LLVM desteğiyle derlenmiş bir sunucuya karşı derlenen eklentilerde bu dosyalar otomatik olarak derlenir ve kurulur.
+
+<Komut id="30.4/dizin" title="$pkglibdir/bitcode" caption="PostgreSQL'in kendisi ve contrib eklentileri için bitcode dizinleri ve özet dosyaları." />
+
+Doküman yerleşimi şöyle verir:
+
+- Eklentinin bitcode dosyaları `$pkglibdir/bitcode/$extension/` altına, özetleri `$pkglibdir/bitcode/$extension.index.bc` dosyasına kurulur.
+- `$pkglibdir`, `pg_config --pkglibdir`'in verdiği dizindir; `$extension` eklentinin paylaşılan kütüphanesinin taban adıdır.
+- PostgreSQL'in kendi yerleşik fonksiyonları `$pkglibdir/bitcode/postgres` altındadır.
+
+Örnek dizini `grep -E` ile birkaç girdiye süzüyor; `postgres` altındaki dosya sayısını ise yüzlerce olduğu için `awk` ile "100+" olarak yazdırıyor. `pg_trgm`'in dört kaynak dosyasının her biri için bir `.bc` var.
+
+<Komut id="30.4/eklenti" title="pg_trgm operatörüyle JIT" caption="Inlining açık; benzerlik operatörü içeren sorgu JIT ile derlendi." />
+
+Örnek `pg_trgm`'in `%` benzerlik operatörünü kullanan bir sorguyu, inlining eşiği sıfırlanmış olarak çalıştırıyor. `Options` satırında `Inlining true`: bu sorguda inlining adımı uygulandı. Bir eklentinin bitcode'u kurulu değilse JIT yine çalışır; yalnızca o eklentinin fonksiyonları inline edilemez ve normal fonksiyon çağrısı olarak kalır.
+
+## Takılabilir JIT sağlayıcıları
+
+<Komut id="30.4/saglayici" title="jit_provider ve kütüphanesi" caption="llvmjit, pkglibdir'deki llvmjit.so'dur." />
+
+Doküman: PostgreSQL LLVM tabanlı bir JIT uygulamasıyla gelir; ama JIT sağlayıcısının arayüzü **takılabilirdir** ve sağlayıcı PostgreSQL yeniden derlenmeden değiştirilebilir. Sağlayıcı `jit_provider` ile seçilir (30.3). Doküman bir sınırı da belirtir: derleme süreci inlining için gereken veriyi şu an yalnızca LLVM için üretir.
+
+Bir sağlayıcı, normal kütüphane arama yolu üzerinden dinamik olarak yüklenen bir paylaşılan kütüphanedir. `_PG_jit_provider_init` adında bir C fonksiyonu sunmalıdır; bu fonksiyon, sağlayıcının geri çağırma (callback) fonksiyonlarıyla doldurduğu bir yapı (`JitProviderCallbacks`) alır. Yapının üç alanı vardır: `reset_after_error`, `release_context` ve `compile_expr`.
+
+Bu arayüz çoğu DBA'nın dokunacağı bir şey değildir; ama `jit_provider = 'llvmjit'`'in aslında bir dosya adı olduğunu ve 30.3'teki "kütüphane yoksa JIT sessizce devre dışı" davranışının nereden geldiğini açıklar.
+
+<Tuzak>
+**Kendi derlediğin eklentilerde JIT inlining'i beklemek.** Bir eklentiyi LLVM desteği olmayan bir ortamda derleyip kurarsan bitcode dosyaları oluşmaz. JIT yine çalışır ve hiçbir uyarı vermez, ama eklentinin fonksiyonları inline edilmez; Options satırında `Inlining true` görmen, her fonksiyonun inline edildiği anlamına gelmez. Eklentiyi sunucuyla aynı LLVM ayarlarıyla, PGXS üzerinden derle ve `$pkglibdir/bitcode/` altında eklentinin dizininin ve `.index.bc` dosyasının oluştuğunu kontrol et.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- JIT, `C` ve `internal` fonksiyonları ve onlara dayanan operatörleri bitcode'ları varsa inline edebilir.
+- Bitcode `$pkglibdir/bitcode/` altındadır: PostgreSQL için `postgres/`, eklentiler için `$extension/` ve `$extension.index.bc`.
+- PGXS ile LLVM'li bir sunucuya karşı derlenen eklentilerin bitcode'u otomatik kurulur.
+- JIT sağlayıcısı takılabilirdir; `jit_provider` bir paylaşılan kütüphanenin adıdır (varsayılan `llvmjit`).
+- Bir sağlayıcı `_PG_jit_provider_init` fonksiyonuyla geri çağırmalarını (`reset_after_error`, `release_context`, `compile_expr`) PostgreSQL'e verir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"JIT inlining için gereken bitcode dosyaları nerededir?"**
+
+"pg_config --pkglibdir'in verdiği dizinin altındaki bitcode klasöründe. PostgreSQL'in kendi fonksiyonları bitcode/postgres altında, eklentilerinki bitcode/eklenti_adı altında; her biri için bir de .index.bc özet dosyası vardır. Bir eklentinin dizini yoksa JIT yine çalışır ama o eklentinin fonksiyonlarını inline edemez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir eklentinin fonksiyonları JIT ile inline edilmiyor gibi görünüyor. Ne kontrol edersin?"**
+
+"Önce $pkglibdir/bitcode altında eklentinin dizinine ve .index.bc dosyasına bakarım. Yoksa eklenti LLVM desteği olmadan derlenmiş ya da paket bitcode'u içermiyordur; eklentiyi PGXS ile, LLVM desteğiyle derlenmiş sunucuya karşı yeniden derlerim. Doküman yalnızca C ve internal dilindeki fonksiyonların inline edilebildiğini söyler; fonksiyon SQL ya da PL/pgSQL ise bu yolla inline edilmez. Son olarak sorgunun maliyetinin jit_inline_above_cost'u aştığını ve EXPLAIN ANALYZE'da Inlining true göründüğünü kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"JIT sağlayıcısının takılabilir olması operasyonel olarak ne anlama gelir?"**
+
+"JIT sağlayıcısı, jit_provider ile adı verilen ve sunucu başlarken yüklenen bir paylaşılan kütüphanedir. Bu, JIT desteğinin ana paketten ayrı kurulup kaldırılabilmesini sağlar; nitekim kütüphane yoksa sunucu hata vermeden JIT'siz çalışır. Operasyonel olarak iki sonucu var: kurulum ve yükseltmelerde LLVM paketinin sunucu sürümüyle uyumlu kurulduğunu pg_jit_available ile doğrulamam gerekir; ve sağlayıcı değişikliği yeniden başlatma ister. Arayüz başka bir JIT uygulamasının yazılmasına izin verir, ama inlining verisini şu an yalnızca LLVM için derleme süreci üretir. Bu yüzden pratikte llvmjit dışında bir sağlayıcı seçmek için güçlü bir sebep ve test edilmiş bir uygulama gerekir."
+</Mulakat>
+
+<Kaynak page="jit-extensibility.html" label="30.4 Extensibility" />
+
+<Gezinti id="30.4" />

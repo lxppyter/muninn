@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "23.2.1 Collation Kavramları",
+  description: "Collation: kolon ve ifade düzeyinde sıralama ve harf kuralı. Kolonlara farklı collation vermek (ICU Türkçe, ICU Almanca, C), kolondan gelen örtük collation, sabitlerin varsayılan collation'ı, COLLATE ile açık collation, pg_collation_for, çakışan örtük collation'ların hatası, || ile ORDER BY farkı ve iki farklı açık collation'ın hatası; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="23.2.1"
+  lead="Bir veritabanının LC_COLLATE ve LC_CTYPE değerleri oluşturulduktan sonra değişmez. Collation'lar bu kısıtı gevşetir: her kolona, hatta tek bir ifadeye ayrı bir sıralama ve harf kuralı verilebilir. Bunun bedeli, PostgreSQL'in her ifadede hangi collation'ı kullanacağına karar vermesi gerekmesidir; bu sayfa o kararın kurallarını gösteriyor."
+/>
+
+<Senaryo>
+**Sayfa Kitapçısı**'nın veritabanı `en_US.UTF-8` ile kurulmuş. Kataloğa Türkçe ve Almanca kitap adları ekleniyor; Türkçe adlar Türkçe kurallarla, Almanca adlar Almanca kurallarla sıralanmalı. Raf kodları ise dil kuralı olmadan, karakter karakter karşılaştırılmalı. Hepsi aynı tabloda.
+</Senaryo>
+
+<Komut id="23.2.1/kur" title="Üç kolon, üç collation" caption="\d her kolonun collation'ını gösteriyor." />
+
+Kolon tanımında `COLLATE` ile collation verilir. Örnekte `baslik_tr` ICU Türkçe (`tr-x-icu`), `baslik_de` ICU Almanca (`de-x-icu`), `kod` ise `C`. Collation adları çift tırnak içinde yazılır, çünkü `-` içerirler. Hangi collation'ların olduğu 23.2.2'de.
+
+Doküman kuralı şöyle koyar: collation alabilen her ifadenin (`text`, `varchar`, `char` ve bunlar üzerindeki domain'ler) bir collation'ı vardır. Bir kolona başvuru kolonun collation'ını, bir sabit ise tipinin varsayılanını (`default`, yani veritabanının locale'i) taşır.
+
+## Örtük collation
+
+<Komut id="23.2.1/kolon" title="Kolondan gelen collation" caption="Kolonla lower() Türkçe çalıştı; aynı harfler sabitte İngilizce kuralla çevrildi." />
+
+- `ORDER BY baslik_tr` Türk alfabesiyle sıraladı: C, Ç, I, İ. Kolon tr-x-icu taşıyor.
+- `lower(baslik_tr)` `Işık`'ı `ışık` yaptı; `lower('IŞIK')` ise `işik`. Sabitin collation'ı `default`: veritabanının en_US kuralları.
+- `pg_collation_for()` bir ifadenin collation'ını söyler: kolon için `tr-x-icu`, sabit için `default`.
+
+Doküman, collation'ın kullanıldığı yerleri şöyle sayar: `ORDER BY`, `<` gibi karşılaştırma operatörleri, `lower`, `upper`, `initcap`, desen eşleme ve `to_char`.
+
+## Açık collation
+
+<Komut id="23.2.1/acik" title="ORDER BY kod COLLATE" caption="C bayt sırasıyla, tr-x-icu harf sırasıyla sıraladı." />
+
+Örnekte SQL, kabuğun çift tırnakları içinde olduğu için collation adının tırnakları `\"` olarak kaçışlanıyor; psql'e giden metinde bunlar düz `"` olur.
+
+`COLLATE` cümleciği bir ifadeye **açık** (explicit) collation verir. Kolondan ya da tipten gelen collation **örtük**tür (implicit). Açık olan her zaman kazanır. `kod` kolonu C ile `K-2, K-3, k-1, k-10` sıralandı (büyük harfler önce); `COLLATE "tr-x-icu"` ile büyük-küçük harf ilk planda yok sayılarak `k-1, k-10, K-2, K-3`. Kolonun tanımı değişmedi; yalnızca bu sorgu farklı kural kullandı.
+
+## Çakışan collation'lar
+
+Bir işlemde birden fazla girdi varsa PostgreSQL ortak bir collation seçmelidir. Doküman kuralları şöyle verir:
+
+1. Girdilerden biri açık collation taşıyorsa, tüm açık collation'lar aynı olmalıdır; yoksa hata. Aynıysa o kullanılır.
+2. Açık yoksa, örtük collation'lar aynı ya da `default` olmalıdır. `default` olmayan varsa o kazanır.
+3. Farklı, `default` olmayan örtük collation'lar çakışırsa sonuç **belirsiz** (indeterminate) olur. Bu hata değildir; ancak çalışan fonksiyon collation'a ihtiyaç duyuyorsa hata verir.
+
+<Komut id="23.2.1/catisma" title="tr ile de karşılaştırması" caption="Karşılaştırma collation ister; iki örtük collation çakıştı." />
+
+`<` bir sıralama kararıdır ve hangi dilin kuralıyla yapılacağını bilmesi gerekir. HINT çözümü söylüyor.
+
+<Komut id="23.2.1/cozum" title="COLLATE ile karar" caption="Karşılaştırma Türkçe kuralla yapıldı." />
+
+`baslik_tr < baslik_de COLLATE "tr-x-icu"` yazımında `COLLATE` yalnızca sağdaki `baslik_de`'ye bağlanır; ama açık collation olduğu için birinci kurala göre tüm karşılaştırmayı belirler.
+
+<Komut id="23.2.1/birlestirme" title="|| ve ORDER BY" caption="Birleştirme çalıştı; sonucu sıralamak hata verdi." />
+
+`||` metinleri yalnızca birleştirir, collation'a bakmaz: çakışma onu durdurmaz ve sonuç belirsiz collation'lı bir metin olur. Ama bu metni `ORDER BY` ile sıralamak bir collation ister ve hata verir. Çözüm yine `COLLATE`: `ORDER BY 1 COLLATE "tr-x-icu"`.
+
+<Komut id="23.2.1/iki-acik" title="İki farklı açık collation" caption="Açık collation'lar uyuşmalı; burada hiçbiri kazanamaz." />
+
+Birinci kural: iki girdi farklı açık collation taşıyorsa hiçbiri kazanamaz ve hata, sorgudaki yeri (`LINE`) gösterilerek gelir.
+
+<Tuzak>
+**Farklı collation'lı kolonları JOIN'de ya da karşılaştırmada birleştirmek.** İki tablodaki aynı anlamlı kolonlar farklı collation'larla tanımlanmışsa (`musteri.ad` tr-x-icu, `siparis.musteri_ad` default), `ON musteri.ad = siparis.musteri_ad` gibi bir koşul ya hata verir ya da beklenmedik bir kuralla çalışır; ayrıca bir indeks yalnızca kendi collation'ıyla yapılan karşılaştırmalara hizmet eder. Aynı veriyi tutan kolonlara şema tasarımında aynı collation'ı ver; sorguda `COLLATE` ile yamamak indeks kullanımını kaybettirebilir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Her metin ifadesinin bir collation'ı vardır: kolondan, tipten (`default`) ya da `COLLATE` ile.
+- `COLLATE` açık collation'dır ve örtük olanları her zaman ezer.
+- İki farklı örtük collation çakışırsa sonuç belirsizdir; collation isteyen işlem (`<`, `ORDER BY`) hata verir.
+- İki farklı açık collation her zaman hatadır.
+- `pg_collation_for(ifade)` bir ifadenin hangi collation'ı taşıdığını söyler.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"COLLATE cümleciği ne işe yarar?"**
+
+"Bir ifadenin hangi collation'la, yani hangi sıralama ve harf kuralıyla işleneceğini belirler. Kolon tanımında kullanılırsa o kolonun varsayılan collation'ı olur; sorguda kullanılırsa yalnızca o ifade için geçerlidir. Örneğin ORDER BY ad COLLATE "tr-x-icu" adları Türk alfabesine göre sıralar, kolonun tanımı değişmez. Sorgudaki COLLATE açık collation'dır ve kolondan gelen örtük collation'ı ezer."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"'could not determine which collation to use for string comparison' hatası alıyorsun. Ne anlama gelir?"**
+
+"Karşılaştırmanın iki tarafı farklı örtük collation'lar taşıyor; örneğin biri tr-x-icu, diğeri de-x-icu tanımlı iki kolon. PostgreSQL hangi kuralla karşılaştıracağına karar veremez. Hızlı çözüm, bir tarafa COLLATE ekleyerek kararı açıkça vermektir. Ama önce neden farklı olduklarına bakarım: aynı türden veri tutan kolonlarsa şema tasarımında collation'ları eşitlemek daha doğrudur; sorguda verilen COLLATE, kolonun indeksi başka bir collation'la kurulmuşsa indeksin kullanılmasını engelleyebilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok dilli bir sistemde collation stratejisini nasıl kurarsın?"**
+
+"Önce verileri ayırırım: dil kuralı gereken insan metinleri (adlar, başlıklar) ve kural gerekmeyen teknik veriler (kodlar, e-postalar, anahtarlar). Teknik veriler için C ya da builtin bir collation seçerim; hızlıdır, kararlıdır ve LIKE önek aramalarında sıradan indeks kullanılabilir. İnsan metinlerinde, verinin ana dili belliyse kolona o dilin ICU collation'ını veririm. Kullanıcıya göre farklı sıralama gerekiyorsa kolonu tek collation'da tutar, sorguda COLLATE ile istenen dili seçerim ve sık kullanılan dil için o collation'la ayrı bir ifade indeksi oluştururum. Aynı veriyi tutan kolonların tüm tablolarda aynı collation'a sahip olmasını şema kontrolleriyle denetlerim; ICU sürüm değişikliklerini de indeks yeniden oluşturma planıyla birlikte izlerim."
+</Mulakat>
+
+<Kaynak page="collation.html#COLLATION-CONCEPTS" label="23.2.1 Concepts" />
+
+<Gezinti id="23.2.1" />

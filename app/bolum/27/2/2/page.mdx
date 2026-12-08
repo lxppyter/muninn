@@ -1,0 +1,104 @@
+export const metadata = {
+  title: "27.2.2 İstatistikleri Görmek",
+  description: "Kümülatif istatistik sistemi: track_* ayarları, sayaçların işlem bitince paylaşılan belleğe yazılması, pg_stat_xact_* görünümleri, stats_fetch_consistency önbelleği ve pg_stat_clear_snapshot(), sayaçları sıfırlamak ve istatistiklerin temiz yeniden başlatmada korunup çökmede silinmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.2.2"
+  lead="Önceki bölümlerde pg_stat_user_tables, pg_stat_database, pg_stat_activity gibi pek çok pg_stat_* görünümü kullandık. Hepsi aynı sistemden beslenir: PostgreSQL'in kümülatif istatistik sistemi. Bu sayfa, görünümlerin tek tek ne gösterdiğinden önce, sayıların ne zaman güncellendiğini, neden bazen 'eski' göründüklerini ve ne zaman kaybolduklarını anlatıyor."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasının ekibi bir izleme panosu kuruyor. Bir geliştirici, ödeme tablosuna az önce eklediği satırların istatistiklerde hemen görünmediğini, başka biri de sunucu çöktükten sonra tüm sayaçların sıfırlandığını fark etti.
+</Senaryo>
+
+Örnekler `autovacuum = off` olan bir deneme kümesinde çalışıyor; autovacuum sayaçlara karışmıyor.
+
+## Ne toplanır: track_* ayarları
+
+<Komut id="27.2.2/kur" title="İstatistik ayarları" caption="Tablo sayaçları ve etkinlik izleme açık; zamanlama ölçümleri ve fonksiyon sayaçları kapalı." />
+
+- **track_activities:** her oturumun o an ne yaptığı (`pg_stat_activity`). Kapatılırsa sorgu metni ve durum görünmez.
+- **track_counts:** tablo ve indeks sayaçları (`pg_stat_user_tables` ve benzerleri). **Autovacuum bunlara dayanır**; kapatmak autovacuum'u kör eder.
+- **track_io_timing** ve **track_wal_io_timing:** okuma, yazma ve WAL G/Ç'sinin süresi. Varsayılan kapalıdır, çünkü her işlemde saat okumak bazı sistemlerde pahalıdır; `pg_test_timing` aracı bunu ölçer. Açıkken `pg_stat_io` (27.2.14), `pg_stat_database` ve `EXPLAIN (ANALYZE, BUFFERS)` süreleri de gösterir.
+- **track_functions:** fonksiyon çağrı sayıları ve süreleri (`none`, `pl`, `all`).
+- **track_cost_delay_timing:** vakumun maliyet gecikmesinde (24.1.6) ne kadar uyuduğu.
+- **track_activity_query_size:** `pg_stat_activity`'deki sorgu metninin bayt sınırı; uzun sorgular kesilir.
+
+## Sayaçlar ne zaman güncellenir
+
+Her süreç sayaçlarını önce kendi belleğinde toplar ve **boşa çıkmadan hemen önce** paylaşılan belleğe yazar; bu en fazla saniyede bir olur. Yani devam eden bir işlemin etkisi genel görünümlerde görünmez:
+
+<Komut id="27.2.2/islem" title="İşlemin içinde ve sonrasında" caption="İşlemin içinde pg_stat_xact_user_tables 100 diyor, genel görünüm 0; commit'ten sonra 100." />
+
+`pg_stat_xact_*` görünümleri (`pg_stat_xact_user_tables`, `pg_stat_xact_user_functions` ...) yalnızca **o anki işlemin** henüz yazılmamış sayaçlarını gösterir. Bir toplu işin tam olarak ne kadar satıra dokunduğunu ölçmek için kullanışlıdır.
+
+## Okurken önbellek: stats_fetch_consistency
+
+Bir izleme sorgusu bir işlemin içinde aynı görünümü birkaç kez okuyabilir. Varsayılan `stats_fetch_consistency = cache` ile, bir nesnenin sayaçları işlem içinde ilk okunduğunda önbelleğe alınır ve işlem bitene kadar aynı kalır:
+
+<Komut id="27.2.2/onbellek" title="Okuma sırasında başka bir oturum 50 satır ekledi" caption="İşlem içinde ikinci okuma hâlâ 100; pg_stat_clear_snapshot() sonrası 150." />
+
+Örnekte okuyan oturum, komutlarını `( echo ...; sleep 2; echo ... ) | psql` kalıbıyla parça parça alıyor; araya başka bir oturumun INSERT'i giriyor. Arka plandaki psql'in çıktısı bir dosyaya yazılıp `wait`'ten sonra gösteriliyor; INSERT'in çıktısı bu yüzden en üstte.
+
+Üç değer vardır:
+
+- **none:** her okuma güncel değeri getirir; aynı sorgunun iki satırı bile farklı anlardan gelebilir.
+- **cache** (varsayılan): okunan her nesne işlem sonuna kadar sabit kalır.
+- **snapshot:** ilk okumada tüm veritabanının sayaçları bir kerede alınır; birçok görünümü birleştiren tutarlı raporlar için, ama en pahalısı.
+
+`pg_stat_clear_snapshot()` önbelleği bırakır; sonraki okuma güncel değeri getirir.
+
+## Sıfırlamak
+
+<Komut id="27.2.2/sifirla" title="pg_stat_reset_single_table_counters" caption="Tablonun sayaçları sıfırlandı ve sıfırlanma zamanı kaydedildi." />
+
+Sayaçlar **kümülatiftir**: sunucu açıldığından ya da son sıfırlamadan beri toplanır. Bu yüzden anlamlı olan çoğu zaman mutlak değer değil, iki ölçüm arasındaki farktır. Sıfırlama fonksiyonları:
+
+- `pg_stat_reset()`: bulunulan veritabanının tüm sayaçları.
+- `pg_stat_reset_single_table_counters(oid)`: tek bir tablo ya da indeks.
+- `pg_stat_reset_shared('io')` gibi: küme çapındaki görünümler (`io`, `wal`, `checkpointer`, `archiver` ...).
+
+Görünümlerdeki `stats_reset` kolonu son sıfırlamanın zamanıdır. Sıfırlama fonksiyonlarını varsayılan olarak yalnızca süper kullanıcı çalıştırabilir.
+
+## Yeniden başlatma ve çökme
+
+<Komut id="27.2.2/yeniden" title="Önce temiz, sonra ani kapatma" caption="Temiz yeniden başlatmada 70 korundu; ani kapatmadan sonra 0. Satırların hepsi yerinde." />
+
+Sunucu temiz kapanırken istatistikleri `pg_stat` dizinine yazar ve açılışta geri yükler. `pg_ctl stop -m immediate` ise bir çökme gibidir: sunucu kurtarma yaparak açılır ve **tüm istatistikleri siler**. Veri kaybolmaz (220 satır yerinde), yalnızca sayaçlar sıfırlanır. Doküman aynısının bir base backup'tan başlatmada ve point-in-time recovery'de de olduğunu söyler. Bir replika da primary'nin tablo sayaçlarını taşımaz; promote edilince sayaçlar orada sıfırdan başlar.
+
+<Tuzak>
+**Çökmeden sonra her şeyin normal olduğunu varsaymak.** İstatistikler silinince `n_dead_tup` ve `n_mod_since_analyze` de sıfırlanır; autovacuum bu tablolarda ölü satır ve değişiklik biriktiğini bilmez ve uzun süre uğramayabilir. Ayrıca izleme panolarındaki "farkı al" hesapları bir anda negatif ya da anlamsız olur. Çökmeden ya da promote'tan sonra büyük ve sık değişen tablolar için elle `VACUUM ANALYZE` çalıştırmak, sayaçların yeniden anlamlı hâle gelmesini hızlandırır; izleme sisteminin de `stats_reset` değişimini fark edip farkı sıfırdan başlatması gerekir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Tüm `pg_stat_*` görünümleri kümülatif istatistik sisteminden beslenir; `track_counts` kapanırsa autovacuum da kör olur.
+- Sayaçlar süreç boşa çıkınca, en fazla saniyede bir yazılır; devam eden işlemi `pg_stat_xact_*` gösterir.
+- `stats_fetch_consistency = cache` ile işlem içindeki okumalar sabit kalır; `pg_stat_clear_snapshot()` yeniler.
+- Sayaçlar kümülatiftir: iki ölçüm arasındaki farka bak, `stats_reset`'i izle.
+- Temiz kapanışta korunur, çökme, ani kapatma, promote ve geri yüklemede silinir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tabloya satır ekledim ama pg_stat_user_tables'ta n_tup_ins değişmedi. Neden?"**
+
+"İstatistikler anında güncellenmez. Her oturum sayaçlarını kendi belleğinde toplar ve boşa çıktığında, en fazla saniyede bir, paylaşılan belleğe yazar. İşlem hâlâ açıksa genel görünümde hiçbir şey görünmez; o işlemin sayaçlarını pg_stat_xact_user_tables gösterir. Ayrıca aynı işlemin içinde görünümü daha önce okuduysam, stats_fetch_consistency = cache yüzünden eski değeri görürüm; pg_stat_clear_snapshot() ya da yeni bir işlem güncel değeri getirir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir izleme panosu için istatistikleri nasıl toplarsın?"**
+
+"Sayaçlar kümülatif olduğu için belirli aralıklarla örnek alıp farkı hesaplarım; mutlak değerin tek başına anlamı yoktur. Her örnekte stats_reset'i de alırım; değiştiyse ya da çökme sonrası sayaçlar küçüldüyse farkı sıfırdan başlatırım. Birçok görünümü birleştiren raporlarda tutarlılık gerekiyorsa o oturum için stats_fetch_consistency = snapshot kullanırım. Süre metrikleri için track_io_timing'i açmadan önce pg_test_timing ile saat okumanın maliyetini ölçerim. İzleme kullanıcısına süper kullanıcı vermem; pg_monitor rolü yeterlidir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir failover'dan sonra yeni primary'de neler ters gidebilir, istatistikler açısından?"**
+
+"Promote edilen replika primary'nin tablo sayaçlarını taşımaz; kümülatif istatistikler sıfırdan başlar. Autovacuum n_dead_tup ve n_mod_since_analyze'ı sıfır görür, bu yüzden en çok yazılan tablolar bile bir süre vakumlanmaz ve analiz edilmez; plan kalitesi ve şişme etkilenebilir. Failover runbook'una büyük ve sık değişen tablolar için hedefli bir VACUUM ANALYZE adımı koyarım. İzleme tarafında stats_reset değişimini olay olarak işaretlerim ki farka dayalı grafikler ve uyarılar yanlış alarm üretmesin. pg_stat_statements gibi eklentilerin sayaçları da sunucuya özeldir; kapasite karşılaştırmalarını failover anını ayırarak yaparım."
+</Mulakat>
+
+<Kaynak page="monitoring-stats.html#MONITORING-STATS-VIEWS" label="27.2.2 Viewing Statistics" />
+
+<Gezinti id="27.2.2" />

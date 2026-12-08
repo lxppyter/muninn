@@ -1,0 +1,84 @@
+export const metadata = {
+  title: "27.2.3 pg_stat_activity",
+  description: "pg_stat_activity ile sunucuda o an ne olduğunu görmek: backend_type, application_name, state (active, idle in transaction), wait_event_type ve wait_event, pg_blocking_pids ile engelleyen oturum, xact_start, backend_xid ve backend_xmin, compute_query_id ile query_id, idle_in_transaction_session_timeout ile unutulmuş işlemin kapatılması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.2.3"
+  lead="27.1'de ps, bir oturumun beklediğini gösterdi ama kimi beklediğini gösteremedi. pg_stat_activity aynı süreçleri veritabanının içinden görür: her süreç için bir satır, kimin bağlandığı, hangi sorguyu çalıştırdığı, ne zamandan beri ve neyi beklediği. Bir DBA'nın en sık baktığı görünümdür."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da kuryeler teslimatı mobil uygulamadan işaretliyor. Bir öğleden sonra kurye uygulaması "teslim edildi" düğmesinde donuyor. Aynı saatlerde şubedeki bir çalışan aynı gönderinin durumunu ekranında açık bırakmış, rapor sunucusu da uzun bir sorgu çalıştırıyor.
+</Senaryo>
+
+<Komut id="27.2.3/kur" title="Süreç türleri" caption="Yardımcı süreçler de pg_stat_activity'de; istemci bağlantısı yalnızca bizimki." />
+
+`backend_type`, 27.1'deki süreç başlıklarının karşılığıdır. İstemci bağlantıları `client backend`'dir; izleme sorgularında genellikle onlarla ilgilenilir. Kurulumda `compute_query_id = on` yapıldı; nedenini aşağıda göreceğiz.
+
+## Üç oturum
+
+<Komut id="27.2.3/oturumlar" title="Şube, kurye ve rapor" caption="Kurye bekliyor, şubeyi bekliyor; şube işlemini açık bırakmış." />
+
+Örnek üç oturumu `PGAPPNAME` ortam değişkeniyle açıyor; psql bunu bağlantının `application_name`'i yapar. Uygulamaların kendini bu şekilde tanıtması, `pg_stat_activity`'de kimin kim olduğunu anlamanın en kolay yoludur.
+
+İlk sorgunun kolonları:
+
+- **state:** `active` bir sorgu çalışıyor; `idle` bağlantı boşta; `idle in transaction` bir işlem açık ama komut yok; `idle in transaction (aborted)` işlem hata almış ve ROLLBACK bekliyor.
+- **wait_event_type** ve **wait_event:** süreç bir şey bekliyorsa ne beklediği. `Lock / transactionid`: başka bir işlemin bitmesini bekliyor (aynı satırı güncellemek için). `Timeout / PgSleep`: `pg_sleep` içinde. `Client / ClientRead`: istemciden komut bekliyor. Bu kolonlar boşsa süreç CPU üzerinde çalışıyordur.
+- **query:** `active` durumda çalışan sorgu; **diğer durumlarda son çalışan sorgu**. Şubenin satırındaki UPDATE şu an çalışmıyor; işlemin içinde en son o çalıştı.
+
+İkinci sorgu kimin kimi beklediğini bulur. `pg_blocking_pids(pid)`, bir sürecin beklediği kilidi tutan süreçlerin PID'lerini dizi olarak verir; görünüm kendisiyle birleştirilince isimler ortaya çıkar. Kuryenin donmasının sebebi şubedeki açık işlemdir.
+
+Üçüncü sorgu işlem bilgilerini gösteriyor:
+
+- **xact_start:** işlemin başlama zamanı. `now() - xact_start` en uzun açık işlemleri bulmak için kullanılır.
+- **backend_xid:** süreç bir XID almışsa, yani bir şey yazmışsa dolu. Şube UPDATE yaptı; kurye de UPDATE'e başladı. Rapor yalnızca okuyor.
+- **backend_xmin:** sürecin görebildiği en eski işlem sınırı, yani o an elinde tuttuğu snapshot. Vakum bu sınırdan sonra ölen satırları temizleyemez (24.1.2). Şubede boş: READ COMMITTED'da snapshot her sorguyla alınır ve sorgu bitince bırakılır; boşta beklerken tutulmaz.
+- **query_id:** sorgu metninin değişken değerlerden bağımsız özeti (hash). `compute_query_id` açıkken hesaplanır; `pg_stat_statements` ve log satırlarıyla aynı sorguyu eşleştirmeyi sağlar. Varsayılan `auto`'dur: yalnızca pg_stat_statements gibi bir eklenti istediğinde hesaplanır.
+
+Bir kullanıcı, süper kullanıcı değilse ya da `pg_read_all_stats` rolü yoksa, başka kullanıcıların oturumlarında sorgu metnini ve çoğu ayrıntıyı göremez.
+
+## Unutulmuş işlemi kapatmak
+
+Şubedeki gibi açık kalan bir işlem kilit tutar ve bekleyenleri durdurur. `idle_in_transaction_session_timeout`, bir oturum işlem içinde belirtilen süreden uzun boşta kalırsa onu kapatır:
+
+<Komut id="27.2.3/zaman-asimi" title="idle_in_transaction_session_timeout = 2s" caption="Oturum 4 saniye boşta kaldı; sunucu 2. saniyede bağlantıyı kapattı." />
+
+Sunucu oturumu `FATAL` ile kapatır ve açık işlem geri alınır; psql sonraki komutu gönderdiğinde bağlantının gittiğini fark eder. Varsayılanı 0'dır (kapalı). Genelde veritabanı ya da kullanıcı düzeyinde `ALTER ROLE ... SET` ile, uygulamanın davranışına göre verilir. Benzer ayarlar: `statement_timeout` (tek bir sorgunun süresi), `transaction_timeout` (bir işlemin toplam süresi) ve `idle_session_timeout` (işlem dışındaki boşta bekleme).
+
+<Tuzak>
+**`idle` bir oturumun `query` kolonunu şu an çalışan sorgu sanmak.** `active` olmayan her satırda `query`, o oturumun **son** çalıştırdığı sorgudur. "Bu ağır sorgu hâlâ çalışıyor" demeden önce `state`'e bak. Aynı şekilde `idle in transaction` bir oturumda görünen sorgu genelde masumdur; sorun sorguda değil, uygulamanın işlemi kapatmamasındadır. Süreyi `now() - state_change` ile ölç ve uygulamanın hangi kod yolunun işlemi açık bıraktığını `application_name` üzerinden ara.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_stat_activity` her süreç için bir satırdır: kim, nereden, hangi sorgu, hangi durumda, neyi bekliyor.
+- `state` = `active` değilse `query` son çalışan sorgudur.
+- `wait_event_type` = `Lock` kilit beklemesidir; engelleyeni `pg_blocking_pids(pid)` bulur.
+- `backend_xmin` dolu olan uzun işlemler vakumu durdurur; `xact_start` ile en eskiyi bul.
+- Uygulamalara `application_name` verdir; unutulan işlemler için `idle_in_transaction_session_timeout` kullan.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir kullanıcı uygulamanın donduğunu söylüyor. pg_stat_activity'de neye bakarsın?"**
+
+"Uygulamanın oturumunu application_name, kullanıcı ya da istemci adresiyle bulurum. state active ise sorgu çalışıyordur; wait_event_type'a bakarım. Lock görürsem bir kilit bekliyordur; pg_blocking_pids(pid) ile engelleyen oturumu bulur, onun ne yaptığına bakarım. Çoğu zaman engelleyen, idle in transaction durumunda kalmış bir oturumdur. Duruma göre engelleyen oturumun sahibiyle konuşur ya da pg_terminate_backend ile oturumu kapatırım; bu, işlemini geri alır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"idle in transaction oturumlar neden zararlıdır ve nasıl önlersin?"**
+
+"Açık bir işlem iki şekilde zarar verir. Yazdığı satırların kilitlerini tutar, aynı satırlara yazmak isteyenler bekler. REPEATABLE READ ya da açık bir imleç gibi bir snapshot tutuyorsa backend_xmin doludur ve vakum o andan sonra ölen satırları temizleyemez; tablolar şişer, uzun sürerse wraparound riski doğar. pg_stat_activity'de state ve now() - state_change ile bunları izlerim. Önlemek için uygulamanın işlemleri kısa tutmasını ve kapatmasını sağlarım, bağlantı havuzunu doğru yapılandırırım ve idle_in_transaction_session_timeout'u uygulamanın rolü için makul bir değere ayarlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"pg_stat_activity'ye dayanan bir oturum izleme ve uyarı sistemi tasarla."**
+
+"Belirli aralıklarla örnek alırım; görünüm bir anlık görüntü olduğu için kısa olayları kaçırmamak adına aralık kısa olmalı. Her örnekte duruma ve wait_event_type'a göre sayıları, en uzun xact_start, en uzun idle in transaction süresi, en eski backend_xmin'in yaşı ve kilit bekleyen oturum sayısını kaydederim. Kilit beklemelerinde pg_blocking_pids ile engelleme ağacını çıkarıp kökteki oturumu raporlarım. query_id'yi açık tutar, pg_stat_statements ile birleştirip hangi sorgu türünün beklediğini görürüm. Uyarıları eşik ve süreyle kurarım: belli bir süreden uzun idle in transaction, max_connections'a yaklaşan bağlantı sayısı, vakumu tıkayan xmin yaşı. İzleme kullanıcısına pg_monitor rolü veririm ki diğer kullanıcıların sorgularını görebilsin ama süper kullanıcı olmasın. Uygulama ekipleriyle application_name standardı belirlerim; o olmadan bir oturumun sahibini bulmak çok zordur."
+</Mulakat>
+
+<Kaynak page="monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW" label="27.2.3 pg_stat_activity" />
+
+<Gezinti id="27.2.3" />

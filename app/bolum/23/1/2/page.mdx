@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "23.1.2 Locale Neyi Etkiler",
+  description: "Aynı müşteri adları, aynı kümede en_US.UTF-8 ve C locale'li iki veritabanında: ORDER BY sıralaması, upper, lower ve initcap, ILIKE ve düzenli ifade karakter sınıfları, LIKE ile önek aramasında sıradan indeksin yalnızca C'de kullanılması ve text_pattern_ops ile çözüm; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="23.1.2"
+  lead="Locale yalnızca bir ayar adı değildir; sorguların sonucunu değiştirir. Aynı veri iki farklı locale'de farklı sıralanır, aynı kelimenin büyük harfi farklı çıkar ve aynı LIKE sorgusu birinde indeks kullanırken ötekinde tüm tabloyu tarar."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun müşteri listesi iki sistemde farklı sırada çıkıyor: bir ekranda "Çelik" C'lerin arasında, ötekinde listenin en sonunda. Üstelik müşteri adına göre önek araması bir veritabanında anında dönüyor, diğerinde yavaş. İki veritabanı da aynı kümede; farkları yalnızca locale.
+</Senaryo>
+
+<Komut id="23.1.2/kur" title="İki veritabanı, aynı müşteriler" caption="kargo_en en_US.UTF-8, kargo_c C locale'i ile kuruldu." />
+
+Doküman locale'in etkilediği yerleri şöyle sayar:
+
+- Metin üzerinde `ORDER BY` ve karşılaştırma operatörleri.
+- `upper`, `lower` ve `initcap` fonksiyonları.
+- Desen eşleme (`LIKE`, `SIMILAR TO`, POSIX düzenli ifadeler): hem büyük-küçük harf duyarsız eşleme hem de karakter sınıfları.
+- `to_char` ailesi fonksiyonlar.
+- `LIKE` sorgularında indeks kullanılabilmesi.
+
+Örnekler her birini iki veritabanında yan yana gösteriyor; `for db in kargo_en kargo_c` döngüsü aynı komutu iki veritabanında sırayla çalıştırıyor.
+
+## Sıralama
+
+<Komut id="23.1.2/siralama" title="ORDER BY ad" caption="en_US'te Ç, C'nin yanında; C'de büyük harfler, sonra küçükler, sonra Türkçe harfler." />
+
+- **en_US.UTF-8:** dile göre sıralama. Büyük-küçük harf ve aksan ilk planda yok sayılır: `cansu`, `Çelik`, `Cem` yan yana. `_test`'in alt çizgisi de ilk planda yok sayıldığı için T'lerin yerine düştü.
+- **C:** baytların sayısal değerine göre sıralama. Önce büyük ASCII harfler, sonra `_`, sonra küçük harfler; Ç, Ö, Ş gibi ASCII dışı harfler UTF-8'de birden fazla bayt olduğu ve ilk baytları büyük olduğu için en sona düşer.
+
+en_US'in sıralaması Türkçe için de tam doğru değil: Türkçede Ç, C'den sonra ayrı bir harftir; `Çelik` `Cem`'den sonra gelmeliydi. Türkçe kurallar için Türkçe bir locale ya da ICU collation'ı gerekir (23.1.4, 23.2).
+
+## Büyük ve küçük harf
+
+<Komut id="23.1.2/harfler" title="upper, lower, initcap" caption="en_US Türkçe harfleri çevirdi ama I'yı i yaptı; C yalnızca ASCII harflere dokundu." />
+
+- **en_US:** `Ç`, `Ğ`, `Ö` doğru çevrildi. Ama `lower('ÇAĞRI')` `çağri` verdi: İngilizce kurala göre `I`'nın küçüğü `i`'dir, Türkçedeki `ı` değil. Bu, Türkçe veride en sık görülen locale hatasıdır.
+- **C:** yalnızca A-Z ve a-z çevrildi; diğer harfler olduğu gibi kaldı. `initcap` ASCII dışı harfleri harf saymadığı için onlardan sonraki her harfi kelime başı sandı: `çAğRı şAhin`.
+
+## Desen eşleme
+
+<Komut id="23.1.2/desen" title="ILIKE, [[:alpha:]] ve ~*" caption="en_US'te üçü de doğru; C'de Ç harf sayılmadı ve büyük-küçük eşlemesi yapılmadı." />
+
+`ILIKE` ve `~*` büyük-küçük harf duyarsız eşlemedir; hangi harflerin birbirinin büyüğü olduğunu locale söyler. `[[:alpha:]]` "harf" karakter sınıfıdır; neyin harf olduğunu da locale söyler. C locale'inde `Ç` harf değildir, bu yüzden üç sorgu da `f` döndü.
+
+`to_char` da locale'den etkilenir: `TM` önekli biçimler (`TMMonth`, `TMDay`) ay ve gün adlarını `lc_time`'a göre yazar.
+
+## LIKE ve indeksler
+
+<Komut id="23.1.2/like-indeks" title="Aynı indeks, aynı LIKE" caption="en_US'te Seq Scan; C'de indeks taraması." />
+
+Örnek iki veritabanına da 100.000 müşteri ve `ad` kolonuna sıradan bir B-tree indeks ekliyor; `VACUUM ANALYZE` hem istatistikleri hem visibility map'i (24.1.4) hazırlıyor ki plan her çalıştırmada aynı çıksın. `LIKE 'Çel%'` gibi bir önek araması C'de bir aralık taramasına çevrildi (`ad >= 'Çel' AND ad < 'Çem'`). en_US'te bu çeviri yapılamaz, çünkü dile göre sıralamada `Çel` ile başlayan değerler tek bir aralıkta durmak zorunda değildir. Doküman bunu açıkça söyler: C ve POSIX dışındaki locale'ler, sıradan indekslerin `LIKE` için kullanılmasını engeller.
+
+<Komut id="23.1.2/pattern-ops" title="text_pattern_ops" caption="Desen indeksi LIKE için kullanıldı; < karşılaştırması ise sıradan indeksi kullandı." />
+
+Doküman iki çözüm verir: karakter karakter karşılaştıran özel bir operatör sınıfıyla indeks (11.10) ya da `C` collation'ı ile oluşturulmuş bir indeks (23.2). Örnek birincisini kullanıyor: `text_pattern_ops`. Plandaki `~>=~` ve `~<~` bu sınıfın operatörleridir. Bu indeks `<`, `>` gibi sıradan karşılaştırmalara ve `ORDER BY`'a hizmet etmez; ikinci sorgu bu yüzden sıradan indeksi seçti. İkisine de ihtiyaç varsa iki indeks gerekir.
+
+Doküman bir bedeli daha belirtir: C dışındaki locale'ler karakter işlemlerini yavaşlatır.
+
+<Tuzak>
+**Veritabanının locale'ini bilmeden LIKE için indeks eklemek.** Geliştirme ortamı `C` locale'iyle kurulmuşsa `LIKE 'abc%'` sorgusu orada sıradan indeksi kullanır ve hızlıdır. Üretim `en_US.UTF-8` ya da `tr_TR.UTF-8` ise aynı sorgu aynı indeksle tüm tabloyu tarar. Planı her zaman üretimle aynı locale'de `EXPLAIN` ile kontrol et; önek aramaları için `text_pattern_ops` ya da `COLLATE "C"` ile indeks oluştur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Locale; sıralamayı, `upper`/`lower`/`initcap`'i, `ILIKE` ve düzenli ifade sınıflarını ve `to_char`'ı etkiler.
+- C locale'i bayt sırasıyla sıralar ve yalnızca ASCII harfleri tanır; hızlıdır ama dile uygun değildir.
+- en_US gibi locale'ler Türkçe için yeterli değildir: `I`'nın küçüğü `i` olur.
+- C dışındaki locale'lerde sıradan indeks `LIKE 'önek%'` için kullanılamaz.
+- Çözüm `text_pattern_ops` ya da `COLLATE "C"` ile ayrı bir indekstir; bu indeks `<` ve `ORDER BY`'a hizmet etmez.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Aynı sorgu iki veritabanında farklı sırada sonuç döndürüyor. Neden olabilir?"**
+
+"Veritabanlarının locale'i ya da sıralanan kolonun collation'ı farklı olabilir. pg_database'te datcollate değerlerine ve kolonların collation'ına bakarım. C locale'i baytlara göre sıralar: büyük harfler küçüklerden önce, Türkçe harfler en sonda gelir. en_US gibi bir locale ise dile göre sıralar. Sıralamanın her yerde aynı olması gerekiyorsa sorguda COLLATE ile açıkça bir collation belirtirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"LIKE 'abc%' sorgusu indeksli kolonda Seq Scan yapıyor. Ne yaparsın?"**
+
+"Önce veritabanının locale'ine bakarım. C dışında bir locale'de sıradan B-tree indeks önek araması için kullanılamaz, çünkü dile göre sıralamada önek aralığı hesaplanamaz. Kolona text_pattern_ops operatör sınıfıyla ya da COLLATE "C" ile ikinci bir indeks eklerim ve EXPLAIN ile kullanıldığını doğrularım. Bu indeks sıradan karşılaştırmalara ve ORDER BY'a hizmet etmediği için mevcut indeksi kaldırmam. Arama ortadaki bir parçaysa (LIKE '%abc%'), B-tree hiç yardım etmez; o zaman pg_trgm ile GIN ya da GiST indeksine bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Türkçe veri tutan bir sistemde locale kaynaklı hangi sorunları beklersin ve nasıl önlersin?"**
+
+"Üç sorun beklerim. Sıralama: C locale'i Türkçe harfleri sona atar, İngilizce locale'ler Ç'yi C ile, Ş'yi S ile karıştırır. Büyük-küçük harf: İngilizce kurallarda I'nın küçüğü i, i'nin büyüğü I'dır; Türkçede ı ve İ ayrı harflerdir. Bu, lower ile yapılan aramaları ve benzersizlik kontrollerini bozar. Performans: dile göre sıralanan bir veritabanında LIKE önek aramaları sıradan indeksi kullanamaz. Önlemek için kümeyi bilinçli bir locale ile kurarım; Türkçe sıralama ve harf kuralları gereken kolonlarda Türkçe ICU collation'ı kullanırım. Teknik anahtarlar ve kodlar gibi dil kuralı gerekmeyen kolonlarda C collation'ını tercih ederim. Önek aramaları için desen indeksleri eklerim ve tüm bunları üretimle aynı locale'de test ederim."
+</Mulakat>
+
+<Kaynak page="locale.html#LOCALE-BEHAVIOR" label="23.1.2 Behavior" />
+
+<Gezinti id="23.1.2" />

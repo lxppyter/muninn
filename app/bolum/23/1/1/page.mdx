@@ -1,0 +1,108 @@
+export const metadata = {
+  title: "23.1.1 Locale'e Genel Bakış",
+  description: "PostgreSQL'de locale: initdb'nin locale'i ortamdan (LANG) alması, tek bir kategoriyi ayrı vermek (--lc-messages), postgresql.conf'a yazılan lc_* ayarları, LC_ALL'ın LANG'i ezmesi ve SQL_ASCII, veritabanı başına sabit LC_COLLATE ve LC_CTYPE, farklı locale ile CREATE DATABASE için template0 ve sonradan değiştirilebilen kategoriler; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="23.1.1"
+  lead="Sıralama, büyük-küçük harf dönüşümü, tarih ve para biçimi dile ve ülkeye göre değişir. İşletim sistemleri bu kuralları locale denen paketlerle sunar; PostgreSQL de bunları kullanır. Bir kümenin locale'i initdb anında belirlenir ve bazı kısımları veritabanı oluşturulduktan sonra bir daha değiştirilemez. Bu yüzden ilk kurulumda doğru seçmek önemlidir."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 23. bölümünden yedi sayfa: locale'e genel bakış, locale'in neyi etkilediği, locale sağlayıcıları (libc, ICU ve builtin), collation kavramları, collation yönetimi, ICU ile özel collation'lar ve karakter kümeleri (encoding).
+
+Menüde ayrı sayfası olmayanlar:
+
+- **23.1.3 Selecting Locales:** locale'in hangi düzeylerde seçildiği; bu sayfada ve collation sayfalarında işleniyor.
+- **23.1.5 ICU Locales:** ICU locale adları; 23.1.4 ve 23.2.3'te örneklerle işleniyor.
+- **23.1.6 Problems:** sorun giderme önerileri; ilgili sayfalara dağıtıldı.
+
+Örneklerin çalıştığı sunucuda işletim sistemi locale'i olarak yalnızca `C`, `C.utf8`, `POSIX` ve `en_US.utf8` var; `tr_TR` yok. Türkçe kuralları gösteren örnekler bu yüzden işletim sisteminden bağımsız çalışan ICU ile yapılıyor (23.1.4).
+</Derin>
+
+<Senaryo>
+**Sayfa Kitapçısı** yeni bir sunucu kuruyor. Önceki sunucuda kitap adları yanlış sıralanıyor, bazı aramalar indeks kullanmıyordu. Ekip bu sefer kümenin hangi locale ile kurulacağına baştan karar vermek ve bu kararın neleri kalıcı olarak belirlediğini anlamak istiyor.
+</Senaryo>
+
+## Locale kategorileri
+
+Doküman locale'i altı kategoriye ayırır:
+
+| Kategori | Neyi belirler |
+|---|---|
+| LC_COLLATE | Metinlerin sıralama düzeni |
+| LC_CTYPE | Karakter sınıflandırma: neyin harf olduğu, büyük harfinin ne olduğu |
+| LC_MESSAGES | Mesajların dili |
+| LC_MONETARY | Para biçimi |
+| LC_NUMERIC | Sayı biçimi |
+| LC_TIME | Tarih ve saat biçimi |
+
+Locale adları genelde `dil_ÜLKE.kodlama` biçimindedir: `en_US.UTF-8`, `fr_BE.UTF-8`. İşletim sisteminde hangilerinin olduğunu `locale -a` gösterir. `C` (ya da `POSIX`) özel bir addır: hiçbir dil kuralı uygulanmaz.
+
+## initdb locale'i nereden alır
+
+<Komut id="23.1.1/kur" title="LANG ile initdb, mesajlar C" caption="Beş kategori ortamdaki LANG'den geldi; LC_MESSAGES komut satırından C oldu." />
+
+initdb'ye `--locale` verilmezse locale, initdb'yi çalıştıran ortamdan alınır. Örnek `LANG=en_US.UTF-8` ile çalışıyor ve yalnızca mesaj kategorisini `--lc-messages=C` ile değiştiriyor. Her kategorinin böyle kendi seçeneği vardır (`--lc-collate`, `--lc-monetary` ...); `--locale` hepsini birden ayarlar.
+
+initdb, sonradan değiştirilebilen dört kategoriyi `postgresql.conf`'a varsayılan olarak yazar. Örnek bu satırları `grep` ile alıp `sed` ile sondaki açıklamaları siliyor. LC_COLLATE ve LC_CTYPE bu dosyada yok; onlar veritabanının kendisinde saklanır.
+
+<Komut id="23.1.1/lc-all" title="LC_ALL, LANG'i ezer" caption="LC_ALL=C verilince locale C, encoding SQL_ASCII oldu." />
+
+Doküman ortam değişkenlerinin önceliğini şöyle verir: önce `LC_ALL`, sonra kategorinin kendi değişkeni (örneğin `LC_COLLATE`), sonra `LANG`. Hiçbiri yoksa locale `C` olur. Örnekte `LANG=en_US.UTF-8` verildiği halde `LC_ALL=C` kazandı. Bunun bir yan etkisi var: initdb encoding'i locale'den seçer ve `C` için `SQL_ASCII` seçti. 23.3'te bunun neden çoğu zaman istenmeyen bir şey olduğunu göreceğiz.
+
+Sunucunun locale'i de sunucu sürecinin ortamından gelir, istemcinin değil. `postgresql.conf`'taki `lc_*` satırları silinirse sunucu bu kategorileri kendi ortamından alır.
+
+## Veritabanı başına locale
+
+<Komut id="23.1.1/veritabani" title="Farklı locale ile CREATE DATABASE" caption="Varsayılan şablon template1'in locale'i farklı olduğu için hata verdi." />
+
+`pg_database` her veritabanının `datcollate` ve `datctype` değerlerini tutar; `datlocprovider = c` libc sağlayıcısı demektir (23.1.4). Bu iki değer **veritabanı oluşturulurken belirlenir ve sonradan değiştirilemez**. Doküman sebebini indekslerle açıklar: LC_COLLATE ve LC_CTYPE indekslerin sıralamasını etkiler; değişseler, var olan indeksler yanlış sırada kalır.
+
+`CREATE DATABASE` varsayılan olarak `template1`'i kopyalar. Farklı bir locale istenince hata verdi. HINT iki yol söylüyor: aynı locale'i kullan ya da `template0`'ı şablon yap. Doküman 23.3.2'de sebebi şöyle verir: template0 dışında bir veritabanını kopyalarken encoding ve locale değiştirilemez, çünkü bu veriyi bozabilir.
+
+<Komut id="23.1.1/template0" title="TEMPLATE template0 ile" caption="katalog veritabanı C locale'i ile oluşturuldu; aynı kümede iki farklı locale." />
+
+Aynı kümede farklı locale'lere sahip veritabanları olabilir. Doküman, bu kısıtın collation'larla (23.2) gevşetilebildiğini de belirtir: tek bir kolon ya da tek bir sorgu için farklı bir sıralama seçilebilir.
+
+## Sonradan değiştirilebilen kategoriler
+
+<Komut id="23.1.1/ayarlar" title="lc_* ayarları" caption="Dört kategori ayar parametresi; lc_collate diye bir parametre yok." />
+
+`lc_messages`, `lc_monetary`, `lc_numeric` ve `lc_time` sunucu parametreleridir ve her an değiştirilebilir. `context` kolonu kimin değiştirebileceğini söyler: `user` olanları her oturum kendi için `SET` ile değiştirebilir, `lc_messages` ise yalnızca superuser tarafından. LC_COLLATE ve LC_CTYPE ise parametre değildir; değerleri yalnızca `pg_database`'ten okunur.
+
+<Tuzak>
+**initdb'yi locale'i düşünmeden çalıştırmak.** initdb, onu çalıştıran oturumun `LANG` ve `LC_ALL` değerlerini alır. Bir otomasyon betiğinde ya da `LC_ALL=C` ayarlı bir kabukta çalıştırılırsa küme sessizce `C` locale'i ve `SQL_ASCII` encoding'i ile kurulur. Bunu sonradan düzeltmenin yolu yoktur; yeni bir veritabanı oluşturup veriyi taşımak gerekir. initdb'ye `--locale` (ve gerekirse `--encoding`) değerini her zaman açıkça ver ve çıktısındaki locale bloğunu oku.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Locale altı kategoridir; LC_COLLATE sıralamayı, LC_CTYPE karakter sınıflarını ve büyük-küçük harfi belirler.
+- initdb locale'i ortamdan alır: önce `LC_ALL`, sonra kategori değişkeni, sonra `LANG`; hiçbiri yoksa `C`.
+- LC_COLLATE ve LC_CTYPE veritabanı oluşturulurken belirlenir ve değişmez; değerleri `pg_database`'tedir.
+- Farklı locale ile veritabanı oluşturmak için `TEMPLATE template0` gerekir.
+- `lc_messages`, `lc_monetary`, `lc_numeric`, `lc_time` her an değiştirilebilen sunucu parametreleridir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir veritabanının locale'ini nasıl öğrenirsin?"**
+
+"pg_database'te datcollate ve datctype kolonlarına bakarım; psql'de \l de bunları gösterir. datlocprovider hangi sağlayıcının kullanıldığını söyler. Mesaj, para, sayı ve tarih kategorileri için SHOW lc_messages, SHOW lc_time gibi komutları kullanırım ya da pg_settings'te lc ile başlayan ayarlara bakarım. LC_COLLATE ve LC_CTYPE ayar parametresi olmadığı için onları SHOW ile değil, katalogdan okurum."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir veritabanının LC_COLLATE değerini değiştirmen gerekiyor. Nasıl yaparsın?"**
+
+"Var olan veritabanında değiştiremem; değer oluşturma anında sabitlenir, çünkü indekslerin sıralaması ona bağlıdır. Yeni locale ile, TEMPLATE template0 kullanarak yeni bir veritabanı oluştururum ve veriyi pg_dump ile pg_restore ya da mantıksal replikasyonla taşırım; indeksler yeni locale'e göre yeniden oluşturulur. Geçiş için bir bakım penceresi ya da replikasyonla kesintiyi azaltan bir plan yaparım. Yalnızca birkaç kolonun sıralaması sorunluysa, veritabanını taşımak yerine o kolonlara uygun bir collation vermek de bir seçenektir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yeni bir üretim kümesi kuruyorsun. Locale ve encoding kararlarını nasıl verirsin?"**
+
+"Önce kararın kalıcı olduğunu kabul ederim: LC_COLLATE, LC_CTYPE ve encoding sonradan değişmez, değiştirmek veri taşıma demektir. Encoding olarak neredeyse her zaman UTF8 seçerim; SQL_ASCII'den kaçınırım. Sıralama için uygulamanın dil beklentisine ve kararlılık ihtiyacına bakarım: işletim sisteminin libc locale'i, platformdan bağımsız ICU ya da sürüm içinde kararlı builtin sağlayıcı. libc ya da ICU kütüphanesinin güncellenmesinin sıralamayı ve dolayısıyla indeksleri etkileyebileceğini bilirim ve işletim sistemi yükseltmelerini buna göre planlarım. initdb'yi --locale, --encoding ve sağlayıcı seçenekleri açıkça verilmiş, tekrarlanabilir bir betikle çalıştırır ve çıktısını kayda geçiririm. Replikaların ve geri yükleme sunucularının aynı locale'lere sahip olduğunu da kontrol ederim."
+</Mulakat>
+
+<Kaynak page="locale.html#LOCALE-OVERVIEW" label="23.1.1 Overview" />
+
+<Gezinti id="23.1.1" />

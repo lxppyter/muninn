@@ -1,0 +1,122 @@
+export const metadata = {
+  title: "27.4 İlerleme Raporları",
+  description: "pg_stat_progress_* görünümleriyle uzun süren komutları izlemek: açık bir işlemin arkasında bekleyen CREATE INDEX CONCURRENTLY ve hangi kaydı beklediği, yavaşlatılmış bir VACUUM'un taradığı bloklar, yarıda bekleyen bir COPY, eski pg_stat_progress_cluster görünümünde VACUUM FULL olarak görünen REPACK ve hızı sınırlanmış bir pg_basebackup; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.4"
+  lead="Bir VACUUM yarım saattir sürüyor. Bitmesine çok mu var, yoksa bir yerde mi takıldı? pg_stat_activity yalnızca komutun çalıştığını söyler. İlerleme raporları ise komutun hangi aşamada olduğunu ve o aşamada ne kadar iş yaptığını gösterir."
+/>
+
+<Senaryo>
+**Şifa ASM**'de gece bakım penceresinde randevu tablosuna bir indeks eklenecek, tablo vakumlanacak, dışarıdan bir randevu dosyası yüklenecek ve yeni replika için bir yedek alınacak. Nöbetçi DBA her işin nerede olduğunu ve neden beklediğini görmek istiyor.
+</Senaryo>
+
+<Komut id="27.4/kur" title="Bir milyon randevu ve ilerleme görünümleri" caption="PostgreSQL 19'da yedi ilerleme görünümü var." />
+
+Doküman, ilerleme raporu destekleyen komutları şöyle sayar: `ANALYZE`, `COPY`, `CREATE INDEX`, `REPACK` (ve eski yazımı `CLUSTER`), `VACUUM` ve `pg_basebackup`'ın çalıştırdığı `BASE_BACKUP` replikasyon komutu. Her görünümde, o komutu **şu an** çalıştıran her süreç için bir satır vardır; komut bitince satır kaybolur. Bu yüzden geçmişe dönük bilgi vermezler, yalnızca o anı gösterirler.
+
+| Komut | Görünüm |
+|---|---|
+| ANALYZE | pg_stat_progress_analyze |
+| COPY | pg_stat_progress_copy |
+| CREATE INDEX, REINDEX | pg_stat_progress_create_index |
+| REPACK, CLUSTER, VACUUM FULL | pg_stat_progress_repack |
+| VACUUM | pg_stat_progress_vacuum |
+| BASE_BACKUP | pg_stat_progress_basebackup |
+
+Örnekler komutu arka planda (`&`) başlatıyor, `until` döngüsüyle görünümde istedikleri satır belirene kadar bekliyor ve sonra onu okuyor. Sayaçlar her çalıştırmada farklı olduğu için çoğu yerde karşılaştırmalar (`t`/`f`) yazdırılıyor.
+
+## CREATE INDEX
+
+<Komut id="27.4/indeks" title="Açık bir işlemin arkasındaki CREATE INDEX CONCURRENTLY" caption="İndeks oluşturma, kayıt ekranının açık işlemini bekliyor; işlem bitince indeks tamamlandı." />
+
+Kayıt ekranı bir randevuyu güncelleyip işlemini 3 saniye açık tutuyor. Bu sırada başlayan `CREATE INDEX CONCURRENTLY`, `waiting for writers before build` aşamasında. Doküman bu aşamayı ve diğer bekleme aşamalarını `lockers_*` kolonlarıyla açıklar:
+
+- **lockers_total:** beklenmesi gereken işlem sayısı; burada 1.
+- **lockers_done:** beklenmesi bitenler; henüz 0.
+- **current_locker_pid:** şu an beklenen sürecin PID'i. Örnek onu kayıt ekranının PID'iyle karşılaştırıyor: aynı.
+
+Yani "indeks neden ilerlemiyor?" sorusunun cevabı tek sorguda: kimi beklediğini PID'iyle söylüyor; o PID'i `pg_stat_activity`'de bulursun (27.2.3). Bekleme bittikten sonraki `building index` aşamasında ise `blocks_total`/`blocks_done` ve `tuples_total`/`tuples_done` yapılan işi gösterir.
+
+Concurrent olmayan bir `CREATE INDEX`'te bu bekleme aşamaları yoktur; doküman, o durumda `index_relid`'in 0 olduğunu da belirtir.
+
+## VACUUM
+
+<Komut id="27.4/vakum" title="Yavaşlatılmış VACUUM" caption="VACUUM tabloyu tarıyor; toplam blok sayısı tablonun boyutuna eşit, tarama sürüyor." />
+
+Örnek, VACUUM'u ölçebilmek için onu bilerek yavaşlatıyor: `PGOPTIONS` ile yalnızca o oturuma `vacuum_cost_delay = 100` ve `vacuum_cost_limit = 1` veriliyor, yani çok kısa aralıklarla 100 ms uyku. Görüntü alındıktan sonra VACUUM `pg_cancel_backend` ile durduruluyor.
+
+- **phase:** `scanning heap`. Sıradaki aşamalar `vacuuming indexes`, `vacuuming heap`, `cleaning up indexes`, `truncating heap` ve `performing final cleanup`'tır.
+- **heap_blks_total / heap_blks_scanned:** tablonun blok sayısı ve taranan blok. Oranları taramanın yüzde kaçının bittiğini verir.
+- **started_by:** `manual`, `autovacuum` ya da `autovacuum_wraparound`.
+- **mode:** `normal`, `aggressive` ya da `failsafe` (24.1.5).
+
+Doküman bir ayrıntıyı vurgular: `maintenance_work_mem` ölü satırların hepsine yetmezse `vacuuming indexes` aşaması birden fazla kez çalışır; `index_vacuum_count` bunu sayar. Büyük bir tabloda bu sayının artması, VACUUM'un indeksleri tekrar tekrar taradığı ve bellek ayarının küçük kaldığı anlamına gelir.
+
+## COPY
+
+<Komut id="27.4/copy" title="Yarıda bekleyen COPY FROM STDIN" caption="COPY satır işliyor; STDIN'den okunduğu için toplam boyut bilinmiyor (0)." />
+
+Örnek, `COPY ... FROM STDIN`'e 5.000 satır gönderip 3 saniye bekliyor, sonra veriyi bitiriyor.
+
+- **command / type:** `COPY FROM`, `PIPE`. Doküman `PIPE`'ı `COPY FROM STDIN` ve `COPY TO STDOUT` için kullanır; diğer türler `FILE`, `PROGRAM` ve `CALLBACK`'tir.
+- **tuples_processed:** işlenen satır.
+- **bytes_total:** doküman ifadesiyle `COPY FROM` için kaynak dosyanın boyutu; bilinmiyorsa 0. STDIN'in boyutu bilinemez; bu yüzden burada yüzde hesaplanamaz. Sunucudaki bir dosyadan yükleme yapılırsa `bytes_processed / bytes_total` oranı ilerlemeyi verir.
+
+`tuples_skipped` yalnızca `ON_ERROR ignore` seçeneğiyle, hatalı satırlar atlandıkça artar.
+
+## REPACK
+
+<Komut id="27.4/repack" title="REPACK, iki görünümde" caption="Yeni görünüm komutu REPACK olarak, eski görünüm VACUUM FULL olarak gösteriyor." />
+
+PostgreSQL 19'da tabloyu yeniden yazan komutların (`REPACK`, `CLUSTER`, `VACUUM FULL`) ilerlemesi `pg_stat_progress_repack`'tedir. Eski `pg_stat_progress_cluster` geriye uyumluluk için duruyor. Doküman, bu eski görünümün bir `REPACK`'i indeks sıralaması istendiyse `CLUSTER`, istenmediyse `VACUUM FULL` olarak gösterdiğini söyler; örnekte sıralama yok, bu yüzden `VACUUM FULL`.
+
+Normal `VACUUM` bu görünümlerde değil, `pg_stat_progress_vacuum`'dadır. Sebebi dokümanda şöyle açıklanır: `VACUUM FULL` ve `CLUSTER` tabloyu yeniden yazar, normal VACUUM ise onu yerinde değiştirir.
+
+## pg_basebackup
+
+<Komut id="27.4/yedek" title="Hızı sınırlanmış yedek" caption="Yedek veritabanı dosyalarını aktarıyor; tahmini toplam boyut biliniyor, aktarım sürüyor." />
+
+`pg_basebackup -r 32k` aktarımı saniyede 32 kB ile sınırlıyor; örnek ilerlemeyi okuduktan sonra yedeği `kill` ile durduruyor. Satır, yedeği gönderen **WAL sender** sürecine aittir.
+
+- **phase:** `streaming database files`. Öncesinde `waiting for checkpoint to finish` ve `estimating backup size`, sonrasında `waiting for wal archiving to finish` gelir.
+- **backup_total / backup_streamed:** tahmini toplam ve gönderilen bayt. Doküman, `pg_basebackup --no-estimate-size` ile tahminin kapatılırsa `backup_total`'ın NULL olduğunu söyler.
+
+Yedek uzun süre `waiting for checkpoint to finish`'te kalıyorsa sebep çoğu zaman `pg_basebackup`'ın varsayılan olarak yayılmış (spread) checkpoint beklemesidir; `-c fast` seçeneği hızlı bir checkpoint ister.
+
+<Tuzak>
+**İlerleme görünümünü süre tahmini sanmak.** Görünümler yalnızca **o anki aşamanın** ilerlemesini verir. VACUUM'da `heap_blks_scanned` %90'a gelmişken indeks aşamaları daha başlamamış olabilir ve `maintenance_work_mem` küçükse indeksler birkaç kez taranır. CREATE INDEX CONCURRENTLY'de bekleme aşamaları, önündeki en uzun işlem kadar sürer. Kalan süreyi tahmin etmeden önce aşamaya ve bekleme kolonlarına bak.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_stat_progress_*` görünümleri yalnızca **çalışan** komutları gösterir; komut bitince satır kaybolur.
+- `phase` hangi aşamada olunduğunu, `*_total` ve `*_done`/`*_scanned` kolonları o aşamadaki işi verir.
+- CREATE INDEX CONCURRENTLY'nin bekleme aşamalarında `current_locker_pid` kimi beklediğini söyler.
+- VACUUM'da `index_vacuum_count`'un artması `maintenance_work_mem`'in yetmediğini gösterir.
+- PostgreSQL 19'da REPACK, CLUSTER ve VACUUM FULL `pg_stat_progress_repack`'tedir; `pg_stat_progress_cluster` geriye uyumluluk içindir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Uzun süren bir VACUUM'un ne kadar ilerlediğini nasıl görürsün?"**
+
+"pg_stat_progress_vacuum'a bakarım. phase kolonu hangi aşamada olduğunu söyler. scanning heap aşamasındaysa heap_blks_scanned'i heap_blks_total'a bölerek taramanın yüzde kaçının bittiğini bulurum. started_by ile VACUUM'u benim mi, autovacuum'un mu başlattığını görürüm. pid kolonundan pg_stat_activity'ye geçip ne zamandır çalıştığına ve bir şey bekleyip beklemediğine bakarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"CREATE INDEX CONCURRENTLY dakikalardır bitmiyor. Ne kontrol edersin?"**
+
+"pg_stat_progress_create_index'te phase'e bakarım. waiting for writers before build, waiting for writers before validation ya da waiting for old snapshots aşamasındaysa indeks bir işlemin bitmesini bekliyordur; current_locker_pid hangi süreç olduğunu, lockers_total ve lockers_done kaç tane kaldığını söyler. O PID'i pg_stat_activity'de bulur, uzun açık kalmış işlemse sahibiyle konuşur ya da gerekirse sonlandırırım. building index aşamasındaysa blocks_done ile blocks_total'a bakar, ilerliyorsa beklerim. CONCURRENTLY yarıda kalırsa geçersiz bir indeks bırakabilir; bitince indeksin geçerli olduğunu kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bakım işlerini izlemek için ilerleme görünümlerini nasıl kullanırsın ve sınırları nelerdir?"**
+
+"Bakım pencerelerinde pg_stat_progress_* görünümlerini pg_stat_activity ile pid üzerinden birleştiren bir sorguyla düzenli örnek alırım: komut, tablo, aşama, aşama içi oran ve beklenen süreç. Bu bana takılan işi hemen gösterir. Sınırları da bilirim: yalnızca o anı gösterir, geçmiş tutmaz; geçmiş için örnekleri kendim saklar ya da log'lara (log_autovacuum_min_duration gibi) bakarım. Oranlar tüm komutun değil, o aşamanın ilerlemesidir; VACUUM'da indeks aşamaları tekrar edebilir, bu yüzden toplam süre tahmini için index_vacuum_count'u ve maintenance_work_mem'i de hesaba katarım. COPY FROM STDIN'de bytes_total bilinmez. PostgreSQL 19'da REPACK için pg_stat_progress_repack'i kullanır, eski araçların okuduğu pg_stat_progress_cluster'ın komutu farklı adlandırdığını bilirim."
+</Mulakat>
+
+<Kaynak page="progress-reporting.html" label="27.4 Progress Reporting" />
+
+<Gezinti id="27.4" />

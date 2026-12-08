@@ -1,0 +1,119 @@
+export const metadata = {
+  title: "27.6 Disk Kullanımı",
+  description: "Bir tablonun diskteki dosyaları (ana dosya, TOAST tablosu ve indeksi, indeksler), VACUUM'dan önce ve sonra relpages, pg_relation_filepath ile dosyayı diskte bulmak, dokümandaki katalog sorgularıyla TOAST ve indeks boyutları ve en büyük nesneler, relpages'in eskiyebilmesi, boyut fonksiyonları, oid2name ve disk dolduğunda ne olacağı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.6"
+  lead="Bir veritabanı sunucusunun en sıradan ama en tehlikeli sorunu diskin dolmasıdır. Önlemek için önce şunu bilmek gerekir: yer nereye gidiyor? Bir tablonun boyutu tek bir sayı değildir; ana dosya, TOAST tablosu ve indeksler ayrı ayrı yer kaplar."
+/>
+
+<Senaryo>
+**Altın Kuyumculuk**'un ürün tablosunda her ürünün uzun bir açıklaması var. Sunucunun diski hızla doluyor ve sistem yöneticisi soruyor: "Tablo 336 kB görünüyor, 35 MB'lık veritabanının geri kalanı nerede?"
+</Senaryo>
+
+## Bir tablonun dosyaları
+
+Doküman bir tablonun diskteki parçalarını şöyle sayar:
+
+- **Ana dosya (heap):** verinin çoğunun durduğu dosya.
+- **TOAST dosyası:** tabloda büyük olabilecek kolonlar varsa, ana tabloya rahatça sığmayacak kadar büyük değerlerin tutulduğu ayrı bir tablo. Varsa, onun da tek bir geçerli indeksi olur.
+- **İndeksler:** tablonun indeksleri.
+
+Her tablo ve indeks ayrı bir dosyada durur; dosya bir gigabaytı geçecekse birden fazla dosyaya bölünür.
+
+<Komut id="27.6/kur" title="5.000 ürün, uzun açıklamalar" caption="VACUUM'dan önce relpages 0; sonra 42 sayfa." />
+
+Örnek `aciklama` kolonunu `STORAGE EXTERNAL` yapıyor: büyük değerler sıkıştırılmadan TOAST tablosuna gider, böylece boyutlar her çalıştırmada aynı çıkar. Her açıklama yaklaşık 4 kB.
+
+`relpages` tablonun sayfa sayısıdır ve doküman ifadesiyle **yalnızca VACUUM, ANALYZE ve CREATE INDEX gibi birkaç DDL komutuyla güncellenir**. INSERT'ten hemen sonra 0 görünmesi bu yüzden; `VACUUM ANALYZE` sonrası 42. Bir sayfa genelde 8 kB'tır.
+
+## Dosyayı diskte bulmak
+
+<Komut id="27.6/dosya" title="pg_relation_filepath" caption="Dosya 344.064 bayt: 42 sayfa × 8192." />
+
+`pg_relation_filepath` dosyanın veri dizinine göre yolunu verir: `base/<veritabanı OID'i>/<dosya numarası>`. Örnek veri dizinine geçip (`cd`) dosyanın boyutunu `ls -l` ile okuyor; `$(( ... / 8192 ))` kabuğun aritmetiğiyle boyutu sayfaya çeviriyor. Sonuç `relpages` ile aynı. Doküman, bu yolun dosyayı doğrudan incelemek istediğinde işe yaradığını söyler.
+
+## TOAST tablosu
+
+<Komut id="27.6/toast" title="Dokümandaki TOAST sorgusu" caption="TOAST tablosu 3.334 sayfa; ana dosyanın yaklaşık 80 katı." />
+
+Sorgu dokümandakiyle aynı; yalnızca `pg_relation_size` ile dosyadaki gerçek sayfa sayısını gösteren bir kolon eklendi. Senaryonun cevabı burada: açıklamaların hepsi `pg_toast_16385`'te. Adındaki sayı, ana tablonun dosya numarasıdır.
+
+Bir ayrıntıya dikkat: TOAST indeksinin `relpages`'i 1, ama dosyası 43 sayfa. `relpages` katalogda saklanan bir değerdir ve her zaman güncel değildir; dosyanın kendisine bakan fonksiyonlar gerçek boyutu verir.
+
+## İndeksler ve en büyük nesneler
+
+<Komut id="27.6/indeksler" title="Dokümandaki indeks sorgusu" caption="Metin kolonundaki indeks, birincil anahtardan büyük." />
+
+<Komut id="27.6/en-buyuk" title="En büyük nesneler" caption="En büyük nesne ürün tablosu değil, onun TOAST tablosu." />
+
+Dokümandaki son sorgu `pg_class`'ı `relpages`'e göre sıralar; örnek ona `relkind`'ı (`r` tablo, `t` TOAST tablosu, `i` indeks) ve `LIMIT 5` ekliyor. Listenin başında ürün tablosu değil, TOAST tablosu var. Ana tabloya bakıp "küçük" demek bu yüzden yanıltıcıdır.
+
+## Boyut fonksiyonları
+
+Doküman katalog sorgularını gösterir ama asıl önerisi şudur: **SQL fonksiyonları en kolay yoldur ve genelde önerilen budur.**
+
+<Komut id="27.6/fonksiyonlar" title="Tablonun boyutu, dört şekilde" caption="Ana dosya 336 kB, TOAST ile 27 MB; toplam = tablo + indeksler." />
+
+| Fonksiyon | Neyi sayar |
+|---|---|
+| pg_relation_size | Yalnızca ana dosya |
+| pg_table_size | Ana dosya + TOAST (indeksleri hariç) |
+| pg_indexes_size | Tablonun indeksleri |
+| pg_total_relation_size | Hepsi |
+
+`pg_size_pretty` sayıyı okunur birime çevirir. Örnek `pg_total_relation_size`'ın `pg_table_size + pg_indexes_size`'a eşit olduğunu da gösteriyor. `pg_database_size` bütün veritabanını verir: 35 MB'ın 27 MB'ı ürün tablosu, kalanı katalogların ve diğer nesnelerin.
+
+## oid2name
+
+<Komut id="27.6/oid2name" title="Dosya numarasından tablo adı" caption="16385 numaralı dosya urunler tablosu." />
+
+`oid2name` dosya numaraları ile tablo adları arasında çeviri yapan bir komut satırı aracıdır. Diskte büyüyen bir dosya gördüğünde (`base/16384/16385` gibi) hangi tabloya ait olduğunu bulmak için kullanılır.
+
+## Disk dolarsa
+
+Doküman bu konuda şunları söyler:
+
+- Bir DBA'nın en önemli disk izleme görevi **diskin dolmamasını sağlamaktır**.
+- Dolan bir veri diski veri bozulmasına yol açmaz, ama işlerin yapılmasını engelleyebilir.
+- **WAL dosyalarının bulunduğu disk dolarsa** sunucu panic ile kapanabilir.
+- Başka şeyleri silerek yer açamıyorsan, tablespace'lerle bazı veritabanı dosyalarını başka dosya sistemlerine taşıyabilirsin (22.6).
+- Bazı dosya sistemleri dolmaya yakınken kötü çalışır; disk tamamen dolana kadar bekleme.
+- Sistemde kullanıcı başına disk kotası varsa, sunucuyu çalıştıran kullanıcının kotası veritabanına da uygulanır; kotayı aşmak diskin tamamen dolmasıyla aynı kötü sonuçları doğurur.
+
+<Tuzak>
+**Tablonun boyutunu `pg_relation_size` ile ölçmek.** Bu fonksiyon yalnızca ana dosyayı sayar; TOAST tablosunu ve indeksleri görmez. Örnekte tablo 336 kB görünüyor ama indeksleriyle birlikte 27 MB'tan fazla yer kaplıyor. "Bu tablo ne kadar yer tutuyor?" sorusunun cevabı `pg_total_relation_size`'dır. Aynı şekilde `relpages` de bir tahmindir: TOAST indeksinde 1 sayfa gösterirken dosya 43 sayfaydı.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Bir tablo; ana dosya, TOAST tablosu ve indeksi ve kendi indekslerinden oluşur; her biri ayrı dosyadır ve 1 GB'ta bölünür.
+- `pg_total_relation_size` hepsini, `pg_table_size` indeksler hariç, `pg_relation_size` yalnızca ana dosyayı sayar.
+- `relpages` yalnızca VACUUM, ANALYZE ve bazı DDL'lerle güncellenir; gerçek boyut için fonksiyonlara bak.
+- `pg_relation_filepath` ve `oid2name` dosya ile tablo arasında çeviri yapar.
+- Diskin dolmasını önlemek en önemli disk görevidir; WAL diski dolarsa sunucu kapanabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablonun diskte ne kadar yer kapladığını nasıl bulursun?"**
+
+"pg_total_relation_size ile tablonun ana dosyası, TOAST tablosu ve indeksleri dahil toplam boyutunu alırım, pg_size_pretty ile okunur hale getiririm. Ayrıntı için pg_relation_size ile yalnızca ana dosyaya, pg_table_size ile TOAST dahil tabloya, pg_indexes_size ile indekslere bakarım. Yalnızca pg_relation_size'a bakarsam, büyük metin ya da JSON kolonları olan bir tablonun asıl boyutunu kaçırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Veri dizininde çok büyümüş bir dosya görüyorsun: base/16384/24577. Hangi nesne olduğunu nasıl bulursun?"**
+
+"16384 veritabanının OID'idir; pg_database'te hangi veritabanı olduğunu bulurum. Sonra o veritabanına bağlanıp oid2name ile ya da pg_class'ta relfilenode'u 24577 olan satırı ararak nesneyi bulurum; pg_filenode_relation fonksiyonu da bu işi yapar. Nesne pg_toast şemasındaysa, hangi tablonun TOAST tablosu olduğunu pg_class'taki reltoastrelid'den bulurum. Dosya numarası tablonun OID'iyle her zaman aynı değildir; tabloyu yeniden yazan komutlar yeni bir dosya oluşturur."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Disk doluluğunu nasıl izler ve disk dolmaya yaklaşınca ne yaparsın?"**
+
+"Veri dizinini ve WAL dizinini ayrı ayrı izlerim, çünkü WAL diski dolarsa sunucu panic ile kapanabilir. Doluluk için erken uyarı eşikleri koyarım; bazı dosya sistemleri dolmaya yakınken yavaşlar. Büyümeyi pg_database_size ve en büyük nesnelerin pg_total_relation_size değerleriyle zaman serisi olarak tutarım. WAL birikiyorsa sebebini ararım: başarısız arşivleme, kullanılmayan bir replikasyon slotu ya da yüksek max_wal_size. Veri büyümesinde şişmiş tablo ve indekslere bakar, gerekirse REPACK ya da REINDEX CONCURRENTLY planlarım; bunların geçici olarak ek yer istediğini bilirim. Yer açamıyorsam tablespace ile bazı nesneleri başka bir diske taşırım. Sunucu kullanıcısının disk kotasını da kontrol ederim; kota aşımı diskin dolmasıyla aynı etkiyi yapar."
+</Mulakat>
+
+<Kaynak page="diskusage.html" label="27.6 Monitoring Disk Usage" />
+
+<Gezinti id="27.6" />

@@ -1,6 +1,6 @@
 {
   "version": "19.0 (Debian 19.0-2.pgdg13+1)",
-  "generatedAt": "2026-12-08T13:57:14.974Z",
+  "generatedAt": "2026-12-08T17:09:06.479Z",
   "examples": {
     "10.1/kurulum": {
       "sql": "CREATE TABLE gonderiler (\n  id         bigint PRIMARY KEY,\n  takip      text NOT NULL,\n  posta_kodu text NOT NULL,\n  kg         numeric(6,2) NOT NULL\n);\nINSERT INTO gonderiler\nSELECT g, 'HK-' || g, lpad((g % 81 + 1)::text, 2, '0') || '100', (g % 30) + 0.5\nFROM generate_series(1, 10000) AS g;\nANALYZE gonderiler;\nSELECT * FROM gonderiler WHERE id IN (5, 4242) ORDER BY id;",
@@ -14149,6 +14149,288 @@
       "output": "CREATE TABLESPACE\nERROR:  could not open file \"pg_tblspc/16407/PG_19_202610061/16384/16408\": No such file or directory",
       "exitCode": 1
     },
+    "23.1.1/kur": {
+      "kind": "shell",
+      "command": "export LANG=en_US.UTF-8\ninitdb -D /srv/kitap/veri --lc-messages=C 2>&1 | sed -n '/locale configuration/,/encoding has/p'\ngrep '^lc_' /srv/kitap/veri/postgresql.conf | sed 's/ *#.*//'\npg_ctl -D /srv/kitap/veri -l /srv/kitap/veri.log start > /dev/null",
+      "output": "The database cluster will be initialized with this locale configuration:\n  locale provider:   libc\n  LC_COLLATE:  en_US.UTF-8\n  LC_CTYPE:    en_US.UTF-8\n  LC_MESSAGES: C\n  LC_MONETARY: en_US.UTF-8\n  LC_NUMERIC:  en_US.UTF-8\n  LC_TIME:     en_US.UTF-8\nThe default database encoding has accordingly been set to \"UTF8\".\nlc_messages = C\nlc_monetary = 'en_US.UTF-8'\nlc_numeric = 'en_US.UTF-8'\nlc_time = 'en_US.UTF-8'",
+      "exitCode": 0
+    },
+    "23.1.1/lc-all": {
+      "kind": "shell",
+      "command": "LANG=en_US.UTF-8 LC_ALL=C initdb -D /srv/kitap/deneme 2>&1 | grep -E 'locale \"|encoding has'",
+      "output": "The database cluster will be initialized with locale \"C\".\nThe default database encoding has accordingly been set to \"SQL_ASCII\".",
+      "exitCode": 0
+    },
+    "23.1.1/veritabani": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT datname, datlocprovider, datcollate, datctype, pg_encoding_to_char(encoding) AS encoding FROM pg_database ORDER BY 1\"\npsql -c \"CREATE DATABASE katalog LOCALE 'C'\"\nexit 1",
+      "output": "  datname  | datlocprovider | datcollate  |  datctype   | encoding \n-----------+----------------+-------------+-------------+----------\n postgres  | c              | en_US.UTF-8 | en_US.UTF-8 | UTF8\n template0 | c              | en_US.UTF-8 | en_US.UTF-8 | UTF8\n template1 | c              | en_US.UTF-8 | en_US.UTF-8 | UTF8\n(3 rows)\n\nERROR:  new collation (C) is incompatible with the collation of the template database (en_US.UTF-8)\nHINT:  Use the same collation as in the template database, or use template0 as template.",
+      "exitCode": 1
+    },
+    "23.1.1/template0": {
+      "kind": "shell",
+      "command": "psql -q -c \"CREATE DATABASE katalog LOCALE 'C' TEMPLATE template0\"\npsql -c \"SELECT datname, datcollate, datctype FROM pg_database WHERE datname IN ('postgres', 'katalog') ORDER BY 1\"",
+      "output": " datname  | datcollate  |  datctype   \n----------+-------------+-------------\n katalog  | C           | C\n postgres | en_US.UTF-8 | en_US.UTF-8\n(2 rows)",
+      "exitCode": 0
+    },
+    "23.1.1/ayarlar": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT name, setting, context FROM pg_settings WHERE name LIKE 'lc%' ORDER BY 1\"\npsql -c \"SHOW lc_collate\"\nexit 1",
+      "output": "    name     |   setting   |  context  \n-------------+-------------+-----------\n lc_messages | C           | superuser\n lc_monetary | en_US.UTF-8 | user\n lc_numeric  | en_US.UTF-8 | user\n lc_time     | en_US.UTF-8 | user\n(4 rows)\n\nERROR:  unrecognized configuration parameter \"lc_collate\"",
+      "exitCode": 1
+    },
+    "23.1.2/kur": {
+      "kind": "shell",
+      "command": "LANG=en_US.UTF-8 initdb -D /srv/kargo/veri > /dev/null 2>&1\npg_ctl -D /srv/kargo/veri -l /srv/kargo/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE kargo_en LOCALE 'en_US.UTF-8' TEMPLATE template0\" -c \"CREATE DATABASE kargo_c LOCALE 'C' TEMPLATE template0\"\nfor db in kargo_en kargo_c; do\n  psql -d $db -q -c \"CREATE TABLE musteriler (ad text)\" -c \"INSERT INTO musteriler VALUES ('Cem'), ('Çelik'), ('cansu'), ('Zeynep'), ('Şahin'), ('Selin'), ('Ömer'), ('Oya'), ('_test')\"\ndone\npsql -c \"SELECT datname, datcollate, datctype FROM pg_database WHERE datname LIKE 'kargo%' ORDER BY 1\"",
+      "output": " datname  | datcollate  |  datctype   \n----------+-------------+-------------\n kargo_c  | C           | C\n kargo_en | en_US.UTF-8 | en_US.UTF-8\n(2 rows)",
+      "exitCode": 0
+    },
+    "23.1.2/siralama": {
+      "kind": "shell",
+      "command": "for db in kargo_en kargo_c; do\n  echo \"$db: $(psql -d $db -Atc \"SELECT string_agg(ad, ', ' ORDER BY ad) FROM musteriler\")\"\ndone",
+      "output": "kargo_en: cansu, Çelik, Cem, Ömer, Oya, Şahin, Selin, _test, Zeynep\nkargo_c: Cem, Oya, Selin, Zeynep, _test, cansu, Çelik, Ömer, Şahin",
+      "exitCode": 0
+    },
+    "23.1.2/harfler": {
+      "kind": "shell",
+      "command": "for db in kargo_en kargo_c; do\n  psql -d $db -c \"SELECT current_database(), upper('çağrı öz'), lower('ÇAĞRI ÖZ'), initcap('çağrı şahin')\"\ndone",
+      "output": " current_database |  upper   |  lower   |   initcap   \n------------------+----------+----------+-------------\n kargo_en         | ÇAĞRI ÖZ | çağri öz | Çağrı Şahin\n(1 row)\n\n current_database |  upper   |  lower   |   initcap   \n------------------+----------+----------+-------------\n kargo_c          | çAğRı öZ | ÇaĞri Öz | çAğRı şAhin\n(1 row)",
+      "exitCode": 0
+    },
+    "23.1.2/desen": {
+      "kind": "shell",
+      "command": "for db in kargo_en kargo_c; do\n  psql -d $db -c \"SELECT current_database(), 'Çelik' ILIKE 'çelik' AS ilike, 'Çelik' ~ '^[[:alpha:]]+$' AS hepsi_harf, 'Çelik' ~* '^ç' AS regex_buyuk_kucuk\"\ndone",
+      "output": " current_database | ilike | hepsi_harf | regex_buyuk_kucuk \n------------------+-------+------------+-------------------\n kargo_en         | t     | t          | t\n(1 row)\n\n current_database | ilike | hepsi_harf | regex_buyuk_kucuk \n------------------+-------+------------+-------------------\n kargo_c          | f     | f          | f\n(1 row)",
+      "exitCode": 0
+    },
+    "23.1.2/like-indeks": {
+      "kind": "shell",
+      "command": "for db in kargo_en kargo_c; do\n  psql -d $db -q -c \"INSERT INTO musteriler SELECT 'Müşteri ' || g FROM generate_series(1, 100000) g\" -c \"CREATE INDEX musteriler_ad_idx ON musteriler (ad)\" -c \"VACUUM ANALYZE musteriler\"\n  echo \"== $db\"\n  psql -d $db -Atc \"EXPLAIN (COSTS OFF) SELECT * FROM musteriler WHERE ad LIKE 'Çel%'\"\ndone",
+      "output": "== kargo_en\nSeq Scan on musteriler\n  Filter: (ad ~~ 'Çel%'::text)\n== kargo_c\nIndex Only Scan using musteriler_ad_idx on musteriler\n  Index Cond: ((ad >= 'Çel'::text) AND (ad < 'Çem'::text))\n  Filter: (ad ~~ 'Çel%'::text)",
+      "exitCode": 0
+    },
+    "23.1.2/pattern-ops": {
+      "kind": "shell",
+      "command": "psql -d kargo_en -q -c \"CREATE INDEX musteriler_ad_desen_idx ON musteriler (ad text_pattern_ops)\" -c \"VACUUM ANALYZE musteriler\"\npsql -d kargo_en -Atc \"EXPLAIN (COSTS OFF) SELECT * FROM musteriler WHERE ad LIKE 'Çel%'\"\npsql -d kargo_en -Atc \"EXPLAIN (COSTS OFF) SELECT * FROM musteriler WHERE ad < 'D'\"",
+      "output": "Index Only Scan using musteriler_ad_desen_idx on musteriler\n  Index Cond: ((ad ~>=~ 'Çel'::text) AND (ad ~<~ 'Çem'::text))\n  Filter: (ad ~~ 'Çel%'::text)\nIndex Only Scan using musteriler_ad_idx on musteriler\n  Index Cond: (ad < 'D'::text)",
+      "exitCode": 0
+    },
+    "23.1.4/kur": {
+      "kind": "shell",
+      "command": "LANG=en_US.UTF-8 initdb -D /srv/otel/veri > /dev/null 2>&1\npg_ctl -D /srv/otel/veri -l /srv/otel/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE otel_libc LOCALE_PROVIDER libc LOCALE 'en_US.UTF-8' TEMPLATE template0\" \\\n  -c \"CREATE DATABASE otel_icu LOCALE_PROVIDER icu ICU_LOCALE 'tr-TR' LOCALE 'en_US.UTF-8' TEMPLATE template0\" \\\n  -c \"CREATE DATABASE otel_c_utf8 LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8' LOCALE 'en_US.UTF-8' TEMPLATE template0\" \\\n  -c \"CREATE DATABASE otel_unicode LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST' LOCALE 'en_US.UTF-8' TEMPLATE template0\"\npsql -c \"SELECT datname, datlocprovider, datlocale, datcollate, datctype FROM pg_database WHERE datname LIKE 'otel%' ORDER BY 1\"",
+      "output": "   datname    | datlocprovider |    datlocale    | datcollate  |  datctype   \n--------------+----------------+-----------------+-------------+-------------\n otel_c_utf8  | b              | C.UTF-8         | en_US.UTF-8 | en_US.UTF-8\n otel_icu     | i              | tr-TR           | en_US.UTF-8 | en_US.UTF-8\n otel_libc    | c              |                 | en_US.UTF-8 | en_US.UTF-8\n otel_unicode | b              | PG_UNICODE_FAST | en_US.UTF-8 | en_US.UTF-8\n(4 rows)",
+      "exitCode": 0
+    },
+    "23.1.4/turkce": {
+      "kind": "shell",
+      "command": "for db in otel_libc otel_icu otel_c_utf8 otel_unicode; do\n  psql -d $db -Atc \"SELECT rpad(current_database(), 13) || upper('ılık iğne') || ' | ' || lower('IŞIK İNCİ') || ' | ' || initcap('ılgaz ırmak')\"\ndone",
+      "output": "otel_libc    ILIK IĞNE | işik inci | Ilgaz Irmak\notel_icu     ILIK İĞNE | ışık inci | Ilgaz Irmak\notel_c_utf8  ILIK IĞNE | işik inci | Ilgaz Irmak\notel_unicode ILIK IĞNE | işik i̇nci̇ | Ilgaz Irmak",
+      "exitCode": 0
+    },
+    "23.1.4/almanca": {
+      "kind": "shell",
+      "command": "for db in otel_libc otel_icu otel_c_utf8 otel_unicode; do\n  psql -d $db -Atc \"SELECT rpad(current_database(), 13) || upper('Straße') || ' | ' || length(upper('Straße'))\"\ndone",
+      "output": "otel_libc    STRAßE | 6\notel_icu     STRASSE | 7\notel_c_utf8  STRAßE | 6\notel_unicode STRASSE | 7",
+      "exitCode": 0
+    },
+    "23.1.4/siralama": {
+      "kind": "shell",
+      "command": "for db in otel_libc otel_icu otel_c_utf8 otel_unicode; do\n  psql -d $db -Atc \"SELECT rpad(current_database(), 13) || string_agg(ad, ', ' ORDER BY ad) FROM (VALUES ('Işık'), ('İnci'), ('ılgaz'), ('Irmak'), ('Çınar'), ('Cem'), ('Öykü'), ('Zehra'), ('Ömer')) AS m(ad)\"\ndone",
+      "output": "otel_libc    Cem, Çınar, İnci, Irmak, Işık, ılgaz, Ömer, Öykü, Zehra\notel_icu     Cem, Çınar, ılgaz, Irmak, Işık, İnci, Ömer, Öykü, Zehra\notel_c_utf8  Cem, Irmak, Işık, Zehra, Çınar, Ömer, Öykü, İnci, ılgaz\notel_unicode Cem, Irmak, Işık, Zehra, Çınar, Ömer, Öykü, İnci, ılgaz",
+      "exitCode": 0
+    },
+    "23.1.4/surum": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT datname, datlocprovider, datcollversion IS NOT NULL AS surum_kayitli FROM pg_database WHERE datname LIKE 'otel%' ORDER BY 1\"\npsql -d otel_icu -c \"SELECT pg_database_collation_actual_version(oid) = datcollversion AS ayni FROM pg_database WHERE datname = 'otel_icu'\"",
+      "output": "   datname    | datlocprovider | surum_kayitli \n--------------+----------------+---------------\n otel_c_utf8  | b              | t\n otel_icu     | i              | t\n otel_libc    | c              | t\n otel_unicode | b              | t\n(4 rows)\n\n ayni \n------\n t\n(1 row)",
+      "exitCode": 0
+    },
+    "23.2.1/kur": {
+      "kind": "shell",
+      "command": "LANG=en_US.UTF-8 initdb -D /srv/kitap/veri > /dev/null 2>&1\npg_ctl -D /srv/kitap/veri -l /srv/kitap/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE kitap\"\npsql -d kitap -q -c 'CREATE TABLE kitaplar (baslik_tr text COLLATE \"tr-x-icu\", baslik_de text COLLATE \"de-x-icu\", kod text COLLATE \"C\")' \\\n  -c \"INSERT INTO kitaplar VALUES ('Işık', 'Licht', 'k-10'), ('İnce Memed', 'Memed mein Falke', 'K-2'), ('Çalıkuşu', 'Zaunkönig', 'k-1'), ('Cevdet Bey', 'Cevdet Bey und seine Söhne', 'K-3')\"\npsql -d kitap -c '\\d kitaplar'",
+      "output": "              Table \"public.kitaplar\"\n  Column   | Type | Collation | Nullable | Default \n-----------+------+-----------+----------+---------\n baslik_tr | text | tr-x-icu  |          | \n baslik_de | text | de-x-icu  |          | \n kod       | text | C         |          |",
+      "exitCode": 0
+    },
+    "23.2.1/kolon": {
+      "kind": "shell",
+      "command": "psql -d kitap -c \"SELECT baslik_tr, lower(baslik_tr) AS kolonla, lower('IŞIK') AS sabitle FROM kitaplar ORDER BY baslik_tr\"\npsql -d kitap -c \"SELECT pg_collation_for(baslik_tr) AS kolon, pg_collation_for('IŞIK'::text) AS sabit, pg_collation_for('IŞIK' COLLATE \\\"tr-x-icu\\\") AS acik FROM kitaplar LIMIT 1\"",
+      "output": " baslik_tr  |  kolonla   | sabitle \n------------+------------+---------\n Cevdet Bey | cevdet bey | işik\n Çalıkuşu   | çalıkuşu   | işik\n Işık       | ışık       | işik\n İnce Memed | ince memed | işik\n(4 rows)\n\n   kolon    |   sabit   |    acik    \n------------+-----------+------------\n \"tr-x-icu\" | \"default\" | \"tr-x-icu\"\n(1 row)",
+      "exitCode": 0
+    },
+    "23.2.1/acik": {
+      "kind": "shell",
+      "command": "psql -d kitap -c \"SELECT kod FROM kitaplar ORDER BY kod\" -c \"SELECT kod FROM kitaplar ORDER BY kod COLLATE \\\"tr-x-icu\\\"\"",
+      "output": " kod  \n------\n K-2\n K-3\n k-1\n k-10\n(4 rows)\n\n kod  \n------\n k-1\n k-10\n K-2\n K-3\n(4 rows)",
+      "exitCode": 0
+    },
+    "23.2.1/catisma": {
+      "kind": "shell",
+      "command": "psql -d kitap -c \"SELECT baslik_tr < baslik_de FROM kitaplar\"\nexit 1",
+      "output": "ERROR:  could not determine which collation to use for string comparison\nHINT:  Use the COLLATE clause to set the collation explicitly.",
+      "exitCode": 1
+    },
+    "23.2.1/cozum": {
+      "kind": "shell",
+      "command": "psql -d kitap -c \"SELECT baslik_tr, baslik_de, baslik_tr < baslik_de COLLATE \\\"tr-x-icu\\\" AS once_mi FROM kitaplar ORDER BY 1\"",
+      "output": " baslik_tr  |         baslik_de          | once_mi \n------------+----------------------------+---------\n Cevdet Bey | Cevdet Bey und seine Söhne | t\n Çalıkuşu   | Zaunkönig                  | t\n Işık       | Licht                      | t\n İnce Memed | Memed mein Falke           | t\n(4 rows)",
+      "exitCode": 0
+    },
+    "23.2.1/birlestirme": {
+      "kind": "shell",
+      "command": "psql -d kitap -c \"SELECT baslik_tr || ' / ' || baslik_de AS ikisi FROM kitaplar LIMIT 1\"\npsql -d kitap -c \"SELECT baslik_tr || ' / ' || baslik_de AS ikisi FROM kitaplar ORDER BY 1\"\nexit 1",
+      "output": "    ikisi     \n--------------\n Işık / Licht\n(1 row)\n\nERROR:  collation mismatch between implicit collations \"tr-x-icu\" and \"de-x-icu\"\nLINE 1: SELECT baslik_tr || ' / ' || baslik_de AS ikisi FROM kitapla...\n                                     ^\nHINT:  You can choose the collation by applying the COLLATE clause to one or both expressions.",
+      "exitCode": 1
+    },
+    "23.2.1/iki-acik": {
+      "kind": "shell",
+      "command": "psql -d kitap -c \"SELECT 'a' COLLATE \\\"C\\\" < 'b' COLLATE \\\"tr-x-icu\\\"\"\nexit 1",
+      "output": "ERROR:  collation mismatch between explicit collations \"C\" and \"tr-x-icu\"\nLINE 1: SELECT 'a' COLLATE \"C\" < 'b' COLLATE \"tr-x-icu\"\n                                     ^",
+      "exitCode": 1
+    },
+    "23.2.2/kur": {
+      "kind": "shell",
+      "command": "LANG=en_US.UTF-8 initdb -D /srv/patili/veri > /dev/null 2>&1\npg_ctl -D /srv/patili/veri -l /srv/patili/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE patili\"\npsql -d patili -c \"SELECT collprovider, count(*) FROM pg_collation GROUP BY 1 ORDER BY 1\"",
+      "output": " collprovider | count \n--------------+-------\n b            |     3\n c            |     5\n d            |     1\n i            |   871\n(4 rows)",
+      "exitCode": 0
+    },
+    "23.2.2/standart": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"SELECT collname, collprovider, collencoding, collisdeterministic FROM pg_collation WHERE collname IN ('default', 'C', 'POSIX', 'ucs_basic', 'pg_c_utf8', 'pg_unicode_fast', 'unicode') ORDER BY oid\"",
+      "output": "    collname     | collprovider | collencoding | collisdeterministic \n-----------------+--------------+--------------+---------------------\n default         | d            |           -1 | t\n pg_c_utf8       | b            |            6 | t\n C               | c            |           -1 | t\n POSIX           | c            |           -1 | t\n ucs_basic       | b            |            6 | t\n unicode         | i            |           -1 | t\n pg_unicode_fast | b            |            6 | t\n(7 rows)",
+      "exitCode": 0
+    },
+    "23.2.2/siralama": {
+      "kind": "shell",
+      "command": "for c in C ucs_basic pg_c_utf8 unicode en_US; do\n  psql -d patili -Atc \"SELECT rpad('$c', 10) || string_agg(ad, ' ' ORDER BY ad COLLATE \\\"$c\\\") FROM (VALUES ('b'), ('B'), ('a'), ('ç'), ('_x'), ('Z')) AS v(ad)\"\ndone",
+      "output": "C         B Z _x a b ç\nucs_basic B Z _x a b ç\npg_c_utf8 B Z _x a b ç\nunicode   _x a b B ç Z\nen_US     a b B ç _x Z",
+      "exitCode": 0
+    },
+    "23.2.2/onceden": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"SELECT collname, collprovider, collcollate, colllocale FROM pg_collation WHERE collname LIKE 'en_US%' OR collname LIKE 'tr%' ORDER BY 1\"",
+      "output": "        collname        | collprovider | collcollate |    colllocale    \n------------------------+--------------+-------------+------------------\n en-US-u-va-posix-x-icu | i            |             | en-US-u-va-posix\n en-US-x-icu            | i            |             | en-US\n en_US                  | c            | en_US.utf8  | \n en_US.utf8             | c            | en_US.utf8  | \n tr-CY-x-icu            | i            |             | tr-CY\n tr-TR-x-icu            | i            |             | tr-TR\n tr-x-icu               | i            |             | tr\n(7 rows)",
+      "exitCode": 0
+    },
+    "23.2.2/olustur": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"CREATE COLLATION turkce (provider = icu, locale = 'tr-TR')\" -c \"CREATE COLLATION ingilizce FROM \\\"en_US\\\"\" -c \"CREATE COLLATION turkce2 (provider = icu, locale = 'tr_TR.utf8')\"\npsql -d patili -c '\\dO'",
+      "output": "CREATE COLLATION\nCREATE COLLATION\nNOTICE:  using standard form \"tr-TR\" for ICU locale \"tr_TR.utf8\"\nCREATE COLLATION\n                                      List of collations\n Schema |   Name    | Provider |  Collate   |   Ctype    | Locale | ICU Rules | Deterministic? \n--------+-----------+----------+------------+------------+--------+-----------+----------------\n public | ingilizce | libc     | en_US.utf8 | en_US.utf8 |        |           | yes\n public | turkce    | icu      |            |            | tr-TR  |           | yes\n public | turkce2   | icu      |            |            | tr-TR  |           | yes\n(3 rows)",
+      "exitCode": 0
+    },
+    "23.2.2/libc-yok": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"CREATE COLLATION almanca (provider = libc, locale = 'de_DE')\"\nexit 1",
+      "output": "ERROR:  could not create locale \"de_DE\": No such file or directory\nDETAIL:  The operating system could not find any locale data for the locale name \"de_DE\".",
+      "exitCode": 1
+    },
+    "23.2.2/duyarsiz": {
+      "kind": "shell",
+      "command": "psql -d patili -q -c \"CREATE COLLATION harf_duyarsiz (provider = icu, locale = 'und-u-ks-level2', deterministic = false)\" \\\n  -c \"CREATE TABLE sahipler (ad text, eposta text COLLATE harf_duyarsiz UNIQUE)\" \\\n  -c \"INSERT INTO sahipler VALUES ('Ayşe', 'Ayse.Kaya@Patili.com')\"\npsql -d patili -c \"SELECT ad, eposta FROM sahipler WHERE eposta = 'ayse.kaya@patili.com'\"\npsql -d patili -c \"INSERT INTO sahipler VALUES ('Ayşe K.', 'AYSE.KAYA@PATILI.COM')\"\nexit 1",
+      "output": "  ad  |        eposta        \n------+----------------------\n Ayşe | Ayse.Kaya@Patili.com\n(1 row)\n\nERROR:  duplicate key value violates unique constraint \"sahipler_eposta_key\"\nDETAIL:  Key (eposta)=(AYSE.KAYA@PATILI.COM) already exists.",
+      "exitCode": 1
+    },
+    "23.2.2/sinirlar": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"SELECT eposta LIKE 'ayse%' AS like_ FROM sahipler\"\npsql -d patili -c \"SELECT eposta ~ '^ayse' AS regex FROM sahipler\"\nexit 1",
+      "output": " like_ \n-------\n t\n(1 row)\n\nERROR:  nondeterministic collations are not supported for regular expressions",
+      "exitCode": 1
+    },
+    "23.2.3/kur": {
+      "kind": "shell",
+      "command": "LANG=en_US.UTF-8 initdb -D /srv/defter/veri > /dev/null 2>&1\npg_ctl -D /srv/defter/veri -l /srv/defter/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE defter\"\npsql -d defter -c \"CREATE COLLATION ignore_accent_case (provider = icu, deterministic = false, locale = 'und-u-ks-level1')\" \\\n  -c \"CREATE COLLATION upper_first (provider = icu, locale = 'und-u-kf-upper')\" \\\n  -c \"CREATE COLLATION num_ignore_punct (provider = icu, deterministic = false, locale = 'und-u-ka-shifted-kn')\"",
+      "output": "CREATE COLLATION\nCREATE COLLATION\nCREATE COLLATION",
+      "exitCode": 0
+    },
+    "23.2.3/dokuman": {
+      "kind": "shell",
+      "command": "psql -d defter -c \"SELECT 'Å' = 'A' COLLATE ignore_accent_case AS aksan, 'z' = 'Z' COLLATE ignore_accent_case AS harf, 'B' < 'b' COLLATE upper_first AS buyuk_once, 'id-45' < 'id-123' COLLATE num_ignore_punct AS sayisal, 'w;x*y-z' = 'wxyz' COLLATE num_ignore_punct AS noktalama\"",
+      "output": " aksan | harf | buyuk_once | sayisal | noktalama \n-------+------+------------+---------+-----------\n t     | t    | t          | t       | t\n(1 row)",
+      "exitCode": 0
+    },
+    "23.2.3/fatura": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"CREATE TABLE faturalar (no text)\" -c \"INSERT INTO faturalar VALUES ('FTR-9'), ('FTR-10'), ('FTR-100'), ('FTR-2'), ('ftr-11')\"\npsql -d defter -Atc \"SELECT 'varsayılan: ' || string_agg(no, ', ' ORDER BY no) FROM faturalar\" -c \"SELECT 'sayısal:    ' || string_agg(no, ', ' ORDER BY no COLLATE num_ignore_punct) FROM faturalar\"",
+      "output": "varsayılan: FTR-10, FTR-100, ftr-11, FTR-2, FTR-9\nsayısal:    FTR-2, FTR-9, FTR-10, ftr-11, FTR-100",
+      "exitCode": 0
+    },
+    "23.2.3/seviyeler": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"CREATE COLLATION level3 (provider = icu, deterministic = false, locale = 'und-u-ka-shifted-ks-level3')\" \\\n  -c \"CREATE COLLATION level4 (provider = icu, deterministic = false, locale = 'und-u-ka-shifted-ks-level4')\" \\\n  -c \"CREATE COLLATION identic (provider = icu, deterministic = false, locale = 'und-u-ka-shifted-ks-identic')\"\npsql -d defter -c \"SELECT 'ab' = U&'a\\2063b' COLLATE level4 AS gorunmez_l4, 'ab' = U&'a\\2063b' COLLATE identic AS gorunmez_identic, 'x-y' = 'x_y' COLLATE level3 AS noktalama_l3, 'x-y' = 'x_y' COLLATE level4 AS noktalama_l4\"",
+      "output": " gorunmez_l4 | gorunmez_identic | noktalama_l3 | noktalama_l4 \n-------------+------------------+--------------+--------------\n t           | f                | t            | f\n(1 row)",
+      "exitCode": 0
+    },
+    "23.2.3/turkce": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"CREATE COLLATION tr_l1 (provider = icu, deterministic = false, locale = 'tr-u-ks-level1')\" \\\n  -c \"CREATE COLLATION tr_l2 (provider = icu, deterministic = false, locale = 'tr-u-ks-level2')\" \\\n  -c \"CREATE COLLATION und_l1 (provider = icu, deterministic = false, locale = 'und-u-ks-level1')\"\npsql -d defter -c \"SELECT 'IŞIK' = 'ışık' COLLATE tr_l2 AS tr_l2_harf, 'Şahin' = 'sahin' COLLATE tr_l1 AS tr_l1_s, 'Şahin' = 'sahin' COLLATE und_l1 AS und_l1_s, 'ışık' = 'isik' COLLATE tr_l1 AS tr_l1_i, 'ışık' = 'isik' COLLATE und_l1 AS und_l1_i\"",
+      "output": " tr_l2_harf | tr_l1_s | und_l1_s | tr_l1_i | und_l1_i \n------------+---------+----------+---------+----------\n t          | f       | t        | f       | f\n(1 row)",
+      "exitCode": 0
+    },
+    "23.2.3/ayarlar": {
+      "kind": "shell",
+      "command": "psql -d defter -Atc \"SELECT 'varsayılan: ' || string_agg(x, ' ' ORDER BY x COLLATE \\\"en-x-icu\\\") FROM (VALUES ('b'), ('B'), ('α'), ('a'), ('A'), ('β')) v(x)\" \\\n  -c \"CREATE COLLATION latinlast (provider = icu, locale = 'en-u-kr-grek-latn')\" \\\n  -c \"CREATE COLLATION special (provider = icu, locale = 'en-u-kf-upper-kr-grek-latn')\" \\\n  -c \"SELECT 'latinlast:  ' || string_agg(x, ' ' ORDER BY x COLLATE latinlast) FROM (VALUES ('b'), ('B'), ('α'), ('a'), ('A'), ('β')) v(x)\" \\\n  -c \"SELECT 'special:    ' || string_agg(x, ' ' ORDER BY x COLLATE special) FROM (VALUES ('b'), ('B'), ('α'), ('a'), ('A'), ('β')) v(x)\"",
+      "output": "varsayılan: a A b B α β\nCREATE COLLATION\nCREATE COLLATION\nlatinlast:  α β a A b B\nspecial:    α β A a B b",
+      "exitCode": 0
+    },
+    "23.2.3/kurallar": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"CREATE COLLATION custom (provider = icu, locale = 'und', rules = '&V << w <<< W')\"\npsql -d defter -Atc \"SELECT 'und:    ' || string_agg(x, ' ' ORDER BY x COLLATE \\\"und-x-icu\\\") FROM (VALUES ('wa'), ('vb'), ('va'), ('wb'), ('Wa')) v(x)\" -c \"SELECT 'custom: ' || string_agg(x, ' ' ORDER BY x COLLATE custom) FROM (VALUES ('wa'), ('vb'), ('va'), ('wb'), ('Wa')) v(x)\"\npsql -d defter -c '\\dO custom'",
+      "output": "und:    va vb wa Wa wb\ncustom: va wa Wa vb wb\n                                   List of collations\n Schema |  Name  | Provider | Collate | Ctype | Locale |   ICU Rules   | Deterministic? \n--------+--------+----------+---------+-------+--------+---------------+----------------\n public | custom | icu      |         |       | und    | &V << w <<< W | yes\n(1 row)",
+      "exitCode": 0
+    },
+    "23.3/kur": {
+      "kind": "shell",
+      "command": "LANG=en_US.UTF-8 initdb -D /srv/kuyum/veri > /dev/null 2>&1\npg_ctl -D /srv/kuyum/veri -l /srv/kuyum/veri.log start > /dev/null\npsql -c \"SHOW server_encoding\" -c \"SHOW client_encoding\"",
+      "output": " server_encoding \n-----------------\n UTF8\n(1 row)\n\n client_encoding \n-----------------\n UTF8\n(1 row)",
+      "exitCode": 0
+    },
+    "23.3/uyumsuz": {
+      "kind": "shell",
+      "command": "psql -c \"CREATE DATABASE eski ENCODING 'LATIN5' TEMPLATE template0\"\nexit 1",
+      "output": "ERROR:  encoding \"LATIN5\" does not match locale \"en_US.UTF-8\"\nDETAIL:  The chosen LC_CTYPE setting requires encoding \"UTF8\".",
+      "exitCode": 1
+    },
+    "23.3/veritabanlari": {
+      "kind": "shell",
+      "command": "psql -q -c \"CREATE DATABASE eski ENCODING 'LATIN5' LOCALE 'C' TEMPLATE template0\" -c \"CREATE DATABASE ham ENCODING 'SQL_ASCII' LOCALE 'C' TEMPLATE template0\"\npsql -c \"SELECT datname, pg_encoding_to_char(encoding) AS encoding, datcollate FROM pg_database WHERE datname IN ('postgres', 'eski', 'ham') ORDER BY 1\"",
+      "output": " datname  | encoding  | datcollate  \n----------+-----------+-------------\n eski     | LATIN5    | C\n ham      | SQL_ASCII | C\n postgres | UTF8      | en_US.UTF-8\n(3 rows)",
+      "exitCode": 0
+    },
+    "23.3/donusum": {
+      "kind": "shell",
+      "command": "export PGCLIENTENCODING=UTF8\nfor db in postgres eski; do\n  psql -d $db -q -c \"CREATE TABLE urunler (ad text)\" -c \"INSERT INTO urunler VALUES ('Çeyrek altın, gümüş küpe')\"\n  psql -d $db -Atc \"SELECT rpad(current_database(), 9) || ad || ' | ' || length(ad) || ' karakter, ' || octet_length(ad) || ' bayt' FROM urunler\"\ndone",
+      "output": "postgres Çeyrek altın, gümüş küpe | 24 karakter, 30 bayt\neski     Çeyrek altın, gümüş küpe | 24 karakter, 24 bayt",
+      "exitCode": 0
+    },
+    "23.3/euro": {
+      "kind": "shell",
+      "command": "export PGCLIENTENCODING=UTF8\npsql -d eski -c \"INSERT INTO urunler VALUES ('Fiyat: 100 €')\"\nexit 1",
+      "output": "ERROR:  character with byte sequence 0xe2 0x82 0xac in encoding \"UTF8\" has no equivalent in encoding \"LATIN5\"",
+      "exitCode": 1
+    },
+    "23.3/sql-ascii": {
+      "kind": "shell",
+      "command": "psql -d ham -q -c \"CREATE TABLE urunler (ad text)\" -c \"INSERT INTO urunler VALUES ('gümüş')\" -c \"INSERT INTO urunler VALUES (E'g\\xfcm\\xfc\\xfe')\"\npsql -d ham -c \"SELECT length(ad), octet_length(ad), upper(ad) = 'GÜMÜŞ' AS buyuk_harf_dogru, encode(ad::bytea, 'hex') AS baytlar FROM urunler\"",
+      "output": " length | octet_length | buyuk_harf_dogru |     baytlar      \n--------+--------------+------------------+------------------\n      8 |            8 | f                | 67c3bc6dc3bcc59f\n      5 |            5 | f                | 67fc6dfcfe\n(2 rows)",
+      "exitCode": 0
+    },
+    "23.3/yanlis-istemci": {
+      "kind": "shell",
+      "command": "psql -d eski -Atc \"SHOW client_encoding\"\npsql -d eski -q -c \"INSERT INTO urunler VALUES ('Çeyrek altın, gümüş küpe')\"\npsql -d eski -Atc \"SELECT length(ad) || ' karakter, ' || octet_length(ad) || ' bayt' FROM urunler ORDER BY ctid\"\nPGCLIENTENCODING=UTF8 psql -d eski -Atc \"SELECT ad FROM urunler ORDER BY ctid\"",
+      "output": "LATIN5\n24 karakter, 24 bayt\n30 karakter, 30 bayt\nÇeyrek altın, gümüş küpe\nÃeyrek altÄ±n, gÃ¼mÃ¼Å kÃ¼pe",
+      "exitCode": 0
+    },
+    "23.3/gecersiz": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT E'g\\xfcm\\xfc\\xfe'\"\nexit 1",
+      "output": "ERROR:  invalid byte sequence for encoding \"UTF8\": 0xfc",
+      "exitCode": 1
+    },
+    "23.3/istemci": {
+      "kind": "shell",
+      "command": "export PGCLIENTENCODING=UTF8\npsql -d eski -c \"SET client_encoding TO 'LATIN5'\" -c \"SHOW client_encoding\"\npsql -c \"SELECT octet_length(convert_to('gümüş', 'LATIN5')) AS latin5_bayt, octet_length(convert_to('gümüş', 'UTF8')) AS utf8_bayt\"\npsql -Atc \"SELECT count(*) FROM pg_conversion WHERE pg_encoding_to_char(conforencoding) = 'LATIN5' OR pg_encoding_to_char(contoencoding) = 'LATIN5'\"",
+      "output": "SET\n client_encoding \n-----------------\n LATIN5\n(1 row)\n\n latin5_bayt | utf8_bayt \n-------------+-----------\n           5 |         8\n(1 row)\n\n2",
+      "exitCode": 0
+    },
     "24.1.2/kur": {
       "kind": "shell",
       "command": "initdb -D /srv/kargo/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kargo/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/kargo/veri/postgresql.conf\npg_ctl -D /srv/kargo/veri -l /srv/kargo/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE kargo\"\npsql -d kargo -q -c \"CREATE TABLE gonderiler (id int PRIMARY KEY, il text, durum text, agirlik numeric)\" -c \"INSERT INTO gonderiler SELECT g, 'İzmir', 'yolda', 2.5 FROM generate_series(1, 100000) g\"\npsql -d kargo -c \"VACUUM gonderiler\" -c \"SELECT pg_size_pretty(pg_relation_size('gonderiler')) AS tablo\"",
@@ -14821,6 +15103,288 @@
       "output": "backend_xmin dolu: true\nDELETE 2500\ntuples: 0 removed, 5000 remain, 2500 are dead but not yet removable\nBEGIN\n once \n------\n 5000\n(1 row)\n\n pg_sleep \n----------\n \n(1 row)\n\n sonra \n-------\n  5000\n(1 row)\n\nCOMMIT",
       "exitCode": 0
     },
+    "27.1/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/sayfa/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/sayfa/veri/postgresql.conf\necho \"cluster_name = 'kitapci'\" >> /srv/sayfa/veri/postgresql.conf\npg_ctl -D /srv/sayfa/veri -l /srv/sayfa/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE sayfa\"\npsql -d sayfa -q -c \"CREATE TABLE stok (isbn text PRIMARY KEY, adet int)\" -c \"INSERT INTO stok VALUES ('978-975-0', 3)\"\nps -o args= --ppid \"$(head -1 /srv/sayfa/veri/postmaster.pid)\" | sort\nps -o args= -p \"$(head -1 /srv/sayfa/veri/postmaster.pid)\"",
+      "output": "postgres: kitapci: autovacuum launcher \npostgres: kitapci: background writer \npostgres: kitapci: checkpointer \npostgres: kitapci: io worker 0\npostgres: kitapci: io worker 1\npostgres: kitapci: logical replication launcher \npostgres: kitapci: walwriter \n/usr/lib/postgresql/19/bin/postgres -D /srv/sayfa/veri",
+      "exitCode": 0
+    },
+    "27.1/oturumlar": {
+      "kind": "shell",
+      "command": "(echo \"BEGIN; UPDATE stok SET adet = adet - 1;\"; sleep 4; echo \"COMMIT;\") | psql -d sayfa > /dev/null 2>&1 &\nsleep 1\npsql -d sayfa -c \"UPDATE stok SET adet = 10\" > /dev/null 2>&1 &\npsql -d sayfa -c \"SELECT pg_sleep(3)\" > /dev/null 2>&1 &\nsleep 1\nps -o args= --ppid \"$(head -1 /srv/sayfa/veri/postmaster.pid)\" | grep 'sayfa \\[local\\]' | sort\nwait",
+      "output": "postgres: kitapci: postgres sayfa [local] SELECT\npostgres: kitapci: postgres sayfa [local] UPDATE waiting\npostgres: kitapci: postgres sayfa [local] idle in transaction",
+      "exitCode": 0
+    },
+    "27.2.14/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/market/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/market/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/market/veri/postgresql.conf\necho \"shared_buffers = '16MB'\" >> /srv/market/veri/postgresql.conf\necho \"max_parallel_workers_per_gather = 0\" >> /srv/market/veri/postgresql.conf\necho \"track_io_timing = on\" >> /srv/market/veri/postgresql.conf\npg_ctl -D /srv/market/veri -l /srv/market/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE market\"\npsql -d market -q -c \"CREATE TABLE urunler (id int PRIMARY KEY, ad text, fiyat numeric)\" -c \"INSERT INTO urunler SELECT g, 'Ürün ' || g, 10 FROM generate_series(1, 50000) g\" -c \"CREATE TABLE satislar (id int, urun_id int, tutar numeric, aciklama text)\" -c \"INSERT INTO satislar SELECT g, g % 50000 + 1, 25, repeat('x', 100) FROM generate_series(1, 400000) g\" -c \"VACUUM ANALYZE\"\npg_ctl -D /srv/market/veri restart -m fast -l /srv/market/veri.log > /dev/null\npsql -d market -c \"SELECT relname, pg_size_pretty(pg_relation_size(oid)) AS boyut, relpages FROM pg_class WHERE relname IN ('urunler', 'satislar') ORDER BY 1 DESC\"",
+      "output": " relname  |  boyut  | relpages \n----------+---------+----------\n urunler  | 2552 kB |      319\n satislar | 57 MB   |     7273\n(2 rows)",
+      "exitCode": 0
+    },
+    "27.2.14/kucuk": {
+      "kind": "shell",
+      "command": "psql -q -c \"SELECT pg_stat_reset_shared('io')\" > /dev/null\npsql -d market -c \"SELECT count(*) FROM urunler\" -c \"SELECT count(*) FROM urunler\" -c \"SELECT count(*) FROM urunler\" > /dev/null\npsql -d market -c \"SELECT context, reads AS okuma_islemi, round(read_bytes / 8192 / p, 1) AS okunan_sayfa, round(hits / p, 1) AS isabet FROM pg_stat_io, (SELECT relpages::numeric AS p FROM pg_class WHERE relname = 'urunler') s WHERE backend_type = 'client backend' AND object = 'relation' AND reads + hits > 0 ORDER BY 1\"",
+      "output": " context | okuma_islemi | okunan_sayfa | isabet \n---------+--------------+--------------+--------\n normal  |          136 |          1.1 |    2.7\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.14/buyuk": {
+      "kind": "shell",
+      "command": "psql -q -c \"SELECT pg_stat_reset_shared('io')\" > /dev/null\npsql -d market -c \"SELECT count(*) FROM satislar\" -c \"SELECT count(*) FROM satislar\" > /dev/null\npsql -d market -c \"SELECT context, reads AS okuma_islemi, round(read_bytes / 8192 / p, 1) AS okunan_sayfa, round(hits / p, 1) AS isabet, round(reuses / p, 1) AS yeniden_kullanim FROM pg_stat_io, (SELECT relpages::numeric AS p FROM pg_class WHERE relname = 'satislar') s WHERE backend_type = 'client backend' AND object = 'relation' AND reads + hits > 0 ORDER BY 1\"",
+      "output": " context  | okuma_islemi | okunan_sayfa | isabet | yeniden_kullanim \n----------+--------------+--------------+--------+------------------\n bulkread |         4841 |          2.0 |    0.0 |              2.0\n normal   |            0 |          0.0 |    0.0 |                 \n(2 rows)",
+      "exitCode": 0
+    },
+    "27.2.14/yazma": {
+      "kind": "shell",
+      "command": "psql -q -c \"SELECT pg_stat_reset_shared('io')\" > /dev/null\npsql -d market -c \"UPDATE satislar SET tutar = tutar + 1\"\npsql -c \"SELECT context, writes > 0 AS kendisi_yazdi, evictions > 0 AS tampon_bosaltti FROM pg_stat_io WHERE backend_type = 'client backend' AND object = 'relation' AND context = 'normal'\"",
+      "output": "UPDATE 400000\n context | kendisi_yazdi | tampon_bosaltti \n---------+---------------+-----------------\n normal  | t             | t\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.19/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/defter/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/defter/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/defter/veri/postgresql.conf\npg_ctl -D /srv/defter/veri -l /srv/defter/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE defter\"\npsql -d defter -q -c \"CREATE TABLE hesaplar (id int PRIMARY KEY, bakiye numeric)\" -c \"INSERT INTO hesaplar SELECT g, 1000 FROM generate_series(1, 100000) g\"\npsql -c \"SELECT datid, datname, numbackends FROM pg_stat_database ORDER BY datid\"",
+      "output": " datid |  datname  | numbackends \n-------+-----------+-------------\n     0 |           |           0\n     1 | template1 |           0\n     4 | template0 |           0\n     5 | postgres  |           1\n 16384 | defter    |           0\n(5 rows)",
+      "exitCode": 0
+    },
+    "27.2.19/islemler": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"SELECT pg_stat_reset()\" > /dev/null\nfor i in 1 2 3 4 5; do psql -d defter -q -c \"UPDATE hesaplar SET bakiye = bakiye + 1 WHERE id = $i\"; done\npsql -d defter -c \"BEGIN\" -c \"UPDATE hesaplar SET bakiye = 0\" -c \"ROLLBACK\" > /dev/null\npsql -d defter -c \"SELECT 1 / 0\" 2>&1\npsql -d defter -c \"SELECT xact_commit >= 5 AS bes_commit_var, xact_rollback, tup_updated FROM pg_stat_database WHERE datname = 'defter'\"",
+      "output": "ERROR:  division by zero\n bes_commit_var | xact_rollback | tup_updated \n----------------+---------------+-------------\n t              |             2 |      100005\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.19/isabet": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/defter/veri restart -m fast -l /srv/defter/veri.log > /dev/null\npsql -d defter -c \"SELECT count(*) FROM hesaplar\" -c \"SELECT count(*) FROM hesaplar\" > /dev/null\npsql -d defter -c \"SELECT blks_read > 0 AS diskten, blks_hit > blks_read AS bellekten_fazla, round(100.0 * blks_hit / (blks_hit + blks_read)) > 90 AS oran_90_ustu FROM pg_stat_database WHERE datname = 'defter'\"",
+      "output": " diskten | bellekten_fazla | oran_90_ustu \n---------+-----------------+--------------\n t       | t               | t\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.19/gecici": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"SELECT pg_stat_reset()\" > /dev/null\npsql -d defter -c \"SET work_mem = '64kB'\" -c \"SELECT id FROM hesaplar ORDER BY bakiye DESC, id OFFSET 99999\"\npsql -d defter -c \"SELECT temp_files, temp_bytes > 0 AS diske_yazdi FROM pg_stat_database WHERE datname = 'defter'\"",
+      "output": "SET\n   id   \n--------\n 100000\n(1 row)\n\n temp_files | diske_yazdi \n------------+-------------\n          1 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.19/kilitlenme": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"SELECT pg_stat_reset()\" > /dev/null\n(echo \"SET deadlock_timeout = '10s';\"; echo \"BEGIN;\"; echo \"UPDATE hesaplar SET bakiye = bakiye - 100 WHERE id = 1;\"; sleep 2; echo \"UPDATE hesaplar SET bakiye = bakiye + 100 WHERE id = 2;\"; echo \"COMMIT;\") | psql -d defter -q > /dev/null 2>&1 &\nsleep 1\npsql -d defter -c \"BEGIN\" -c \"UPDATE hesaplar SET bakiye = bakiye - 50 WHERE id = 2\" -c \"SELECT pg_sleep(2)\" -c \"UPDATE hesaplar SET bakiye = bakiye + 50 WHERE id = 1\" -c \"COMMIT\" 2>&1 | grep -E '^(ERROR|DETAIL|HINT)' | sed -E 's/[Pp]rocess [0-9]+/process …/g; s/transaction [0-9]+/transaction …/g; s/relation [0-9]+/relation …/g; s/database [0-9]+/database …/g'\nwait\npsql -d defter -c \"SELECT deadlocks FROM pg_stat_database WHERE datname = 'defter'\"\nexit 1",
+      "output": "ERROR:  deadlock detected\nDETAIL:  process … waits for ShareLock on transaction …; blocked by process ….\nHINT:  See server log for query details.\n deadlocks \n-----------\n         1\n(1 row)",
+      "exitCode": 1
+    },
+    "27.2.19/oturumlar": {
+      "kind": "shell",
+      "command": "psql -d defter -q -c \"SELECT pg_stat_reset()\" > /dev/null\nPGAPPNAME=unutulan psql -d defter -c \"SELECT pg_sleep(30)\" > /dev/null 2>&1 &\nuntil [ \"$(psql -Atc \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'unutulan'\")\" = 1 ]; do sleep 0.2; done\npsql -Atc \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'unutulan'\"\nwait\n(echo \"SET idle_session_timeout = '1s';\"; sleep 2; echo \"SELECT 1;\") | psql -d defter -q > /dev/null 2>&1\npsql -d defter -c \"SELECT sessions_killed, sessions_fatal, sessions_abandoned FROM pg_stat_database WHERE datname = 'defter'\"",
+      "output": "t\n sessions_killed | sessions_fatal | sessions_abandoned \n-----------------+----------------+--------------------\n               1 |              1 |                  0\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/cuzdan/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/cuzdan/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/cuzdan/veri/postgresql.conf\npg_ctl -D /srv/cuzdan/veri -l /srv/cuzdan/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE cuzdan\"\npsql -d cuzdan -q -c \"CREATE TABLE odemeler (id serial PRIMARY KEY, tutar numeric)\"\npsql -c \"SELECT name, setting FROM pg_settings WHERE name LIKE 'track%' OR name = 'stats_fetch_consistency' ORDER BY name\"",
+      "output": "           name            | setting \n---------------------------+---------\n stats_fetch_consistency   | cache\n track_activities          | on\n track_activity_query_size | 1024\n track_commit_timestamp    | off\n track_cost_delay_timing   | off\n track_counts              | on\n track_functions           | none\n track_io_timing           | off\n track_wal_io_timing       | off\n(9 rows)",
+      "exitCode": 0
+    },
+    "27.2.2/islem": {
+      "kind": "shell",
+      "command": "psql -d cuzdan -c \"BEGIN\" -c \"INSERT INTO odemeler (tutar) SELECT 10 FROM generate_series(1, 100)\" -c \"SELECT n_tup_ins AS islemde FROM pg_stat_xact_user_tables WHERE relname = 'odemeler'\" -c \"SELECT n_tup_ins AS genel FROM pg_stat_user_tables WHERE relname = 'odemeler'\" -c \"COMMIT\"\npsql -d cuzdan -c \"SELECT n_tup_ins AS genel FROM pg_stat_user_tables WHERE relname = 'odemeler'\"",
+      "output": "BEGIN\nINSERT 0 100\n islemde \n---------\n     100\n(1 row)\n\n genel \n-------\n     0\n(1 row)\n\nCOMMIT\n genel \n-------\n   100\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.2/onbellek": {
+      "kind": "shell",
+      "command": "(echo \"BEGIN;\"; echo \"SELECT n_tup_ins AS ilk FROM pg_stat_user_tables WHERE relname = 'odemeler';\"; sleep 2; echo \"SELECT n_tup_ins AS ikinci FROM pg_stat_user_tables WHERE relname = 'odemeler';\"; echo \"SELECT pg_stat_clear_snapshot();\"; echo \"SELECT n_tup_ins AS temizledikten_sonra FROM pg_stat_user_tables WHERE relname = 'odemeler';\"; echo \"COMMIT;\") | psql -d cuzdan > /srv/cuzdan/okuma.txt 2>&1 &\nsleep 1\npsql -d cuzdan -c \"INSERT INTO odemeler (tutar) SELECT 20 FROM generate_series(1, 50)\"\nwait\ncat /srv/cuzdan/okuma.txt",
+      "output": "INSERT 0 50\nBEGIN\n ilk \n-----\n 100\n(1 row)\n\n ikinci \n--------\n    100\n(1 row)\n\n pg_stat_clear_snapshot \n------------------------\n \n(1 row)\n\n temizledikten_sonra \n---------------------\n                 150\n(1 row)\n\nCOMMIT",
+      "exitCode": 0
+    },
+    "27.2.2/sifirla": {
+      "kind": "shell",
+      "command": "psql -d cuzdan -c \"SELECT pg_stat_reset_single_table_counters('odemeler'::regclass)\"\npsql -d cuzdan -c \"SELECT n_tup_ins, stats_reset IS NOT NULL AS sifirlandi FROM pg_stat_user_tables WHERE relname = 'odemeler'\"",
+      "output": " pg_stat_reset_single_table_counters \n-------------------------------------\n \n(1 row)\n\n n_tup_ins | sifirlandi \n-----------+------------\n         0 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.2/yeniden": {
+      "kind": "shell",
+      "command": "psql -d cuzdan -q -c \"INSERT INTO odemeler (tutar) SELECT 30 FROM generate_series(1, 70)\"\npg_ctl -D /srv/cuzdan/veri restart -m fast -l /srv/cuzdan/veri.log > /dev/null\npsql -d cuzdan -c \"SELECT n_tup_ins AS temiz_yeniden_baslatma FROM pg_stat_user_tables WHERE relname = 'odemeler'\"\npg_ctl -D /srv/cuzdan/veri stop -m immediate > /dev/null\npg_ctl -D /srv/cuzdan/veri start -l /srv/cuzdan/veri.log > /dev/null\npsql -d cuzdan -c \"SELECT n_tup_ins AS cokmeden_sonra FROM pg_stat_user_tables WHERE relname = 'odemeler'\"\npsql -d cuzdan -c \"SELECT count(*) AS satirlar FROM odemeler\"",
+      "output": " temiz_yeniden_baslatma \n------------------------\n                     70\n(1 row)\n\n cokmeden_sonra \n----------------\n              0\n(1 row)\n\n satirlar \n----------\n      220\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.21/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/patili/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/patili/veri/postgresql.conf\necho \"autovacuum = off\" >> /srv/patili/veri/postgresql.conf\npg_ctl -D /srv/patili/veri -l /srv/patili/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE patili\"\npsql -d patili -q -c \"CREATE TABLE hayvanlar (id int PRIMARY KEY, sahip_id int, tur text, renk text, kilo numeric) WITH (fillfactor = 90)\" -c \"INSERT INTO hayvanlar SELECT g, g % 5000, CASE WHEN g % 2 = 0 THEN 'kedi' ELSE 'köpek' END, 'kahverengi', 4 FROM generate_series(1, 50000) g\" -c \"CREATE INDEX hayvanlar_sahip_idx ON hayvanlar (sahip_id)\" -c \"CREATE INDEX hayvanlar_renk_idx ON hayvanlar (renk)\" -c \"VACUUM ANALYZE hayvanlar\"\npsql -d patili -q -c \"SELECT pg_stat_reset()\" > /dev/null",
+      "output": "",
+      "exitCode": 0
+    },
+    "27.2.21/taramalar": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"SELECT tur FROM hayvanlar WHERE id = 42\" -c \"SELECT count(*) FROM hayvanlar WHERE sahip_id = 7\" -c \"SELECT count(*) FROM hayvanlar WHERE tur = 'kedi'\" > /dev/null\npsql -d patili -c \"SELECT seq_scan, seq_tup_read, idx_scan, idx_tup_fetch, last_seq_scan IS NOT NULL AS son_tarama_var FROM pg_stat_user_tables WHERE relname = 'hayvanlar'\"\npsql -d patili -c \"SELECT indexrelname, idx_scan, idx_tup_read, pg_size_pretty(pg_relation_size(indexrelid)) AS boyut FROM pg_stat_user_indexes WHERE relname = 'hayvanlar' ORDER BY indexrelname\"",
+      "output": " seq_scan | seq_tup_read | idx_scan | idx_tup_fetch | son_tarama_var \n----------+--------------+----------+---------------+----------------\n        1 |        50000 |        2 |             1 | t\n(1 row)\n\n    indexrelname     | idx_scan | idx_tup_read |  boyut  \n---------------------+----------+--------------+---------\n hayvanlar_pkey      |        1 |            1 | 1112 kB\n hayvanlar_renk_idx  |        0 |            0 | 360 kB\n hayvanlar_sahip_idx |        1 |           10 | 480 kB\n(3 rows)",
+      "exitCode": 0
+    },
+    "27.2.21/hot": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"UPDATE hayvanlar SET kilo = kilo + 1 WHERE id % 100 = 0\"\npsql -d patili -c \"UPDATE hayvanlar SET sahip_id = sahip_id + 1 WHERE id % 100 = 50\"\npsql -d patili -c \"SELECT n_tup_upd, n_tup_hot_upd, n_tup_newpage_upd, n_dead_tup FROM pg_stat_user_tables WHERE relname = 'hayvanlar'\"",
+      "output": "UPDATE 500\nUPDATE 500\n n_tup_upd | n_tup_hot_upd | n_tup_newpage_upd | n_dead_tup \n-----------+---------------+-------------------+------------\n      1000 |           500 |                 0 |        502\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.21/vakum": {
+      "kind": "shell",
+      "command": "psql -d patili -c \"VACUUM hayvanlar\" -c \"VACUUM hayvanlar\" > /dev/null\npsql -d patili -c \"SELECT vacuum_count, total_vacuum_time > 0 AS sure_var, n_dead_tup FROM pg_stat_user_tables WHERE relname = 'hayvanlar'\"",
+      "output": " vacuum_count | sure_var | n_dead_tup \n--------------+----------+------------\n            2 | t        |          0\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.21/statio": {
+      "kind": "shell",
+      "command": "pg_ctl -D /srv/patili/veri restart -m fast -l /srv/patili/veri.log > /dev/null\npsql -d patili -q -c \"SELECT pg_stat_reset()\" > /dev/null\npsql -d patili -c \"SELECT count(*) FROM hayvanlar WHERE sahip_id = 7\" -c \"SELECT count(*) FROM hayvanlar WHERE sahip_id = 7\" > /dev/null\npsql -d patili -c \"SELECT heap_blks_read, heap_blks_hit, idx_blks_read, idx_blks_hit FROM pg_statio_user_tables WHERE relname = 'hayvanlar'\"",
+      "output": " heap_blks_read | heap_blks_hit | idx_blks_read | idx_blks_hit \n----------------+---------------+---------------+--------------\n              1 |             1 |             5 |            2\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kargo/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/kargo/veri/postgresql.conf\necho \"compute_query_id = on\" >> /srv/kargo/veri/postgresql.conf\npg_ctl -D /srv/kargo/veri -l /srv/kargo/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE kargo\"\npsql -d kargo -q -c \"CREATE TABLE gonderiler (id int PRIMARY KEY, durum text)\" -c \"INSERT INTO gonderiler VALUES (1, 'yolda')\"\npsql -c \"SELECT backend_type, count(*) FROM pg_stat_activity GROUP BY 1 ORDER BY 1\"",
+      "output": "         backend_type         | count \n------------------------------+-------\n autovacuum launcher          |     1\n background writer            |     1\n checkpointer                 |     1\n client backend               |     1\n io worker                    |     2\n logical replication launcher |     1\n walwriter                    |     1\n(7 rows)",
+      "exitCode": 0
+    },
+    "27.2.3/oturumlar": {
+      "kind": "shell",
+      "command": "(echo \"BEGIN; UPDATE gonderiler SET durum = 'dağıtımda' WHERE id = 1;\"; sleep 5; echo \"COMMIT;\") | PGAPPNAME=sube psql -d kargo > /dev/null 2>&1 &\nsleep 1\nPGAPPNAME=kurye psql -d kargo -c \"UPDATE gonderiler SET durum = 'teslim' WHERE id = 1\" > /dev/null 2>&1 &\nPGAPPNAME=rapor psql -d kargo -c \"SELECT pg_sleep(4)\" > /dev/null 2>&1 &\nsleep 1\npsql -d kargo -c \"SELECT application_name, state, wait_event_type, wait_event, query FROM pg_stat_activity WHERE datname = 'kargo' AND pid <> pg_backend_pid() ORDER BY application_name\"\npsql -d kargo -c \"SELECT a.application_name AS bekleyen, b.application_name AS engelleyen FROM pg_stat_activity a JOIN pg_stat_activity b ON b.pid = ANY (pg_blocking_pids(a.pid)) WHERE a.datname = 'kargo'\"\npsql -d kargo -c \"SELECT application_name, xact_start IS NOT NULL AS islem_acik, backend_xid IS NOT NULL AS xid_var, backend_xmin IS NOT NULL AS xmin_var, query_id IS NOT NULL AS query_id_var FROM pg_stat_activity WHERE datname = 'kargo' AND pid <> pg_backend_pid() ORDER BY application_name\"\nwait",
+      "output": " application_name |        state        | wait_event_type |  wait_event   |                          query                          \n------------------+---------------------+-----------------+---------------+---------------------------------------------------------\n kurye            | active              | Lock            | transactionid | UPDATE gonderiler SET durum = 'teslim' WHERE id = 1\n rapor            | active              | Timeout         | PgSleep       | SELECT pg_sleep(4)\n sube             | idle in transaction | Client          | ClientRead    | UPDATE gonderiler SET durum = 'dağıtımda' WHERE id = 1;\n(3 rows)\n\n bekleyen | engelleyen \n----------+------------\n kurye    | sube\n(1 row)\n\n application_name | islem_acik | xid_var | xmin_var | query_id_var \n------------------+------------+---------+----------+--------------\n kurye            | t          | t       | t        | t\n rapor            | t          | f       | t        | t\n sube             | t          | t       | f        | t\n(3 rows)",
+      "exitCode": 0
+    },
+    "27.2.3/zaman-asimi": {
+      "kind": "shell",
+      "command": "(echo \"SET idle_in_transaction_session_timeout = '2s';\"; echo \"BEGIN;\"; echo \"SELECT durum FROM gonderiler WHERE id = 1;\"; sleep 4; echo \"SELECT 'hâlâ burada';\") | psql -d kargo 2>&1",
+      "output": "SET\nBEGIN\n durum  \n--------\n teslim\n(1 row)\n\nFATAL:  terminating connection due to idle-in-transaction timeout\nserver closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.\nconnection to server was lost",
+      "exitCode": 2
+    },
+    "27.2.7/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/sifa/birincil > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/sifa/birincil/postgresql.conf\npg_ctl -D /srv/sifa/birincil -l /srv/sifa/birincil.log start > /dev/null\npsql -q -c \"CREATE DATABASE sifa\"\npsql -d sifa -q -c \"CREATE TABLE randevular (id int PRIMARY KEY, hasta text)\"\npg_basebackup -D /srv/sifa/replika -R -c fast\npg_ctl -D /srv/sifa/replika -o \"-p 5433\" -l /srv/sifa/replika.log start -w > /dev/null\nuntil [ \"$(psql -Atc \"SELECT state FROM pg_stat_replication\")\" = \"streaming\" ]; do sleep 0.2; done\npsql -c \"SELECT count(*) AS birincilde FROM pg_stat_recovery\"\npsql -p 5433 -c \"SELECT count(*) AS replikada FROM pg_stat_recovery\"\npsql -p 5433 -c \"SELECT promote_triggered, last_replayed_tli, replay_end_lsn = last_replayed_end_lsn AS bosta, pause_state FROM pg_stat_recovery\"",
+      "output": " birincilde \n------------\n          0\n(1 row)\n\n replikada \n-----------\n         1\n(1 row)\n\n promote_triggered | last_replayed_tli | bosta | pause_state \n-------------------+-------------------+-------+-------------\n f                 |                 1 | t     | not paused\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.7/uygula": {
+      "kind": "shell",
+      "command": "LSN=$(psql -d sifa -Atc \"INSERT INTO randevular VALUES (1, 'Ayşe Demir') RETURNING pg_current_wal_insert_lsn()\" | head -1)\nuntil [ \"$(psql -p 5433 -Atc \"SELECT last_replayed_end_lsn >= '$LSN' FROM pg_stat_recovery\")\" = t ]; do sleep 0.2; done\npsql -p 5433 -c \"SELECT last_replayed_end_lsn = pg_last_wal_replay_lsn() AS ayni_lsn, recovery_last_xact_time = pg_last_xact_replay_timestamp() AS ayni_zaman, now() - recovery_last_xact_time < interval '1 minute' AS yeni FROM pg_stat_recovery\"\npsql -p 5433 -d sifa -c \"SELECT * FROM randevular\"",
+      "output": " ayni_lsn | ayni_zaman | yeni \n----------+------------+------\n t        | t          | t\n(1 row)\n\n id |   hasta    \n----+------------\n  1 | Ayşe Demir\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.7/duraklat": {
+      "kind": "shell",
+      "command": "psql -p 5433 -c \"SELECT pg_wal_replay_pause()\" > /dev/null\nuntil [ \"$(psql -p 5433 -Atc \"SELECT pause_state FROM pg_stat_recovery\")\" = paused ]; do sleep 0.2; done\nLSN=$(psql -d sifa -Atc \"INSERT INTO randevular VALUES (2, 'Can Öztürk') RETURNING pg_current_wal_insert_lsn()\" | head -1)\nuntil [ \"$(psql -p 5433 -Atc \"SELECT pg_last_wal_receive_lsn() >= '$LSN'\")\" = t ]; do sleep 0.2; done\npsql -p 5433 -c \"SELECT pause_state, pg_last_wal_receive_lsn() > last_replayed_end_lsn AS alinmis_uygulanmamis FROM pg_stat_recovery\"\npsql -p 5433 -d sifa -c \"SELECT count(*) FROM randevular\"",
+      "output": " pause_state | alinmis_uygulanmamis \n-------------+----------------------\n paused      | t\n(1 row)\n\n count \n-------\n     1\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.7/devam": {
+      "kind": "shell",
+      "command": "LSN=$(psql -Atc \"SELECT pg_current_wal_lsn()\")\npsql -p 5433 -c \"SELECT pg_wal_replay_resume()\" > /dev/null\nuntil [ \"$(psql -p 5433 -Atc \"SELECT last_replayed_end_lsn >= '$LSN' FROM pg_stat_recovery\")\" = t ]; do sleep 0.2; done\npsql -p 5433 -c \"SELECT pause_state FROM pg_stat_recovery\"\npsql -p 5433 -d sifa -c \"SELECT count(*) FROM randevular\"",
+      "output": " pause_state \n-------------\n not paused\n(1 row)\n\n count \n-------\n     2\n(1 row)",
+      "exitCode": 0
+    },
+    "27.2.7/promote": {
+      "kind": "shell",
+      "command": "psql -p 5433 -c \"SELECT pg_promote()\"\npsql -p 5433 -c \"SELECT pg_is_in_recovery(), (SELECT count(*) FROM pg_stat_recovery) AS satir\"",
+      "output": " pg_promote \n------------\n t\n(1 row)\n\n pg_is_in_recovery | satir \n-------------------+-------\n f                 |     0\n(1 row)",
+      "exitCode": 0
+    },
+    "27.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/otel/veri > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/otel/veri/postgresql.conf\npg_ctl -D /srv/otel/veri -l /srv/otel/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE otel\"\npsql -d otel -q -c \"CREATE TABLE odalar (no int PRIMARY KEY, durum text)\" -c \"INSERT INTO odalar SELECT g, 'boş' FROM generate_series(101, 120) g\"\npsql -c \"SHOW deadlock_timeout\" -c \"SHOW log_lock_waits\"\npsql -d otel -c \"BEGIN\" -c \"SELECT * FROM odalar WHERE no = 101\" -c \"SELECT locktype, relation::regclass AS nesne, mode, granted FROM pg_locks WHERE pid = pg_backend_pid() ORDER BY 1, 2\" -c \"COMMIT\"",
+      "output": " deadlock_timeout \n------------------\n 1s\n(1 row)\n\n log_lock_waits \n----------------\n on\n(1 row)\n\nBEGIN\n no  | durum \n-----+-------\n 101 | boş\n(1 row)\n\n  locktype  |    nesne    |      mode       | granted \n------------+-------------+-----------------+---------\n relation   | pg_locks    | AccessShareLock | t\n relation   | odalar      | AccessShareLock | t\n relation   | odalar_pkey | AccessShareLock | t\n virtualxid |             | ExclusiveLock   | t\n(4 rows)\n\nCOMMIT",
+      "exitCode": 0
+    },
+    "27.3/kuyruk": {
+      "kind": "shell",
+      "command": "psql -q -c \"SELECT pg_stat_reset_shared('lock')\" > /dev/null\n(echo \"BEGIN; UPDATE odalar SET durum = 'dolu' WHERE no = 101;\"; sleep 5; echo \"COMMIT;\") | PGAPPNAME=resepsiyon psql -d otel -q > /dev/null 2>&1 &\nsleep 1\nPGAPPNAME=temizlik psql -d otel -c \"UPDATE odalar SET durum = 'temizleniyor' WHERE no = 101\" > /dev/null 2>&1 &\nsleep 0.5\nPGAPPNAME=gelistirici psql -d otel -c \"ALTER TABLE odalar ADD COLUMN notlar text\" > /dev/null 2>&1 &\nsleep 0.5\nPGAPPNAME=rapor psql -d otel -c \"SELECT count(*) FROM odalar\" > /dev/null 2>&1 &\nsleep 1\npsql -d otel -c \"SELECT a.application_name, l.locktype, l.mode, l.granted FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted ORDER BY a.application_name\"\npsql -d otel -c \"SELECT a.application_name AS bekleyen, string_agg(b.application_name, ', ' ORDER BY b.application_name) AS engelleyenler FROM pg_stat_activity a JOIN pg_stat_activity b ON b.pid = ANY (pg_blocking_pids(a.pid)) WHERE a.datname = 'otel' GROUP BY 1 ORDER BY 1\"\nwait",
+      "output": " application_name |   locktype    |        mode         | granted \n------------------+---------------+---------------------+---------\n gelistirici      | relation      | AccessExclusiveLock | f\n rapor            | relation      | AccessShareLock     | f\n temizlik         | transactionid | ShareLock           | f\n(3 rows)\n\n  bekleyen   |    engelleyenler     \n-------------+----------------------\n gelistirici | resepsiyon, temizlik\n rapor       | gelistirici\n temizlik    | resepsiyon\n(3 rows)",
+      "exitCode": 0
+    },
+    "27.3/log": {
+      "kind": "shell",
+      "command": "grep -m 3 'still waiting for' /srv/otel/veri.log | sed -E 's/process [0-9]+/process …/; s/transaction [0-9]+/transaction …/; s/relation [0-9]+ of database [0-9]+/relation … of database …/; s/ after [0-9.]+ ms/ after … ms/'",
+      "output": "LOG:  process … still waiting for ShareLock on transaction … after … ms\nLOG:  process … still waiting for AccessExclusiveLock on relation … of database … after … ms\nLOG:  process … still waiting for AccessShareLock on relation … of database … after … ms at character 22",
+      "exitCode": 0
+    },
+    "27.3/pg-stat-lock": {
+      "kind": "shell",
+      "command": "psql -c \"SELECT locktype, waits, wait_time > 1000 AS bir_saniyeden_uzun FROM pg_stat_lock WHERE waits > 0 ORDER BY locktype\"",
+      "output": "   locktype    | waits | bir_saniyeden_uzun \n---------------+-------+--------------------\n relation      |     2 | t\n transactionid |     1 | t\n(2 rows)",
+      "exitCode": 0
+    },
+    "27.4/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/asm/veri > /dev/null 2>&1\npg_ctl -D /srv/asm/veri -l /srv/asm/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE asm\"\npsql -d asm -q -c \"CREATE TABLE randevular (id int PRIMARY KEY, hasta_id int, notlar text)\" -c \"INSERT INTO randevular SELECT g, g % 1000, repeat('x', 50) FROM generate_series(1, 1000000) g\" -c \"VACUUM ANALYZE randevular\"\npsql -c \"SELECT viewname FROM pg_views WHERE viewname LIKE 'pg_stat_progress%' ORDER BY 1\"",
+      "output": "           viewname            \n-------------------------------\n pg_stat_progress_analyze\n pg_stat_progress_basebackup\n pg_stat_progress_cluster\n pg_stat_progress_copy\n pg_stat_progress_create_index\n pg_stat_progress_repack\n pg_stat_progress_vacuum\n(7 rows)",
+      "exitCode": 0
+    },
+    "27.4/indeks": {
+      "kind": "shell",
+      "command": "(echo \"BEGIN; UPDATE randevular SET notlar = 'iptal' WHERE id = 1;\"; sleep 3; echo \"COMMIT;\") | PGAPPNAME=kayit psql -d asm -q > /dev/null 2>&1 &\nsleep 0.5\npsql -d asm -c \"CREATE INDEX CONCURRENTLY randevular_hasta_idx ON randevular (hasta_id)\" > /dev/null &\nuntil psql -d asm -Atc \"SELECT 1 FROM pg_stat_progress_create_index WHERE phase LIKE 'waiting%'\" | grep -q 1; do sleep 0.1; done\npsql -d asm -c \"SELECT command, phase, lockers_total, lockers_done, current_locker_pid = (SELECT pid FROM pg_stat_activity WHERE application_name = 'kayit') AS bekledigi_kayit FROM pg_stat_progress_create_index\"\nwait\npsql -d asm -c \"\\di randevular_hasta_idx\" | sed -n '4p' | cut -d'|' -f2,4",
+      "output": "          command          |              phase               | lockers_total | lockers_done | bekledigi_kayit \n---------------------------+----------------------------------+---------------+--------------+-----------------\n CREATE INDEX CONCURRENTLY | waiting for writers before build |             1 |            0 | t\n(1 row)\n\n randevular_hasta_idx | postgres",
+      "exitCode": 0
+    },
+    "27.4/vakum": {
+      "kind": "shell",
+      "command": "psql -d asm -q -c \"DELETE FROM randevular WHERE id % 2 = 0\"\nPGOPTIONS=\"-c vacuum_cost_delay=100 -c vacuum_cost_limit=1\" psql -d asm -c \"VACUUM randevular\" > /dev/null 2>&1 &\nuntil psql -d asm -Atc \"SELECT 1 FROM pg_stat_progress_vacuum WHERE heap_blks_scanned > 0\" | grep -q 1; do sleep 0.1; done\npsql -d asm -c \"SELECT relid::regclass AS tablo, phase, heap_blks_total = (SELECT relpages FROM pg_class WHERE relname = 'randevular') AS tum_tablo, heap_blks_scanned < heap_blks_total AS suruyor, started_by, mode FROM pg_stat_progress_vacuum\"\npsql -d asm -Atc \"SELECT pg_cancel_backend(pid) FROM pg_stat_progress_vacuum\" > /dev/null\nwait",
+      "output": "   tablo    |     phase     | tum_tablo | suruyor | started_by |  mode  \n------------+---------------+-----------+---------+------------+--------\n randevular | scanning heap | t         | t       | manual     | normal\n(1 row)",
+      "exitCode": 0
+    },
+    "27.4/copy": {
+      "kind": "shell",
+      "command": "(echo \"COPY randevular FROM STDIN;\"; seq 2000001 2005000 | awk '{print $1 \"\\t7\\tyeni\"}'; sleep 3; echo '\\.') | psql -d asm -q &\nuntil psql -d asm -Atc \"SELECT 1 FROM pg_stat_progress_copy WHERE tuples_processed > 0\" | grep -q 1; do sleep 0.1; done\npsql -d asm -c \"SELECT relid::regclass AS tablo, command, type, tuples_processed > 0 AS satir_var, bytes_total FROM pg_stat_progress_copy\"\nwait\npsql -d asm -Atc \"SELECT count(*) FROM randevular WHERE id > 2000000\"",
+      "output": "   tablo    |  command  | type | satir_var | bytes_total \n------------+-----------+------+-----------+-------------\n randevular | COPY FROM | PIPE | t         |           0\n(1 row)\n\n5000",
+      "exitCode": 0
+    },
+    "27.4/repack": {
+      "kind": "shell",
+      "command": "psql -d asm -c \"REPACK randevular\" > /dev/null &\nuntil psql -d asm -Atc \"SELECT 1 FROM pg_stat_progress_repack\" | grep -q 1; do sleep 0.05; done\npsql -d asm -c \"SELECT relid::regclass AS tablo, command FROM pg_stat_progress_repack\" -c \"SELECT relid::regclass AS tablo, command FROM pg_stat_progress_cluster\"\nwait",
+      "output": "   tablo    | command \n------------+---------\n randevular | REPACK\n(1 row)\n\n   tablo    |   command   \n------------+-------------\n randevular | VACUUM FULL\n(1 row)",
+      "exitCode": 0
+    },
+    "27.4/yedek": {
+      "kind": "shell",
+      "command": "pg_basebackup -D /srv/asm/yedek -X stream -r 32k &\nuntil psql -Atc \"SELECT 1 FROM pg_stat_progress_basebackup WHERE phase = 'streaming database files'\" | grep -q 1; do sleep 0.1; done\npsql -c \"SELECT phase, backup_total > 0 AS tahmin_var, backup_streamed < backup_total AS suruyor, tablespaces_total, backup_type FROM pg_stat_progress_basebackup\"\nkill %1\nwait",
+      "output": "          phase           | tahmin_var | suruyor | tablespaces_total | backup_type \n--------------------------+------------+---------+-------------------+-------------\n streaming database files | t          | t       |                 1 | full\n(1 row)",
+      "exitCode": 0
+    },
+    "27.6/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kuyum/veri > /dev/null 2>&1\npg_ctl -D /srv/kuyum/veri -l /srv/kuyum/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE kuyum\"\npsql -d kuyum -q -c \"CREATE TABLE urunler (id int PRIMARY KEY, ad text, aciklama text)\" -c \"ALTER TABLE urunler ALTER COLUMN aciklama SET STORAGE EXTERNAL\" -c \"CREATE INDEX urunler_ad_idx ON urunler (ad)\" -c \"INSERT INTO urunler SELECT g, 'bilezik ' || g, repeat('altın ', 600) FROM generate_series(1, 5000) g\"\npsql -d kuyum -c \"SELECT pg_relation_filepath(oid), relpages FROM pg_class WHERE relname = 'urunler'\"\npsql -d kuyum -q -c \"VACUUM ANALYZE urunler\"\npsql -d kuyum -c \"SELECT pg_relation_filepath(oid), relpages FROM pg_class WHERE relname = 'urunler'\"",
+      "output": " pg_relation_filepath | relpages \n----------------------+----------\n base/16384/16385     |        0\n(1 row)\n\n pg_relation_filepath | relpages \n----------------------+----------\n base/16384/16385     |       42\n(1 row)",
+      "exitCode": 0
+    },
+    "27.6/dosya": {
+      "kind": "shell",
+      "command": "cd /srv/kuyum/veri\nDOSYA=$(psql -d kuyum -Atc \"SELECT pg_relation_filepath('urunler')\")\nls -l \"$DOSYA\" | awk '{print $5, $9}'\necho \"$(( $(stat -c %s \"$DOSYA\") / 8192 )) sayfa\"",
+      "output": "344064 base/16384/16385\n42 sayfa",
+      "exitCode": 0
+    },
+    "27.6/toast": {
+      "kind": "shell",
+      "command": "psql -d kuyum -c \"SELECT relname, relpages, pg_relation_size(oid) / 8192 AS dosyadaki_sayfa FROM pg_class, (SELECT reltoastrelid FROM pg_class WHERE relname = 'urunler') AS ss WHERE oid = ss.reltoastrelid OR oid = (SELECT indexrelid FROM pg_index WHERE indrelid = ss.reltoastrelid) ORDER BY relname\"",
+      "output": "       relname        | relpages | dosyadaki_sayfa \n----------------------+----------+-----------------\n pg_toast_16385       |     3334 |            3334\n pg_toast_16385_index |        1 |              43\n(2 rows)",
+      "exitCode": 0
+    },
+    "27.6/indeksler": {
+      "kind": "shell",
+      "command": "psql -d kuyum -c \"SELECT c2.relname, c2.relpages FROM pg_class c, pg_class c2, pg_index i WHERE c.relname = 'urunler' AND c.oid = i.indrelid AND c2.oid = i.indexrelid ORDER BY c2.relname\"",
+      "output": "    relname     | relpages \n----------------+----------\n urunler_ad_idx |       34\n urunler_pkey   |       16\n(2 rows)",
+      "exitCode": 0
+    },
+    "27.6/en-buyuk": {
+      "kind": "shell",
+      "command": "psql -d kuyum -c \"SELECT relname, relkind, relpages FROM pg_class ORDER BY relpages DESC LIMIT 5\"",
+      "output": "    relname     | relkind | relpages \n----------------+---------+----------\n pg_toast_16385 | t       |     3334\n pg_proc        | r       |      101\n pg_attribute   | r       |       67\n pg_toast_2618  | t       |       56\n pg_description | r       |       46\n(5 rows)",
+      "exitCode": 0
+    },
+    "27.6/fonksiyonlar": {
+      "kind": "shell",
+      "command": "psql -d kuyum -c \"SELECT pg_size_pretty(pg_relation_size('urunler')) AS ana_dosya, pg_size_pretty(pg_table_size('urunler')) AS tablo, pg_size_pretty(pg_indexes_size('urunler')) AS indeksler, pg_size_pretty(pg_total_relation_size('urunler')) AS toplam\"\npsql -d kuyum -c \"SELECT pg_total_relation_size('urunler') = pg_table_size('urunler') + pg_indexes_size('urunler') AS toplam_tutuyor\"\npsql -d kuyum -c \"SELECT datname, pg_size_pretty(pg_database_size(datname)) AS boyut FROM pg_database WHERE datname = 'kuyum'\"",
+      "output": " ana_dosya | tablo | indeksler | toplam \n-----------+-------+-----------+--------\n 336 kB    | 27 MB | 400 kB    | 27 MB\n(1 row)\n\n toplam_tutuyor \n----------------\n t\n(1 row)\n\n datname | boyut \n---------+-------\n kuyum   | 35 MB\n(1 row)",
+      "exitCode": 0
+    },
+    "27.6/oid2name": {
+      "kind": "shell",
+      "command": "oid2name -d kuyum -t urunler",
+      "output": "From database \"kuyum\":\n  Filenode  Table Name\n----------------------\n     16385     urunler",
+      "exitCode": 0
+    },
     "28.2/kur": {
       "kind": "shell",
       "command": "initdb -D /srv/noter/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/noter/data/postgresql.conf\npg_ctl -D /srv/noter/data -l /srv/noter/sunucu.log start > /dev/null\npsql -c \"SHOW data_checksums\"\npsql -q -c \"CREATE DATABASE noter\"\npsql -d noter -q <<'SQL'\nCREATE TABLE senetler (no int, belge text);\nINSERT INTO senetler VALUES\n  (1, 'Tapu satış senedi, bedel 1.250.000 TL'),\n  (2, 'Kira sözleşmesi, aylık 18.000 TL'),\n  (3, 'Vekaletname');\nSQL\npsql -d noter -c \"SELECT * FROM senetler\"\npsql -d noter -Atc \"SELECT pg_relation_filepath('senetler')\" | tee /srv/noter/dosya",
@@ -15167,6 +15731,102 @@
       "kind": "shell",
       "command": "psql -p 5433 -d klinik -q -c \"DELETE FROM randevular WHERE id = 8\" -c \"ALTER SUBSCRIPTION randevu_abone ENABLE\"\nuntil [ \"$(psql -p 5433 -d klinik -Atc \"SELECT hasta FROM randevular WHERE id = 8\")\" = \"Kömür\" ]; do sleep 0.2; done\npsql -p 5433 -d klinik -q -c \"DELETE FROM randevular WHERE id IN (1, 2)\"\npsql -d klinik -c \"UPDATE randevular SET saat = '09:15' WHERE id = 1\" -c \"DELETE FROM randevular WHERE id = 2\"\nuntil grep -q 'conflict=delete_missing' /srv/vet/sube.log; do sleep 0.2; done\ngrep -E 'conflict=(update|delete)_missing' /srv/vet/sube.log\npsql -p 5433 -d klinik -c \"SELECT subenabled FROM pg_subscription\"",
       "output": "UPDATE 1\nDELETE 1\nLOG:  conflict detected on relation \"public.randevular\": conflict=update_missing\nLOG:  conflict detected on relation \"public.randevular\": conflict=delete_missing\n subenabled \n------------\n t\n(1 row)",
+      "exitCode": 0
+    },
+    "30.1/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/market/veri > /dev/null 2>&1\necho \"max_parallel_workers_per_gather = 0\" >> /srv/market/veri/postgresql.conf\npg_ctl -D /srv/market/veri -l /srv/market/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE market\"\npsql -d market -q -c \"CREATE TABLE satislar (id int, urun_id int, adet int, fiyat numeric)\" -c \"INSERT INTO satislar SELECT g, g % 500, g % 7 + 1, (g % 1000) / 10.0 FROM generate_series(1, 1000000) g\" -c \"VACUUM ANALYZE satislar\"\npsql -d market -c \"SHOW jit\" -c \"SELECT pg_jit_available()\"\npsql -d market -c \"SET jit = on\" -c \"SELECT pg_jit_available()\"",
+      "output": " jit \n-----\n off\n(1 row)\n\n pg_jit_available \n------------------\n f\n(1 row)\n\nSET\n pg_jit_available \n------------------\n t\n(1 row)",
+      "exitCode": 0
+    },
+    "30.1/jit": {
+      "kind": "shell",
+      "command": "psql -d market -c \"SET jit = on\" -c \"SET jit_above_cost = 10000\" -c \"EXPLAIN (ANALYZE, TIMING OFF, BUFFERS OFF, SUMMARY OFF) SELECT urun_id, sum(adet * fiyat) FROM satislar WHERE adet > 3 GROUP BY urun_id\" | sed -E 's/cost=[0-9.]+\\.\\.[0-9.]+ rows=[0-9]+/cost=… rows=…/'",
+      "output": "SET\nSET\n                                               QUERY PLAN                                               \n--------------------------------------------------------------------------------------------------------\n HashAggregate  (cost=… rows=… width=36) (actual rows=500.00 loops=1)\n   Group Key: urun_id\n   Batches: 1  Memory Usage: 321kB\n   ->  Seq Scan on satislar  (cost=… rows=… width=14) (actual rows=571428.00 loops=1)\n         Filter: (adet > 3)\n         Rows Removed by Filter: 428572\n JIT:\n   Functions: 11\n   Options: Inlining false, Optimization false, Expressions true, Deforming true\n(9 rows)",
+      "exitCode": 0
+    },
+    "30.1/islemler": {
+      "kind": "shell",
+      "command": "for ayar in \"jit_expressions = off\" \"jit_tuple_deforming = off\"; do\n  echo \"== $ayar\"\n  JIT=$(psql -d market -Atc \"SET jit = on\" -c \"SET jit_above_cost = 10000\" -c \"SET $ayar\" -c \"EXPLAIN (ANALYZE, TIMING OFF, BUFFERS OFF) SELECT urun_id, sum(adet * fiyat) FROM satislar WHERE adet > 3 GROUP BY urun_id\" | sed -n '/JIT:/,/Options/p')\n  echo \"${JIT:-(planda JIT bölümü yok)}\"\ndone",
+      "output": "== jit_expressions = off\n(planda JIT bölümü yok)\n== jit_tuple_deforming = off\nJIT:\n  Functions: 5\n  Options: Inlining false, Optimization false, Expressions true, Deforming false",
+      "exitCode": 0
+    },
+    "30.1/inlining": {
+      "kind": "shell",
+      "command": "psql -d market -Atc \"SET jit = on\" -c \"SET jit_above_cost = 10000\" -c \"SET jit_inline_above_cost = 10000\" -c \"SET jit_optimize_above_cost = 10000\" -c \"EXPLAIN (ANALYZE, BUFFERS OFF) SELECT urun_id, sum(adet * fiyat) FROM satislar WHERE adet > 3 GROUP BY urun_id\" | sed -n '/JIT:/,/Timing/p' | sed -E 's/[0-9]+\\.[0-9]+ ms/… ms/g'",
+      "output": "JIT:\n  Functions: 11\n  Options: Inlining true, Optimization true, Expressions true, Deforming true\n  Timing: Generation … ms (Deform … ms), Inlining … ms, Optimization … ms, Emission … ms, Total … ms",
+      "exitCode": 0
+    },
+    "30.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/defter/veri > /dev/null 2>&1\necho \"max_parallel_workers_per_gather = 0\" >> /srv/defter/veri/postgresql.conf\npg_ctl -D /srv/defter/veri -l /srv/defter/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE defter\"\npsql -d defter -q -c \"CREATE TABLE kayitlar (id int PRIMARY KEY, hesap int, tutar numeric)\" -c \"INSERT INTO kayitlar SELECT g, g % 200, (g % 10000) / 100.0 FROM generate_series(1, 1000000) g\" -c \"VACUUM ANALYZE kayitlar\"\npsql -d defter -c \"SELECT name, setting FROM pg_settings WHERE name IN ('jit', 'jit_above_cost', 'jit_inline_above_cost', 'jit_optimize_above_cost') ORDER BY 1\"",
+      "output": "          name           | setting \n-------------------------+---------\n jit                     | off\n jit_above_cost          | 100000\n jit_inline_above_cost   | 500000\n jit_optimize_above_cost | 500000\n(4 rows)",
+      "exitCode": 0
+    },
+    "30.2/varsayilan": {
+      "kind": "shell",
+      "command": "cat > /srv/defter/sorgular.sql <<'SQL'\nSELECT * FROM kayitlar WHERE id = 42\nSELECT sum(tutar) FROM kayitlar\nSELECT hesap, sum(tutar * 1.18), avg(tutar) FROM kayitlar GROUP BY hesap\nSELECT count(*) FROM kayitlar a JOIN kayitlar b ON a.id = b.id + 1 WHERE a.tutar > b.tutar\nSQL\nwhile read -r q; do\n  plan=$(psql -d defter -Atc \"SET jit = on\" -c \"EXPLAIN $q\")\n  maliyet=$(echo \"$plan\" | grep -m1 'cost=' | sed 's/.*cost=[0-9.]*\\.\\.\\([0-9.]*\\).*/\\1/')\n  jit=$(echo \"$plan\" | grep -c 'JIT:')\n  echo \"maliyet $maliyet, JIT bölümü: $jit\"\ndone < /srv/defter/sorgular.sql",
+      "output": "maliyet 8.44, JIT bölümü: 0\nmaliyet 17906.01, JIT bölümü: 0\nmaliyet 25409.00, JIT bölümü: 0\nmaliyet 66427.34, JIT bölümü: 0",
+      "exitCode": 0
+    },
+    "30.2/esikler": {
+      "kind": "shell",
+      "command": "while read -r q; do\n  plan=$(psql -d defter -Atc \"SET jit = on\" -c \"SET jit_above_cost = 10000\" -c \"SET jit_inline_above_cost = 20000\" -c \"SET jit_optimize_above_cost = 50000\" -c \"EXPLAIN $q\")\n  maliyet=$(echo \"$plan\" | grep -m1 'cost=' | sed 's/.*cost=[0-9.]*\\.\\.\\([0-9.]*\\).*/\\1/')\n  secenek=$(echo \"$plan\" | grep 'Options:' | sed 's/ *Options: //')\n  echo \"maliyet $maliyet: ${secenek:-JIT yok}\"\ndone < /srv/defter/sorgular.sql",
+      "output": "maliyet 8.44: JIT yok\nmaliyet 17906.01: Inlining false, Optimization false, Expressions true, Deforming true\nmaliyet 25409.00: Inlining true, Optimization false, Expressions true, Deforming true\nmaliyet 66427.34: Inlining true, Optimization true, Expressions true, Deforming true",
+      "exitCode": 0
+    },
+    "30.2/hazir": {
+      "kind": "shell",
+      "command": "psql -d defter -c \"SET jit = on\" -c \"SET plan_cache_mode = force_generic_plan\" -c \"SET jit_above_cost = 10000\" -c \"PREPARE rapor AS SELECT sum(tutar) FROM kayitlar\" -c \"EXECUTE rapor\" -c \"SET jit_above_cost = 1000000\" -c \"EXPLAIN EXECUTE rapor\" -c \"SET jit = off\" -c \"EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE rapor\"",
+      "output": "SET\nSET\nSET\nPREPARE\n              sum              \n-------------------------------\n 49995000.00000000000000000000\n(1 row)\n\nSET\n                                   QUERY PLAN                                    \n---------------------------------------------------------------------------------\n Aggregate  (cost=17906.00..17906.01 rows=1 width=32)\n   ->  Seq Scan on kayitlar  (cost=0.00..15406.00 rows=1000000 width=6)\n JIT:\n   Functions: 3\n   Options: Inlining false, Optimization false, Expressions true, Deforming true\n(5 rows)\n\nSET\n                                               QUERY PLAN                                                \n---------------------------------------------------------------------------------------------------------\n Aggregate  (cost=17906.00..17906.01 rows=1 width=32) (actual rows=1.00 loops=1)\n   ->  Seq Scan on kayitlar  (cost=0.00..15406.00 rows=1000000 width=6) (actual rows=1000000.00 loops=1)\n(2 rows)",
+      "exitCode": 0
+    },
+    "30.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kargo/veri > /dev/null 2>&1\necho \"max_parallel_workers_per_gather = 0\" >> /srv/kargo/veri/postgresql.conf\npg_ctl -D /srv/kargo/veri -l /srv/kargo/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE kargo\"\npsql -d kargo -q -c \"CREATE TABLE gonderiler (id int, sube int, kg numeric)\" -c \"INSERT INTO gonderiler SELECT g, g % 80, (g % 500) / 10.0 FROM generate_series(1, 500000) g\" -c \"VACUUM ANALYZE gonderiler\"\npsql -c \"SELECT name, setting, context FROM pg_settings WHERE name LIKE 'jit%' ORDER BY 1\"",
+      "output": "          name           | setting |      context      \n-------------------------+---------+-------------------\n jit                     | off     | user\n jit_above_cost          | 100000  | user\n jit_debugging_support   | off     | superuser-backend\n jit_dump_bitcode        | off     | superuser\n jit_expressions         | on      | user\n jit_inline_above_cost   | 500000  | user\n jit_optimize_above_cost | 500000  | user\n jit_profiling_support   | off     | superuser-backend\n jit_provider            | llvmjit | postmaster\n jit_tuple_deforming     | on      | user\n(10 rows)",
+      "exitCode": 0
+    },
+    "30.3/rol": {
+      "kind": "shell",
+      "command": "psql -q -c \"CREATE ROLE analiz LOGIN\" -c \"GRANT pg_read_all_data TO analiz\" -c \"ALTER ROLE analiz SET jit = on\"\npsql -d kargo -Atc \"SELECT 'postgres: ' || current_setting('jit') || ', ' || pg_jit_available()\"\npsql -d kargo -U analiz -Atc \"SELECT 'analiz:   ' || current_setting('jit') || ', ' || pg_jit_available()\"\npsql -c \"SELECT r.rolname, s.setconfig FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole\"",
+      "output": "postgres: off, false\nanaliz:   on, true\n rolname | setconfig \n---------+-----------\n analiz  | {jit=on}\n(1 row)",
+      "exitCode": 0
+    },
+    "30.3/saglayici": {
+      "kind": "shell",
+      "command": "echo \"jit_provider = 'olmayan_jit'\" >> /srv/kargo/veri/postgresql.conf\npg_ctl -D /srv/kargo/veri restart -l /srv/kargo/veri.log > /dev/null\npsql -d kargo -q -c \"SET jit = on\" -c \"SHOW jit_provider\" -c \"SELECT pg_jit_available()\"\necho \"JIT bölümü: $(psql -d kargo -Atc \"SET jit = on\" -c \"SET jit_above_cost = 0\" -c \"EXPLAIN SELECT sube, sum(kg) FROM gonderiler GROUP BY sube\" | grep -c 'JIT:')\"\nsed -i '/olmayan_jit/d' /srv/kargo/veri/postgresql.conf\npg_ctl -D /srv/kargo/veri restart -l /srv/kargo/veri.log > /dev/null\necho \"geri alındıktan sonra: $(psql -d kargo -qAtc \"SET jit = on\" -c \"SELECT pg_jit_available()\")\"",
+      "output": " jit_provider \n--------------\n olmayan_jit\n(1 row)\n\n pg_jit_available \n------------------\n f\n(1 row)\n\nJIT bölümü: 0\ngeri alındıktan sonra: t",
+      "exitCode": 0
+    },
+    "30.3/oturum": {
+      "kind": "shell",
+      "command": "psql -d kargo -c \"SET jit_debugging_support = on\"\nexit 1",
+      "output": "ERROR:  parameter \"jit_debugging_support\" cannot be set after connection start",
+      "exitCode": 1
+    },
+    "30.3/bitcode": {
+      "kind": "shell",
+      "command": "ls /srv/kargo/veri | grep -c '\\.bc$'\npsql -d kargo -q -c \"SET jit = on\" -c \"SET jit_above_cost = 0\" -c \"SET jit_dump_bitcode = on\" -c \"SELECT sube, sum(kg) FROM gonderiler GROUP BY sube\" > /dev/null\nls /srv/kargo/veri | grep '\\.bc$' | sed -E 's/^[0-9]+\\.[0-9]+/PID.N/' | sort",
+      "output": "0\nPID.N.bc\nPID.N.optimized.bc",
+      "exitCode": 0
+    },
+    "30.4/dizin": {
+      "kind": "shell",
+      "command": "LIB=$(pg_config --pkglibdir)\necho \"pkglibdir: $LIB\"\nls \"$LIB/bitcode\" | grep -E '^(postgres|pg_trgm|cube|hstore)(\\.index\\.bc)?$'\necho \"postgres altında $(find \"$LIB/bitcode/postgres\" -name '*.bc' | wc -l | awk '{print ($1 > 100) ? \"100+\" : $1}') .bc dosyası\"\nfind \"$LIB/bitcode/pg_trgm\" -name '*.bc' | sed \"s|$LIB/||\" | sort",
+      "output": "pkglibdir: /usr/lib/postgresql/19/lib\ncube\ncube.index.bc\nhstore\nhstore.index.bc\npg_trgm\npg_trgm.index.bc\npostgres\npostgres.index.bc\npostgres altında 100+ .bc dosyası\nbitcode/pg_trgm/trgm_gin.bc\nbitcode/pg_trgm/trgm_gist.bc\nbitcode/pg_trgm/trgm_op.bc\nbitcode/pg_trgm/trgm_regexp.bc",
+      "exitCode": 0
+    },
+    "30.4/eklenti": {
+      "kind": "shell",
+      "command": "initdb -D /srv/patili/veri > /dev/null 2>&1\necho \"max_parallel_workers_per_gather = 0\" >> /srv/patili/veri/postgresql.conf\npg_ctl -D /srv/patili/veri -l /srv/patili/veri.log start > /dev/null\npsql -q -c \"CREATE DATABASE patili\"\npsql -d patili -q -c \"CREATE EXTENSION pg_trgm\" -c \"CREATE TABLE hayvanlar (ad text)\" -c \"INSERT INTO hayvanlar SELECT 'Pamuk ' || g FROM generate_series(1, 200000) g\" -c \"VACUUM ANALYZE hayvanlar\"\npsql -d patili -Atc \"SET jit = on\" -c \"SET jit_above_cost = 0\" -c \"SET jit_inline_above_cost = 0\" -c \"EXPLAIN (ANALYZE, TIMING OFF, BUFFERS OFF) SELECT count(*) FROM hayvanlar WHERE ad % 'Pamuk 12'\" | sed -n '/JIT:/,/Options/p'",
+      "output": "JIT:\n  Functions: 4\n  Options: Inlining true, Optimization false, Expressions true, Deforming true",
+      "exitCode": 0
+    },
+    "30.4/saglayici": {
+      "kind": "shell",
+      "command": "psql -d patili -Atc \"SHOW jit_provider\"\nls \"$(pg_config --pkglibdir)\" | grep '^llvmjit'",
+      "output": "llvmjit\nllvmjit.so\nllvmjit_types.bc",
       "exitCode": 0
     },
     "4.0/kurulum": {

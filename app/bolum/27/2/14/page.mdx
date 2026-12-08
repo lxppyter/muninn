@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "27.2.14 pg_stat_io",
+  description: "pg_stat_io ile küme çapında G/Ç: süreç türü, nesne ve bağlam (normal, bulkread, bulkwrite, vacuum, init) başına okuma, yazma, isabet, tahliye ve yeniden kullanım; reads'in işlem sayısı olması ve read_bytes; küçük tablonun shared buffers'tan okunması, büyük sıralı taramanın bulkread halkasından her seferinde diskten okunması, büyük UPDATE'te istemcinin kendi yazması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.2.14"
+  lead="Bir sorgunun yavaş olduğunu gördüğümüzde ilk sorulardan biri şudur: veri bellekten mi geldi, diskten mi? pg_stat_io bu soruyu küme düzeyinde cevaplar: hangi süreç türü, hangi nesne için, hangi bağlamda ne kadar okudu, yazdı ve bellekte buldu. shared_buffers ve checkpointer ayarlarının yeterli olup olmadığını anlamanın en doğrudan yoludur."
+/>
+
+<Senaryo>
+**Bereket Market**'in sunucusu küçük bir makinede çalışıyor. Ürün listesini açan kasalar hızlı, ama ay sonu satış raporu ve gece çalışan toplu fiyat güncellemesi çok yavaş. Ekip, sunucunun ne kadarını bellekten, ne kadarını diskten okuduğunu görmek istiyor.
+</Senaryo>
+
+Örnek kümede `shared_buffers` 16 MB'a indirildi ki tablolardan biri belleğe sığsın, diğeri sığmasın. Paralel sorgu kapatıldı (`max_parallel_workers_per_gather = 0`) ki tüm okumalar tek bir istemci sürecinden gelsin. `track_io_timing` açık; süre kolonları ancak böyle dolar.
+
+<Komut id="27.2.14/kur" title="İki tablo ve yeniden başlatma" caption="urunler 319 sayfa (2,5 MB), satislar 7.273 sayfa (57 MB); shared_buffers 16 MB." />
+
+Örnek tabloları yükledikten sonra sunucuyu yeniden başlatıyor: shared buffers boşalır ve okumalar diskten başlar. İşletim sisteminin kendi önbelleği boşalmaz; PostgreSQL'in "okuma" saydığı şey, işletim sisteminden istediği her sayfadır.
+
+## Görünümün yapısı
+
+Doküman görünümü şöyle tanımlar: süreç türü, G/Ç nesnesi ve G/Ç bağlamının her anlamlı birleşimi için bir satır.
+
+- **backend_type:** `client backend`, `checkpointer`, `background writer`, `autovacuum worker`, `io worker` ...
+- **object:** `relation` (kalıcı tablolar ve indeksler), `temp relation` (geçici tablolar), `wal`.
+- **context:** `normal` (shared buffers üzerinden olağan G/Ç), `bulkread` (büyük tabloların sıralı taraması gibi shared buffers dışında yapılan büyük okumalar), `bulkwrite` (COPY gibi büyük yazmalar), `vacuum` (vakum ve analiz), `init` (WAL dosyalarını oluşturma).
+
+Kolonların bir kısmı **işlem sayısıdır**, bir kısmı sayfa ya da bayt:
+
+- **reads, writes, extends:** okuma, yazma ve tabloyu büyütme **işlemlerinin** sayısı. PostgreSQL ardışık sayfaları tek bir işlemde okuyabildiği için bir işlem birden fazla sayfa olabilir.
+- **read_bytes, write_bytes, extend_bytes:** aynı işlemlerin toplam boyutu. Sayfa sayısı için 8192'ye bölünür.
+- **hits:** aranan sayfanın shared buffers'ta bulunduğu sefer sayısı.
+- **evictions:** bir tamponun başka bir sayfaya yer açmak için boşaltılması.
+- **reuses:** bulkread, bulkwrite ve vacuum bağlamlarındaki küçük **halka tamponun** (ring buffer) yeniden kullanılması.
+
+Örnekler istemci süreçlerinin satırlarına bakıyor ve sayıları tablonun sayfa sayısına bölüyor; katalog okumaları sayıları biraz şişirdiği için tam sayılar yerine oranlar daha okunaklı.
+
+## Küçük tablo: bir kez oku, sonra bellekten
+
+<Komut id="27.2.14/kucuk" title="urunler üç kez tarandı" caption="Tablo bir kez okundu (1,1); sonraki taramalar shared buffers'tan geldi (isabet 2,7)." />
+
+Tablonun her sayfası kabaca bir kez diskten okundu, sonraki iki tarama sayfaları shared buffers'ta buldu. Fazlalık, katalog okumalarıdır. 319 sayfa 136 okuma işlemiyle geldi: işlem başına ortalama iki üç sayfa.
+
+## Büyük tablo: her seferinde diskten
+
+<Komut id="27.2.14/buyuk" title="satislar iki kez tarandı" caption="İki taramada da tablonun tamamı diskten okundu (2,0); shared buffers'ta isabet yok; halka tampon tekrar tekrar kullanıldı." />
+
+`satislar` shared buffers'tan büyük. PostgreSQL böyle bir tabloyu sıralı tararken onu shared buffers'a doldurmaz; çünkü bu, diğer tüm sıcak verileri bellekten atar. Bunun yerine küçük bir **halka tampon** kullanır ve sayfaları onun içinde döndürür; bu okumalar `bulkread` bağlamında sayılır. Bedeli şudur: ikinci tarama da diskten okur. `reuses` 2,0: her sayfa için halkadaki bir tampon yeniden kullanıldı.
+
+Senaryodaki ay sonu raporu buna benziyorsa çözüm daha fazla `shared_buffers` değil, tabloyu tamamen taramayan bir plan (uygun bir indeks, bölümleme ya da özet tablo) olabilir.
+
+## Yazma: istemci kendi yazıyor
+
+<Komut id="27.2.14/yazma" title="400.000 satırlık UPDATE" caption="İstemci süreci tamponları kendisi boşalttı ve kirli sayfaları kendisi yazdı." />
+
+Normalde kirli sayfaları diske background writer ve checkpointer yazar; istemci süreçleri yalnızca okuyup değiştirir. Küçük `shared_buffers` ile büyük bir UPDATE'te, istemci yeni bir sayfa için yer ararken boş tampon bulamaz; bir tamponu boşaltır (`evictions`) ve içi kirliyse onu **kendisi yazar** (`writes`). Bu yazma, sorgunun süresine eklenir.
+
+Doküman bu görünümle ayar yapmak için üç işaret verir:
+
+- `evictions` yüksekse shared buffers artırılmalı olabilir.
+- İstemci süreçlerinin çok sayıda `writes` yapması shared buffers ya da checkpointer ayarlarının yanlış olduğunu gösterebilir.
+- İstemci süreçlerinin çok sayıda `fsyncs` yapması da aynı yanlış yapılandırmaya işaret edebilir.
+
+<Tuzak>
+**`reads`'i okunan sayfa sayısı sanmak.** `reads` okuma **işlemlerinin** sayısıdır; PostgreSQL ardışık sayfaları birleştirip tek işlemde okuyabilir. Büyük taramada 14.546 sayfa 4.841 işlemle okundu. Okunan veri miktarı için `read_bytes`'a bak. Ayrıca süre kolonları yalnızca `track_io_timing` açıkken dolar; ayar sonradan açıldıysa, son sıfırlamadan beri biriken sayılarla süreleri birlikte yorumlamak yanıltıcı olur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_stat_io` küme çapında G/Ç'yi süreç türü × nesne × bağlam olarak gösterir.
+- `reads`/`writes` işlem sayısıdır; veri miktarı `*_bytes` kolonlarındadır; `hits` shared buffers isabetidir.
+- shared buffers'tan büyük tabloların sıralı taraması `bulkread` halkasını kullanır ve her seferinde diskten okur.
+- İstemci süreçlerinde yüksek `writes` ve `evictions`, shared buffers ya da checkpointer ayarlarının yetmediğini gösterebilir.
+- Süreler için `track_io_timing`; ölçüm öncesi `pg_stat_reset_shared('io')` ile sıfırla ve farka bak.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_stat_io neyi gösterir?"**
+
+"Küme çapındaki G/Ç istatistiklerini gösterir: her süreç türü, nesne ve bağlam birleşimi için okuma, yazma, tabloyu büyütme, shared buffers isabeti, tampon boşaltma ve fsync sayıları. Örneğin client backend, relation, normal satırında istemcilerin tablo ve indeksleri shared buffers üzerinden ne kadar okuduğunu ve ne kadarını bellekte bulduğunu görürüm. reads işlem sayısıdır; okunan veri miktarı read_bytes'tadır. Süreleri görmek için track_io_timing açık olmalıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir raporun her çalıştırmada diskten okuduğunu düşünüyorsun. pg_stat_io ile bunu nasıl doğrularsın?"**
+
+"Sakin bir anda pg_stat_reset_shared('io') ile sayaçları sıfırlar, raporu çalıştırır ve client backend satırlarına bakarım. Okumalar bulkread bağlamındaysa rapor shared buffers'tan büyük bir tabloyu sıralı tarıyordur; PostgreSQL bu taramada halka tampon kullanır ve veri bir sonraki çalıştırmada da diskten gelir. Bunu EXPLAIN (ANALYZE, BUFFERS) ile sorgu düzeyinde de doğrularım. Çözüm genelde shared_buffers'ı büyütmek değil, taranan veri miktarını azaltmaktır: uygun indeks, bölümleme ya da önceden hesaplanmış özet tablo."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"pg_stat_io'yu kapasite planlaması ve ayar için nasıl kullanırsın?"**
+
+"Düzenli örnek alıp farkları zaman serisi olarak saklarım. İstemci süreçlerinin normal bağlamdaki hits / (hits + okunan sayfa) oranı çalışma kümesinin shared buffers'a sığıp sığmadığını gösterir. İstemcilerin writes ve evictions sayıları artıyorsa background writer'ın ve checkpointer'ın yetişemediğini düşünürüm; bgwriter ve checkpoint ayarlarına, max_wal_size'a bakarım. İstemci fsync'leri kesinlikle görmek istemediğim bir şeydir. read_time ile okuma başına ortalama bekleme süresini hesaplar, disk katmanının gecikmesini izlerim. WAL satırları yazma ve fsync yükünü gösterir. Bulkread ve vacuum bağlamlarını ayrı değerlendiririm; büyük taramalar ve vakum diski doldurabilir ama shared buffers'ı korur. Her ayar değişikliğinden önce ve sonra aynı iş yükünü ölçerek karar veririm."
+</Mulakat>
+
+<Kaynak page="monitoring-stats.html#MONITORING-PG-STAT-IO-VIEW" label="27.2.14 pg_stat_io" />
+
+<Gezinti id="27.2.14" />

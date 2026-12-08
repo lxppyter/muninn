@@ -1,0 +1,101 @@
+export const metadata = {
+  title: "30.1 JIT Nedir",
+  description: "PostgreSQL'de anında derleme (JIT): PostgreSQL 19'da varsayılan olarak kapalı olması, pg_jit_available, bir milyon satırlık rapor sorgusunda EXPLAIN'deki JIT bölümü, hızlandırılan işlemler (ifade değerlendirme ve tuple deforming), bunları tek tek kapatmak, inlining ve optimizasyon ve JIT süre satırı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="30.1"
+  lead="PostgreSQL bir sorgudaki WHERE koşulunu, hesaplamaları ve toplamaları normalde genel amaçlı bir yorumlayıcıyla değerlendirir. JIT (just-in-time, anında derleme) bu işleri çalışma anında o sorguya özel makine koduna çevirir. Uzun süren, işlemciyi yoran sorgularda bu kazanç sağlayabilir; kısa sorgularda derleme maliyeti kazancı aşar."
+/>
+
+<Derin>
+**Bu bölümün kapsamı.** Dokümanın 30. bölümünün tamamı, dört sayfa: JIT'in ne olduğu, hangi sorgularda devreye girdiği (maliyet eşikleri), ayarları ve genişletilebilirliği (eklentiler için inlining ve takılabilir JIT sağlayıcıları).
+
+**PostgreSQL 19'da önemli bir değişiklik:** JIT artık varsayılan olarak **kapalıdır**. Sürüm notları gerekçeyi şöyle verir: daha önce JIT varsayılan olarak açıktı ve planlayıcı maliyetine göre devreye giriyordu, ama bu maliyet hesabının güvenilmez olduğu görüldü. Notlar, çok sayıda büyük analitik sorgu çalıştıran sistemlerin JIT'i elle açması gerektiğini söyler. Eski bir sürümden yükseltirken bunu bilmek önemlidir: daha önce JIT'ten yararlanan raporlar yükseltmeden sonra JIT'siz çalışır.
+
+Örnekler, paketle gelen ve LLVM desteğiyle derlenmiş PostgreSQL 19 üzerinde çalışıyor.
+</Derin>
+
+<Senaryo>
+**Bereket Market**'in ay sonu satış raporu bir milyon satırı tarıyor, her satırda çarpma yapıyor ve ürün başına topluyor. Disk değil işlemci darboğaz. Ekip JIT'in bu sorguda ne yaptığını görmek istiyor.
+</Senaryo>
+
+<Komut id="30.1/kur" title="JIT kapalı başlıyor" caption="jit varsayılan off; SET jit = on ile pg_jit_available() true oldu." />
+
+Örnek paralel sorguyu kapatıyor (`max_parallel_workers_per_gather = 0`) ki plan tek süreçte çalışsın ve JIT bilgisi tek yerde görünsün.
+
+`pg_jit_available()` doküman ifadesiyle bir JIT derleyici eklentisi varsa **ve** `jit` parametresi açıksa `true` döner. İlk sorgu `false`: eklenti var ama `jit` kapalı. Doküman, PostgreSQL'in LLVM ile JIT yapabilmesi için `--with-llvm` ile derlenmiş olması gerektiğini söyler.
+
+## JIT ne yapar
+
+Doküman tanımı şöyle verir: JIT, yorumlanarak çalıştırılan bir programı çalışma anında yerel (native) koda çevirmektir. Örneğin `WHERE a.col = 3` gibi bir koşul için, o koşula özel bir fonksiyon üretilebilir.
+
+PostgreSQL'in JIT'i şu an iki işlemi hızlandırır:
+
+- **İfade değerlendirme (expression evaluation):** `WHERE` koşulları, hedef listeleri, toplamalar ve projeksiyonlar. Her durum için ona özel kod üretilir.
+- **Tuple deforming:** diskteki bir satırı bellekteki gösterimine çevirmek. Tablonun yapısına ve okunacak kolon sayısına özel bir fonksiyon üretilir.
+
+<Komut id="30.1/jit" title="Rapor sorgusu, JIT açık" caption="11 fonksiyon üretildi; ifadeler ve deforming derlendi, inlining ve optimizasyon yok." />
+
+Örnek eşiği (`jit_above_cost`) düşürüyor, çünkü varsayılan 100.000 bu sorgunun maliyetinden büyük; eşikleri 30.2'de göreceğiz. Maliyet ve tahmini satır sayıları `ANALYZE`'ın örneklemesine göre değiştiği için `sed` ile maskelendi; `TIMING OFF` ve `SUMMARY OFF` da değişen süreleri gizliyor.
+
+Planın sonundaki **JIT** bölümü:
+
+- **Functions:** üretilen fonksiyon sayısı.
+- **Options:** hangi özelliklerin kullanıldığı: inlining, optimizasyon, ifadeler, deforming.
+
+Dikkat: `EXPLAIN (COSTS OFF)` ile bu bölüm görünmez; JIT kararını incelerken maliyetleri açık bırak.
+
+## Hızlandırılan işlemleri ayırmak
+
+<Komut id="30.1/islemler" title="jit_expressions ve jit_tuple_deforming" caption="İfadeler kapalıyken JIT hiç kullanılmadı; deforming kapalıyken 5 fonksiyon kaldı." />
+
+İki geliştirici ayarı bu işlemleri tek tek kapatır (30.3). Örnek her ayar için yalnızca JIT bölümünü `sed -n '/JIT:/,/Options/p'` ile alıyor; bölüm yoksa kabuğun `${JIT:-...}` biçimi yerine bir not yazdırıyor.
+
+- `jit_expressions = off`: bu sorguda derlenecek başka bir şey kalmadığı için planda JIT bölümü hiç yok.
+- `jit_tuple_deforming = off`: yalnızca ifadeler derlendi; fonksiyon sayısı 11'den 5'e indi.
+
+## Inlining ve optimizasyon
+
+<Komut id="30.1/inlining" title="Tüm eşikler düşük" caption="Inlining ve optimizasyon da açıldı; süre satırı dört aşamayı gösteriyor." />
+
+- **Inlining:** doküman ifadesiyle JIT küçük fonksiyonların gövdelerini onları kullanan ifadelerin içine yerleştirebilir. PostgreSQL'de `+` ya da `=` gibi operatörler bile fonksiyon çağrısıdır; inlining bu çağrıların maliyetinin önemli bir kısmını ortadan kaldırır.
+- **Optimizasyon:** LLVM üretilen kodu optimize edebilir. Doküman, bazı optimizasyonların her zaman yapılacak kadar ucuz olduğunu, bazılarının ise yalnızca uzun sorgularda kazanç sağladığını söyler.
+
+`Timing` satırı JIT'in kendi maliyetidir: kod üretme (`Generation`), inlining, optimizasyon ve makine koduna çevirme (`Emission`). Süreler her çalıştırmada değiştiği için maskelendi. Bu toplam, sorgunun çalışma süresine eklenir; kısa bir sorguda kazançtan büyük olabilir.
+
+<Tuzak>
+**PostgreSQL 19'a yükselttikten sonra raporların yavaşlamasını açıklayamamak.** Eski sürümlerde JIT varsayılan olarak açıktı; 19'da kapalı. Büyük analitik sorguları JIT'ten fayda gören bir sistem yükseltmeden sonra aynı sorguları JIT'siz çalıştırır. Tersine, kısa sorgularda JIT'in gereksiz derleme maliyeti de ortadan kalkar. Yükseltmeden önce ve sonra kritik raporları `EXPLAIN ANALYZE` ile karşılaştır; JIT'i gerekiyorsa yalnızca o raporları çalıştıran rol ya da veritabanı için (`ALTER ROLE ... SET jit = on`) aç.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- JIT, sorgunun ifadelerini çalışma anında o sorguya özel makine koduna çevirir; LLVM ile ve `--with-llvm` derlemesinde.
+- PostgreSQL 19'da `jit` varsayılan olarak kapalıdır; `pg_jit_available()` ancak açıkken `true` döner.
+- Hızlandırılan iki işlem: ifade değerlendirme ve tuple deforming.
+- Inlining küçük fonksiyonları ifadelere gömer, optimizasyon üretilen kodu iyileştirir; ikisi de ek maliyettir.
+- `EXPLAIN`'deki JIT bölümü fonksiyon sayısını, seçenekleri ve süreleri verir; `COSTS OFF` ile görünmez.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de JIT nedir?"**
+
+"Just-in-time compilation: sorgudaki WHERE koşulları, hesaplamalar ve toplamalar gibi ifadeleri ve satırları diskteki biçimden bellekteki biçime çevirme işini, çalışma anında o sorguya özel makine koduna derlemektir. PostgreSQL bunu LLVM ile yapar. Uzun süren, işlemci yoğun sorgularda hız kazandırabilir; kısa sorgularda derleme maliyeti kazançtan büyük olabilir. PostgreSQL 19'da varsayılan olarak kapalıdır; SHOW jit ile ve EXPLAIN ANALYZE çıktısındaki JIT bölümüyle kullanılıp kullanılmadığını görürüm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"EXPLAIN ANALYZE'daki JIT bölümünü nasıl yorumlarsın?"**
+
+"Functions üretilen fonksiyon sayısıdır. Options hangi özelliklerin kullanıldığını gösterir: Inlining, Optimization, Expressions ve Deforming. Timing satırı JIT'in kendi maliyetini aşamalara ayırır: Generation, Inlining, Optimization, Emission ve Total. Total'ı Execution Time ile karşılaştırırım; JIT süresi sorgunun önemli bir kısmını tutuyorsa JIT bu sorguda zarar veriyordur. O zaman jit_above_cost'u yükseltir ya da o iş yükü için JIT'i kapatırım. Inlining ve optimizasyon açıksa ve süreyi şişiriyorsa, ilgili eşikleri ayrı ayrı yükseltirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"PostgreSQL 19'da JIT'in varsayılan olarak kapatılmasını nasıl değerlendirirsin ve sistemlerinde nasıl ele alırsın?"**
+
+"Sürüm notlarının gerekçesi, JIT kararının dayandığı maliyet hesabının güvenilmez olması. Sık görülen sorun da buydu: tahmini maliyeti yüksek ama gerçekte kısa süren sorgular, her çalıştırmada gereksiz derleme süresi harcıyordu. Yükseltmede önce iş yükünü ayırırım. OLTP için JIT'i kapalı bırakırım. Uzun, işlemci yoğun analitik sorgular için JIT'i yalnızca raporlama rolü ya da veritabanı düzeyinde açarım. Karar vermeden önce kritik sorguları JIT açık ve kapalı olarak EXPLAIN ANALYZE ile ölçerim ve JIT süresini toplam süreyle karşılaştırırım. pg_stat_statements'taki jit_functions ve jit_*_time kolonlarıyla JIT'in nerede zaman harcadığını izlerim."
+</Mulakat>
+
+<Kaynak page="jit-reason.html" label="30.1 What Is JIT compilation?" />
+
+<Gezinti id="30.1" />

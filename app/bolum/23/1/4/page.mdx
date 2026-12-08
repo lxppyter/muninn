@@ -1,0 +1,109 @@
+export const metadata = {
+  title: "23.1.4 Locale Sağlayıcıları",
+  description: "PostgreSQL'in üç locale sağlayıcısı: işletim sisteminin libc'si, ICU ve builtin (C, C.UTF-8, PG_UNICODE_FAST). Aynı kümede dört veritabanı: Türkçe noktalı ve noktasız i, Almanca ß ile basit ve tam büyük harf dönüşümü, Türkçe sıralama, pg_database'teki sağlayıcı ve sürüm bilgisi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="23.1.4"
+  lead="Locale kurallarını kim uygular? Uzun yıllar cevap tekti: işletim sisteminin C kütüphanesi. Bugün PostgreSQL üç sağlayıcı sunar: işletim sisteminin libc'si, ICU kütüphanesi ve PostgreSQL'in kendi içindeki builtin sağlayıcı. Türkçe veri tutan bir sistem için bu seçim, ı ile I'nın doğru çevrilip çevrilmeyeceğini belirler."
+/>
+
+<Senaryo>
+**Martı Otel**'in misafir listesinde Türk ve Alman misafirler var. Resepsiyon ekranında "Işık" soyadı büyük harfle yanlış basılıyor, Almanca adreslerdeki ß harfi ise arama sonuçlarını karıştırıyor. Ekip hangi locale sağlayıcısının bu verilerle nasıl davrandığını görmek istiyor.
+</Senaryo>
+
+<Komut id="23.1.4/kur" title="Dört sağlayıcı, dört veritabanı" caption="datlocprovider: c libc, i ICU, b builtin; datlocale sağlayıcının locale'i." />
+
+Doküman sağlayıcıyı şöyle tanımlar: collation ve karakter sınıflandırma davranışını hangi kütüphanenin belirlediği. Sağlayıcı küme, veritabanı ve collation düzeyinde seçilebilir ve karıştırılabilir. Örnek, aynı kümede dört veritabanını `CREATE DATABASE`'in `LOCALE_PROVIDER` seçeneğiyle oluşturuyor; initdb'de karşılığı `--locale-provider`'dır.
+
+| Sağlayıcı | Kuralları kim uygular |
+|---|---|
+| libc | İşletim sisteminin C kütüphanesi |
+| icu | Harici ICU kütüphanesi |
+| builtin | PostgreSQL'in kendisi |
+
+ICU ve builtin veritabanlarında da `datcollate` ve `datctype` dolu. Doküman iki şey söyler: ICU ile LC_COLLATE ve LC_CTYPE, ICU locale'inden bağımsız ayarlanabilir; ve sağlayıcı ne olursa olsun, mesajlar gibi bazı davranışlar için işletim sistemi hâlâ kullanılır.
+
+## libc
+
+Doküman: sıralama ve karakter sınıflandırmayı `LC_COLLATE` ve `LC_CTYPE` belirler, bu yüzden ikisi birbirinden bağımsız seçilemez. Aynı locale adı farklı platformlarda farklı davranabilir. Örnekteki sunucuda `tr_TR` locale'i olmadığı için libc veritabanı `en_US.UTF-8` ile kuruldu (23.1.1).
+
+## ICU
+
+Doküman: ICU, işletim sisteminden ve veritabanı encoding'inden bağımsız davranış sağlar; ama sonuçlar ICU kütüphanesinin sürümüne bağlı olabilir. ICU locale adları `tr-TR`, `de`, `en-US` gibi BCP 47 dil etiketleridir. PostgreSQL'in ICU desteğiyle derlenmiş olması gerekir; bu sunucu ICU 76 ile çalışıyor.
+
+## builtin
+
+Doküman builtin sağlayıcı için yalnızca üç locale sayar:
+
+- **C:** libc'deki `C` ile aynı. Davranış veritabanı encoding'ine bağlı olabilir.
+- **C.UTF-8:** yalnızca UTF-8'de. Sıralama Unicode kod noktası değerlerine göre; düzenli ifade karakter sınıfları "POSIX Compatible" anlamında; büyük-küçük harf dönüşümü **basit** (simple) varyant.
+- **PG_UNICODE_FAST:** yalnızca UTF-8'de. Sıralama yine kod noktasına göre; karakter sınıfları "Standard" anlamında; büyük-küçük harf dönüşümü **tam** (full) varyant.
+
+## Türkçe i
+
+<Komut id="23.1.4/turkce" title="upper, lower, initcap" caption="Yalnızca ICU tr-TR, i ile İ'yi ve ı ile I'yı Türkçe kurallarla çevirdi." />
+
+Örnek her veritabanında aynı üç ifadeyi çalıştırıp sonucu tek satıra yazıyor; `rpad` veritabanı adını hizalamak için.
+
+- **ICU tr-TR:** `iğne` → `İĞNE`, `IŞIK` → `ışık`. Doğru.
+- **libc en_US, builtin C.UTF-8:** `iğne` → `IĞNE`, `IŞIK` → `işik`. İngilizce kural: i'nin büyüğü I, I'nın küçüğü i.
+- **builtin PG_UNICODE_FAST:** aynı İngilizce kural, ayrıca `İNCİ` → `i̇nci̇`. Görünmese de her `i`'nin üstünde ayrı bir birleşen nokta karakteri (U+0307) var. Unicode'un tam dönüşümü İ'nin noktasını kaybetmemek için böyle yapar.
+
+`ılgaz` → `Ilgaz` dört veritabanında da aynı; ı'nın büyüğü her kuralda I'dır. Sorun ters yöndedir: I'nın küçüğünü ve i'nin büyüğünü yalnızca Türkçe kural doğru bilir.
+
+## Basit ve tam dönüşüm
+
+<Komut id="23.1.4/almanca" title="upper('Straße')" caption="Tam dönüşüm ß'yi SS yaptı ve metin bir karakter uzadı." />
+
+Basit dönüşüm her karakteri tek bir karaktere çevirir; `ß`'nin tek karakterlik büyük harfi olmadığı için olduğu gibi kalır. Tam dönüşüm bir karakteri birden fazla karaktere çevirebilir: `ß` → `SS`. Sonuç olarak `upper()` metnin uzunluğunu değiştirdi. ICU da tam dönüşüm yaptı.
+
+## Sıralama
+
+<Komut id="23.1.4/siralama" title="Dokuz ad, dört sıralama" caption="ICU tr-TR Türk alfabesine göre sıraladı; builtin kod noktasına göre." />
+
+- **ICU tr-TR:** Türk alfabesinin sırası: C, Ç, ı/I, i/İ, O, Ö, Z. Doğru.
+- **libc en_US:** Ç, C'nin varyantı; ı, I ve İ aynı harfin varyantları sayıldı ve harf sırası karıştı.
+- **builtin:** kod noktası sırası: önce tüm ASCII harfler, sonra Ç, Ö, İ, ı. Dile uygun değil, ama hızlı ve doküman ifadesiyle büyük sürüm içinde kararlı.
+
+## Sürüm bilgisi
+
+<Komut id="23.1.4/surum" title="datcollversion" caption="Her veritabanı oluşturulduğu andaki collation sürümünü kaydetti; ICU sürümü şu an da aynı." />
+
+Sıralama kuralları kütüphane sürümüyle değişebilir; değişirse indeksler eski sırayla kalır. PostgreSQL bu yüzden veritabanı oluşturulurken collation sürümünü `datcollversion`'a kaydeder. `pg_database_collation_actual_version()` kütüphanenin şu anki sürümünü verir; ikisi farklıysa kütüphane değişmiş demektir. Sürüm değerleri ortama göre değiştiği için örnek yalnızca karşılaştırmaları yazdırıyor.
+
+<Tuzak>
+**Türkçe veri için en_US ya da builtin locale ile `lower()` ve `upper()` kullanmak.** `lower(eposta) = lower('IŞIL@...')` gibi aramalar ve büyük-küçük harf duyarsız benzersizlik kontrolleri, I'yı i yaptığı için Türkçe adlarda yanlış eşleşir ya da eşleşmez. Türkçe harf kuralları gereken yerlerde ICU `tr-TR` kullan (veritabanı ya da kolon düzeyinde, 23.2). Dil kuralı gerekmeyen teknik veri için ise builtin `C.UTF-8` hızlı ve kararlı bir seçimdir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Üç sağlayıcı: libc (işletim sistemi), icu (ICU kütüphanesi), builtin (PostgreSQL); küme, veritabanı ve collation düzeyinde seçilir.
+- Türkçe i/İ ve ı/I'yı yalnızca Türkçe bir locale (ICU `tr-TR` ya da libc `tr_TR`) doğru çevirir.
+- builtin `C.UTF-8` basit, `PG_UNICODE_FAST` tam büyük-küçük harf dönüşümü yapar; ikisi de kod noktasına göre sıralar.
+- ICU ve libc sonuçları kütüphane sürümüne bağlıdır; builtin büyük sürüm içinde kararlıdır.
+- `datcollversion` kayıtlı sürümü, `pg_database_collation_actual_version()` şu anki sürümü verir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'deki locale sağlayıcıları nelerdir?"**
+
+"Üç tane: libc, icu ve builtin. libc işletim sisteminin C kütüphanesindeki locale'leri kullanır; davranışı platforma göre değişebilir. icu harici ICU kütüphanesini kullanır; işletim sisteminden bağımsızdır ve tr-TR gibi dil etiketleriyle çalışır. builtin PostgreSQL'in kendi içindedir ve C, C.UTF-8, PG_UNICODE_FAST locale'lerini destekler; kod noktasına göre sıralar. Bir veritabanının sağlayıcısını pg_database'teki datlocprovider kolonundan görürüm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Türkçe müşteri adlarında lower() ile yapılan arama bazı kayıtları bulamıyor. Sebebi ve çözümü nedir?"**
+
+"Büyük ihtimalle veritabanı İngilizce kuralları uygulayan bir locale ile kurulmuş: libc en_US ya da builtin. Bu kurallarda I'nın küçüğü i'dir; Türkçede ise ı'dır. 'IŞIK' lower ile 'işik' olur ve 'ışık' ile eşleşmez. Çözüm olarak ilgili kolona ya da ifadeye Türkçe bir ICU collation'ı veririm; lower(ad COLLATE "tr-x-icu") gibi. Arama indeksi de aynı ifadeyle ve aynı collation'la oluşturulmalı ki kullanılsın. Bütün veritabanı Türkçe kurallara göre çalışacaksa, yeni bir veritabanını ICU_LOCALE 'tr-TR' ile oluşturup veriyi taşırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sağlayıcı seçerken kararlılık ve doğruluk arasında nasıl karar verirsin?"**
+
+"Doğruluk dile özgü kural ister: Türkçe sıralama ve harf dönüşümü için ICU tr-TR. Ama ICU ve libc kuralları kütüphane sürümüyle değişebilir. Değişirse indeksler eski sırada kalır ve yanlış sonuç döndürebilir. Bu yüzden işletim sistemi ve ICU yükseltmelerini planlı yaparım; datcollversion ile pg_database_collation_actual_version'ı karşılaştırarak değişikliği tespit eder, etkilenen indeksleri yeniden oluşturur ve sonra ALTER DATABASE ... REFRESH COLLATION VERSION ile kaydı güncellerim. Kararlılık gereken, dil kuralı istemeyen veriler için builtin C.UTF-8'i seçerim; büyük sürüm içinde kararlıdır ve hızlıdır. Pratikte veritabanını builtin ya da C ile kurup, dil kuralı gereken kolonlara ICU collation'ı vermek iki ihtiyacı birlikte karşılar."
+</Mulakat>
+
+<Kaynak page="locale.html#LOCALE-PROVIDERS" label="23.1.4 Locale Providers" />
+
+<Gezinti id="23.1.4" />

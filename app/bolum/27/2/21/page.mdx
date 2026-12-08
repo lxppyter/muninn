@@ -1,0 +1,101 @@
+export const metadata = {
+  title: "27.2.21 Tablo ve İndeks İstatistikleri",
+  description: "pg_stat_user_tables, pg_stat_user_indexes ve pg_statio_user_tables: tablo başına sıralı ve indeks taramaları, indeks başına kullanım ve hiç kullanılmayan indeksi bulmak, index-only scan'in idx_tup_fetch'e yansıması, HOT güncellemeler (n_tup_hot_upd) ile indeksli kolonun güncellenmesi, vakum sayısı ve süresi, blok düzeyinde okuma ve isabet; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="27.2.21"
+  lead="pg_stat_database veritabanının tamamına bakar; bir sorunu tabloya ve indekse indirmek için bir alt düzeye inmek gerekir. pg_stat_all_tables her tablonun nasıl okunduğunu ve değiştiğini, pg_stat_all_indexes her indeksin ne kadar kullanıldığını, pg_statio_all_tables da bunların bloklarının bellekten mi diskten mi geldiğini gösterir. Eksik indeksleri ve gereksiz indeksleri bulmanın temel aracıdır."
+/>
+
+<Senaryo>
+**Patili Veteriner**'in hayvan tablosunda yıllar içinde birkaç indeks birikmiş. Klinik müdürü hangi indekslerin gerçekten kullanıldığını, hangi sorguların hâlâ tüm tabloyu taradığını ve güncellemelerin neden tabloyu şişirdiğini öğrenmek istiyor.
+</Senaryo>
+
+<Komut id="27.2.21/kur" title="50.000 hayvan, üç indeks" caption="Tablo fillfactor 90 ile kuruldu; sayaçlar sıfırlandı." />
+
+Her görünümün üç biçimi vardır: `pg_stat_all_tables` tüm tablolar, `pg_stat_user_tables` yalnızca kullanıcı tabloları, `pg_stat_sys_tables` yalnızca sistem katalogları. İndeksler ve statio görünümleri için de aynısı geçerlidir. Örnekler `user` biçimlerini kullanıyor. Tablonun `fillfactor = 90` ile kurulmasının sebebini HOT bölümünde göreceğiz.
+
+## Tablo nasıl okunuyor
+
+<Komut id="27.2.21/taramalar" title="Üç sorgu" caption="Bir sıralı tarama (50.000 satır okundu), iki indeks taraması; renk indeksi hiç kullanılmadı." />
+
+Örnek üç sorgu çalıştırıyor: `id = 42` (primary key), `sahip_id = 7` (sahip indeksi) ve `tur = 'kedi'` (indeks yok, sıralı tarama).
+
+**pg_stat_user_tables:**
+
+- **seq_scan / seq_tup_read:** sıralı tarama sayısı ve bu taramaların okuduğu canlı satır. Büyük bir tabloda bu iki sayının sürekli artması, indeksi olmayan bir sorgunun işaretidir.
+- **idx_scan / idx_tup_fetch:** tablo üzerindeki tüm indekslerden yapılan tarama sayısı ve indeks üzerinden tablodan getirilen satır.
+- **last_seq_scan / last_idx_scan:** son taramanın zamanı. Bir tablonun ya da indeksin en son ne zaman kullanıldığını söyler; diğer sayaçlar gibi sıfırlamayla o da boşalır.
+
+`idx_tup_fetch` 1: sahip sorgusu 10 indeks girdisi okudu ama tabloya hiç gitmedi. Planlayıcı onu **index-only scan** ile cevapladı (`count(*)` için tablo satırına gerek yok ve vakum visibility map'i doldurmuştu, 24.1.4). Bu yüzden `pg_stat_user_indexes`'te `idx_tup_read` 10, tablodaki `idx_tup_fetch`'e ise yalnızca primary key sorgusunun satırı girdi.
+
+**pg_stat_user_indexes** aynı bilgiyi indeks başına verir. `hayvanlar_renk_idx` için `idx_scan` 0: bu indeks hiç kullanılmadı ama 360 kB yer kaplıyor ve her INSERT'te güncelleniyor.
+
+## Kullanılmayan indeksler
+
+Gerçek bir sunucuda `idx_scan = 0` olan indeksleri bulmak sık yapılan bir temizliktir. Silmeden önce:
+
+- Sayaçların ne kadar süredir biriktiğine bak (`stats_reset`, 27.2.2). Bir haftalık veri, ay sonu raporunun kullandığı indeksi göstermez.
+- Replikalara bak: istatistikler sunucuya özeldir. Birincilde kullanılmayan bir indeks, replikadaki raporlarda kullanılıyor olabilir.
+- Primary key ve unique indeksleri kullanılmasa bile silme: kısıtı onlar sağlar.
+
+## HOT güncellemeler
+
+<Komut id="27.2.21/hot" title="İki UPDATE" caption="Kilo güncellemesinin 500'ü de HOT oldu; indeksli sahip_id güncellemesi hiç HOT olmadı." />
+
+**HOT** (heap-only tuple) güncellemede, satırın yeni sürümü aynı sayfaya yazılır ve **indeksler hiç güncellenmez**. İki şart gerekir: güncellenen kolonların hiçbiri bir indekste olmamalı ve sayfada yeni sürüm için boş yer olmalı.
+
+- `kilo` indekste yok ve `fillfactor = 90` her sayfada %10 boş yer bıraktı: 500 güncellemenin 500'ü HOT.
+- `sahip_id` bir indekste: bu güncellemeler HOT olamaz; her biri tüm indekslere yeni girdi ekler.
+- **n_tup_newpage_upd:** yeni sürümün başka bir sayfaya gittiği güncellemeler. 0: boş yer yetti.
+
+`n_tup_hot_upd / n_tup_upd` oranı, sık güncellenen tablolarda indeks şişmesini (24.2) ve yazma yükünü anlamanın en iyi göstergesidir. Oran düşükse ya gereksiz bir indeks güncellenen kolonu kapsıyordur ya da sayfalarda yer yoktur; fillfactor'ı düşürmek ikincisine çözümdür. `n_dead_tup` bir tahmindir ve güncelleme sayısıyla bire bir eşleşmez: burada 1.000 güncellemeye karşı 502 gösteriyor.
+
+## Vakum ve analiz bilgileri
+
+<Komut id="27.2.21/vakum" title="İki VACUUM" caption="vacuum_count 2, toplam süre dolu; ölü satırlar temizlendi." />
+
+`last_vacuum`, `last_autovacuum`, `last_analyze`, `last_autoanalyze` ve ilgili `*_count` kolonlarını 24. bölümde kullandık. `total_vacuum_time`, `total_autovacuum_time`, `total_analyze_time` ve `total_autoanalyze_time` bu işlere harcanan toplam süreyi milisaniye olarak verir; hangi tablonun bakım bütçesini yediğini bulmak için kullanışlıdır.
+
+## Blok düzeyi: pg_statio_user_tables
+
+<Komut id="27.2.21/statio" title="Yeniden başlatma, aynı sorgu iki kez" caption="İlk seferde bloklar okundu, ikincide bellekte bulundu." />
+
+`pg_statio_user_tables` her tablo için tablo bloklarını (`heap_blks_*`), indekslerinin bloklarını (`idx_blks_*`) ve TOAST bloklarını ayrı ayrı sayar: `read` diskten (ya da işletim sistemi önbelleğinden) okunan, `hit` shared buffers'ta bulunan. 27.2.19'daki isabet oranının tablo düzeyindeki karşılığıdır. `pg_statio_user_indexes` aynı bilgiyi indeks başına verir. Sayılar küçük, çünkü index-only scan yalnızca birkaç blok okudu.
+
+<Tuzak>
+**`idx_scan = 0` diye bir indeksi hemen silmek.** Sayaçlar son sıfırlamadan, çökmeden ya da failover'dan beri birikir (27.2.2) ve yalnızca o sunucuyu gösterir. Yılda bir çalışan bir kapanış raporu ya da replikadaki bir sorgu o indekse bağımlı olabilir. Önce uzun bir süre boyunca ve tüm sunucularda izle; silmeden önce indeksin tanımını sakla ki gerektiğinde `CREATE INDEX CONCURRENTLY` ile hızla geri getirebilesin.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_stat_user_tables`: sıralı ve indeks taramaları, satır değişiklikleri, ölü satırlar, vakum ve analiz bilgileri.
+- Büyük bir tabloda hızla artan `seq_scan` ve `seq_tup_read` eksik bir indeksi gösterir.
+- `pg_stat_user_indexes`'te `idx_scan = 0` kullanılmayan indeks adayıdır; ama süreye, replikalara ve kısıtlara bak.
+- `n_tup_hot_upd / n_tup_upd` HOT oranıdır; indeksli kolon güncellemesi HOT olamaz, boş yer için fillfactor.
+- `pg_statio_*` blok düzeyinde okuma ve isabeti tablo, indeks ve TOAST olarak ayırır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablonun indeks kullanmadan tarandığından nasıl şüphelenirsin?"**
+
+"pg_stat_user_tables'ta seq_scan ve seq_tup_read'e bakarım. Büyük bir tabloda seq_scan sürekli artıyorsa ve seq_tup_read / seq_scan tablonun satır sayısına yakınsa, bazı sorgular tüm tabloyu okuyordur. Hangi sorgular olduğunu pg_stat_statements ya da log'daki yavaş sorgularla bulur, EXPLAIN ile planlarına bakarım. Gerekirse uygun bir indeks eklerim ve sonra idx_scan'in arttığını, seq_scan'in yavaşladığını kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tabloda güncellemeler çok yavaş ve indeksler şişiyor. İstatistiklerden ne öğrenirsin?"**
+
+"pg_stat_user_tables'ta n_tup_upd, n_tup_hot_upd ve n_tup_newpage_upd'ye bakarım. HOT oranı düşükse her güncelleme tüm indekslere yeni girdi ekliyordur. İki sebep olabilir: güncellenen kolon bir indekste, ya da sayfalarda yer yok. pg_stat_user_indexes ile güncellenen kolonu kapsayan indekslerin gerçekten kullanılıp kullanılmadığını kontrol ederim; kullanılmayanı kaldırmak hem HOT'u açar hem yazmayı hızlandırır. Yer sorunu için tablonun fillfactor'ını düşürürüm; bu yalnızca yeni yazılan sayfaları etkiler, mevcutlar için tabloyu yeniden yazmak gerekir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir veritabanında indeks envanteri ve temizliği için bir süreç tasarla."**
+
+"Önce veri toplarım: tüm sunuculardan, birincil ve replikalar dahil, pg_stat_user_indexes'in idx_scan ve last_idx_scan değerlerini, stats_reset ile birlikte, en az bir iş döngüsü boyunca saklarım; aylık ve yıllık raporları kaçırmamak için. Her indeks için boyut, yazma maliyeti (tablonun n_tup_ins ve HOT olmayan güncelleme sayısı) ve kullanım sayısını bir tabloda birleştiririm. Adaylar: hiç kullanılmayanlar, başka bir indeksin önek kolonlarını tekrarlayanlar ve kısıt sağlamayanlar. Silme işini adım adım yaparım: tanımı saklarım, önce replikalarda kullanılmadığını doğrularım, DROP INDEX CONCURRENTLY ile kaldırırım ve sorgu sürelerini izlerim. Gerekirse CREATE INDEX CONCURRENTLY ile geri getiririm. Yeni indekslerde de aynı veriyle bir süre sonra gerçekten kullanıldığını kontrol ederim."
+</Mulakat>
+
+<Kaynak page="monitoring-stats.html#MONITORING-PG-STAT-ALL-TABLES-VIEW" label="27.2.21 pg_stat_all_tables" />
+
+<Gezinti id="27.2.21" />

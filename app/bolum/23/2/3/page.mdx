@@ -1,0 +1,119 @@
+export const metadata = {
+  title: "23.2.3 ICU Özel Collation'ları",
+  description: "ICU dil etiketleriyle özel collation'lar: aksan ve büyük-küçük harf duyarsız karşılaştırma, büyük harf önce, sayısal sıralama ve noktalamayı yok saymak (fatura numaraları), karşılaştırma düzeyleri (level1-4, identic), Türkçe ile dilden bağımsız kök collation'ın farkı, harf gruplarını yeniden sıralamak (kr, kf) ve rules ile sıralama kuralı yazmak; dokümanın örnekleri gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="23.2.3"
+  lead="ICU yalnızca hazır dil kuralları sunmaz; bir dil etiketine eklenen ayarlarla sıralama ve eşitlik kuralları ince ince değiştirilebilir. Fatura numaralarını sayı gibi sıralamak, aksanları ya da büyük-küçük harfi yok saymak, noktalamayı görmezden gelmek: hepsi tek bir CREATE COLLATION ile yapılır."
+/>
+
+<Senaryo>
+**Defter Muhasebe**'nin fatura listesinde `FTR-10`, `FTR-9`'dan önce geliyor ve muhasebeciler bundan şikâyetçi. Müşteri aramalarında ise "Şahin" ile "sahin"in eşleşip eşleşmeyeceği tartışılıyor. Ekip ICU'nun ayarlarıyla bu iki sorunu çözmek istiyor.
+</Senaryo>
+
+<Komut id="23.2.3/kur" title="Dokümandaki üç collation" caption="Hepsi kök dil (und) üzerine ayarlar ekliyor." />
+
+Bir ICU locale'i BCP 47 dil etiketidir: `dil[-bölge]`. Sıralama ayarları etiketin sonuna `-u-` ve ardından anahtar-değer çiftleri olarak eklenir; değeri olmayan bir anahtar `true` demektir. `und` "belirsiz dil", yani ICU'nun dilden bağımsız kök kuralıdır.
+
+| Etiket | Anlamı |
+|---|---|
+| und-u-ks-level1 | Yalnızca temel harfe bak: aksan ve büyük-küçük harf yok |
+| und-u-kf-upper | Büyük harf küçükten önce |
+| und-u-ka-shifted-kn | Noktalamayı yok say, rakamları sayı olarak oku |
+
+<Komut id="23.2.3/dokuman" title="Dokümanın örnekleri" caption="Beş karşılaştırmanın beşi de doküman gibi true." />
+
+Eşitlik için yazılan üç collation `deterministic = false`: doküman, ayarların çoğunun ancak nondeterministic bir collation'da eşitliği değiştirdiğini belirtir (23.2.2). Deterministic bir collation, sıralamada farklı davransa bile bayt olarak farklı metinleri eşit saymaz.
+
+## Fatura numaraları
+
+<Komut id="23.2.3/fatura" title="Sayısal sıralama" caption="Varsayılan metin sıralaması FTR-10'u FTR-2'den önce koyuyor; kn sayı gibi sıralıyor." />
+
+Metin sıralaması karakter karakter ilerler: `1`, `2`'den küçük olduğu için `FTR-10` önce gelir. `kn` anahtarı rakam dizilerini tek bir sayı olarak karşılaştırır: 2, 9, 10, 11, 100. Aynı collation büyük-küçük harfi de ayırt etmediği için `ftr-11` yerine oturdu.
+
+## Karşılaştırma düzeyleri
+
+ICU iki metni düzey düzey karşılaştırır. Doküman düzeyleri şöyle tanımlar:
+
+| Düzey | Neye bakar |
+|---|---|
+| level1 | Temel harf |
+| level2 | Aksanlar |
+| level3 | Büyük-küçük harf ve varyantlar (varsayılan) |
+| level4 | Noktalama (yalnızca ka-shifted ile) |
+| identic | Hepsi |
+
+`ks-levelN` "N. düzeye kadar bak, sonrasını yok say" demektir. `ks-level2` aksanı ayırt eder, büyük-küçük harfi etmez.
+
+<Komut id="23.2.3/seviyeler" title="level3, level4, identic" caption="Görünmez ayırıcı identic dışında yok sayıldı; noktalama level4'te fark etti." />
+
+- `U&'a\2063b'` Unicode kaçışlı bir sabittir: a ile b arasında görünmez bir ayırıcı (U+2063) var. Doküman bu karakterin identic dışındaki tüm düzeylerde yok sayıldığını söyler.
+- `ka-shifted` noktalamayı ilk üç düzeyde yok sayar; level3'te `x-y` ile `x_y` eşit, level4'te değil.
+
+## Türkçe ile kök kural
+
+<Komut id="23.2.3/turkce" title="tr ile und" caption="Türkçede ş ayrı bir harf: level1'de bile s'ye eşit değil." />
+
+- `tr-u-ks-level2`: `IŞIK` = `ışık`. Türkçe büyük-küçük harf kuralıyla, harf duyarsız eşitlik.
+- `Şahin` = `sahin`: **tr level1'de false, und level1'de true.** Türk alfabesinde Ş, S'nin aksanlı hali değil, ayrı bir harftir; temel harf düzeyinde bile farklıdır. Dilden bağımsız kök kural ise ş'yi aksanlı s sayar.
+- `ışık` = `isik` iki collation'da da false: ı ile i kök kuralda da ayrı harflerdir.
+
+Yani "aksan duyarsız arama" Türkçe için tek bir anlam taşımaz: kullanıcının "sahin" yazıp "Şahin"i bulması isteniyorsa `und`, Türkçe alfabeye sadık kalınması isteniyorsa `tr` kullanılmalıdır.
+
+## Diğer ayarlar
+
+<Komut id="23.2.3/ayarlar" title="kr ve kf" caption="Yunan harfleri Latin'den önce; special ayrıca büyük harfi önce koydu." />
+
+Doküman ayarların tam tablosunu verir; en sık kullanılanlar:
+
+- **kn:** rakamları sayı olarak sırala.
+- **ka-shifted:** noktalama ve boşluğu ilk düzeylerde yok say.
+- **kf-upper / kf-lower:** büyük ya da küçük harf önce.
+- **kr:** harf gruplarının sırasını değiştir; `kr-grek-latn` Yunan alfabesini Latin'den önce koyar.
+- **ks:** karşılaştırma düzeyi.
+- **co:** sıralama türü; örneğin Almanca telefon rehberi sırası `de-u-co-phonebk`.
+
+Ayarlar birleştirilebilir: `en-u-kf-upper-kr-grek-latn`.
+
+## Kendi kuralını yazmak
+
+<Komut id="23.2.3/kurallar" title="rules = '&V << w <<< W'" caption="w ve W, v'nin ikinci düzey varyantı oldu: wa, vb'den önce geldi." />
+
+`rules` seçeneği ICU'nun sıralama kuralı diliyle yerleşik sırayı değiştirir. Dokümandaki örnek `&V << w <<< W`: "V'den sonra, ikinci düzey farkla w; ondan sonra üçüncü düzey farkla W". Sonuç: w artık ayrı bir harf değil, v'nin bir varyantıdır. Kök kuralda `vb` < `wa` (v, w'den önce); özel kuralda önce temel harfler karşılaştırılır ve ikisi de "v" sayılır, ikinci harfe geçilir: `wa` < `vb`. `\dO` kuralı `ICU Rules` kolonunda gösteriyor.
+
+<Tuzak>
+**Nondeterministic bir collation'ın her yerde doğru eşleşeceğini sanmak.** Aynı ayar farklı dillerde farklı sonuç verir: `ks-level1` kök kuralda "Şahin"i "sahin"e eşitler, Türkçe kuralda eşitlemez. Ayrıca bu collation'lar düzenli ifadeyi desteklemez ve indeks tekilleştirmesini kapatır (23.2.2). Bir collation'ı kolona vermeden önce gerçek verinin örnekleriyle (Türkçe harfler, noktalama, sayılar) `SELECT ... = ... COLLATE` sorgularıyla dene ve beklenen sonuçları bir test olarak sakla; ICU sürümü değişince aynı testi yeniden çalıştır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- ICU locale'i bir dil etiketidir; ayarlar `-u-anahtar-değer` olarak eklenir: `und-u-ks-level2`.
+- `kn` sayıları sayı gibi, `ka-shifted` noktalamayı yok sayarak, `kf-upper` büyük harfi önce sıralar.
+- `ks-level1` yalnızca temel harfe, `level2` aksana, `level3` büyük-küçük harfe bakar.
+- Eşitliği değiştiren ayarlar ancak `deterministic = false` ile etkilidir.
+- Türkçede ş, ç, ğ, ı, ö, ü ayrı harflerdir; `tr` ile `und` aksan duyarsızlığında farklı sonuç verir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"FTR-9, FTR-10 gibi kodlar yanlış sıralanıyor. Nasıl düzeltirsin?"**
+
+"Metin sıralaması karakter karakter yapıldığı için 10, 9'dan önce gelir. ICU ile kn ayarı olan bir collation oluştururum; örneğin CREATE COLLATION sayisal (provider = icu, locale = 'und-u-kn'). Sorguda ORDER BY no COLLATE sayisal ile ya da kolonun collation'ını değiştirerek kullanırım. Kod formatı sabitse sayısal kısmı ayrı bir kolonda tutmak da bir seçenektir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Müşteri adı aramasında 'sahin' yazan kullanıcı 'Şahin'i bulmalı. Nasıl yaparsın?"**
+
+"Aksan ve büyük-küçük harf duyarsız, nondeterministic bir ICU collation'ı kullanırım: locale 'und-u-ks-level1', deterministic = false. Burada dil seçimi önemli: Türkçe kural ş'yi ayrı harf saydığı için tr-u-ks-level1 'sahin' ile 'Şahin'i eşitlemez; kök dil und eşitler. Bunu gerçek verilerle test ederim. Bu collation'ı ana kolona vermek yerine arama sorgusunda COLLATE ile ya da aramaya özel bir ifade indeksiyle kullanmayı tercih ederim, çünkü nondeterministic collation düzenli ifadeleri ve B-tree tekilleştirmesini etkiler."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"ICU özel collation'larını üretimde kullanırken hangi riskleri yönetirsin?"**
+
+"Üç risk var. Sürüm: ICU kuralları sürümle değişebilir; değişirse bu collation'larla kurulmuş indeksler eski sırada kalır. pg_collation'daki collversion'ı pg_collation_actual_version ile karşılaştırarak değişikliği izler, gerekirse indeksleri yeniden oluşturup ALTER COLLATION ... REFRESH VERSION ile kaydı güncellerim. Anlam: aynı ayar farklı dillerde farklı sonuç verir; Türkçe ve kök kuralın aksan duyarsızlıkta ayrışması gibi. Beklenen eşitlik ve sıralamaları test verisiyle sabitler, her yükseltmede çalıştırırım. Performans ve özellik: nondeterministic collation'lar yavaştır, düzenli ifade desteklemez ve tekilleştirmeyi kapatır; bu yüzden onları yalnızca gereken kolon ya da ifadelerde kullanırım. Özel collation'ları kullanıcı şemasında tutarım ki pg_dump onları taşısın."
+</Mulakat>
+
+<Kaynak page="collation.html#ICU-CUSTOM-COLLATIONS" label="23.2.3 ICU Custom Collations" />
+
+<Gezinti id="23.2.3" />

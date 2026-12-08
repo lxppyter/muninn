@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "30.3 JIT Ayarları",
+  description: "JIT ayarları: jit, maliyet eşikleri, jit_provider ve geliştirici ayarları; kimin hangisini değiştirebileceği (context), JIT'i yalnızca bir raporlama rolü için açmak, var olmayan bir JIT sağlayıcısında JIT'in sessizce devre dışı kalması, oturum başında verilmesi gereken jit_debugging_support ve jit_dump_bitcode ile veri dizinine yazılan LLVM bitcode dosyaları; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="30.3"
+  lead="JIT'in davranışını birkaç ayar belirler: açık olup olmadığı, hangi maliyetten sonra devreye gireceği ve hangi kütüphanenin derleme yapacağı. Bir de geliştiriciler için hata ayıklama ayarları vardır. Bu ayarların her biri farklı düzeyde değiştirilebilir; JIT'i doğru yerde açmanın yolu da budur."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da gece çalışan şube raporları uzun ve işlemci yoğun, ama gün içindeki sorgular kısa. PostgreSQL 19'da JIT varsayılan olarak kapalı. Ekip JIT'i yalnızca rapor kullanıcısı için açmak, sunucuda JIT'in gerçekten kullanılabilir olduğundan emin olmak istiyor.
+</Senaryo>
+
+<Komut id="30.3/kur" title="JIT ayarları" caption="Ayarların çoğu user; jit_provider yalnızca sunucu başlarken; iki geliştirici ayarı oturum başında." />
+
+Doküman bölümü kısa tutar: `jit` JIT'in açık olup olmadığını belirler; açıksa `jit_above_cost`, `jit_inline_above_cost` ve `jit_optimize_above_cost` bir sorguda JIT yapılıp yapılmayacağını ve ne kadar emek harcanacağını belirler (30.2). `jit_provider` hangi JIT uygulamasının kullanılacağını seçer ve nadiren değiştirilmesi gerekir. Geri kalanlar geliştirme ve hata ayıklama içindir.
+
+`context` kolonu kimin, ne zaman değiştirebileceğini söyler:
+
+| context | Anlamı |
+|---|---|
+| user | Her kullanıcı oturumda `SET` ile |
+| superuser | Yalnızca superuser, oturumda |
+| superuser-backend | Yalnızca oturum başında; oturum içinde değişmez |
+| postmaster | Yalnızca sunucu başlarken |
+
+## JIT'i bir rol için açmak
+
+<Komut id="30.3/rol" title="ALTER ROLE analiz SET jit = on" caption="postgres oturumunda JIT kapalı; analiz rolünün oturumlarında açık." />
+
+`jit` bir `user` ayarı olduğu için tüm sunucuyu değiştirmeden yalnızca bir rol (ya da veritabanı) için açılabilir. `ALTER ROLE ... SET` değeri `pg_db_role_setting` kataloğuna yazar; rol her bağlandığında oturum bu değerle başlar. Rapor rolüne `pg_read_all_data` verildi ki tüm tabloları okuyabilsin.
+
+`pg_jit_available()` iki koşulu birlikte kontrol ettiği için rol ayarının işe yarayıp yaramadığını doğrulamanın en kısa yoludur.
+
+## jit_provider
+
+<Komut id="30.3/saglayici" title="Var olmayan bir sağlayıcı" caption="Hata yok; JIT sessizce kullanılamaz oldu. Ayar geri alınınca yeniden kullanılabilir." />
+
+`jit_provider` JIT sağlayıcı kütüphanesinin adıdır; varsayılanı `llvmjit`'tir ve yalnızca sunucu başlarken değiştirilebilir. Doküman burada önemli bir davranışı belirtir: ayar var olmayan bir kütüphaneye işaret ederse JIT kullanılamaz, ama **hata verilmez**. Bunun amacı JIT desteğinin ana PostgreSQL paketinden ayrı kurulabilmesidir.
+
+Örnek ayarı `postgresql.conf`'a ekleyip sunucuyu yeniden başlatıyor: `jit = on` olduğu halde `pg_jit_available()` false ve en ucuz eşikte bile planda JIT bölümü yok. Ayar `sed` ile silinip sunucu yeniden başlatılınca JIT geri geliyor.
+
+Pratikteki karşılığı şudur: bazı dağıtımlar LLVM desteğini ayrı bir paketle kurar. Paket eksikse JIT sessizce çalışmaz; kontrol için `pg_jit_available()` kullanılır.
+
+## Geliştirici ayarları
+
+Doküman bu ayarları "geliştirici testleri için" diye niteler ve üretim veritabanında kullanılmamaları gerektiğini söyler:
+
+- **jit_expressions, jit_tuple_deforming:** ifadelerin ve tuple deforming'in derlenip derlenmeyeceği; varsayılan açık (30.1).
+- **jit_debugging_support:** üretilen fonksiyonları GDB'ye kaydeder.
+- **jit_profiling_support:** `perf`'in JIT fonksiyonlarını profilleyebilmesi için `~/.debug/jit/` altına dosya yazar; temizlemek kullanıcının işidir.
+- **jit_dump_bitcode:** üretilen LLVM IR'ı veri dizinine yazar; yalnızca JIT'in iç yapısı üzerinde çalışırken işe yarar.
+
+<Komut id="30.3/oturum" title="jit_debugging_support oturum içinde" caption="superuser-backend ayarı bağlantı kurulduktan sonra değiştirilemez." />
+
+Bu ikisi (`jit_debugging_support`, `jit_profiling_support`) oturum başında verilmelidir; örneğin bağlanırken `PGOPTIONS="-c jit_debugging_support=on"` ile.
+
+<Komut id="30.3/bitcode" title="jit_dump_bitcode" caption="Sorgudan önce veri dizininde .bc yok; sonra ham ve optimize edilmiş iki dosya." />
+
+Dosya adları süreç numarasıyla başladığı için örnek o kısmı `sed` ile `PID.N` olarak maskeliyor. Bu dosyalar kendiliğinden silinmez; ayar açık unutulursa veri dizini her JIT'li sorguda büyür.
+
+<Tuzak>
+**JIT'i açtığını sanıp aslında kullanılamaz durumda bırakmak.** `jit = on` tek başına yetmez: LLVM desteği kurulu değilse ya da `jit_provider` yanlışsa hiçbir hata görmezsin, sorgular sessizce JIT'siz çalışır. JIT'i açtıktan sonra `pg_jit_available()`'a ve gerçek bir rapor sorgusunun `EXPLAIN ANALYZE` çıktısındaki JIT bölümüne bak. Geliştirici ayarlarını ise (`jit_dump_bitcode` gibi) üretimde açma; diske dosya yazarlar ve kendiliğinden temizlenmezler.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `jit` ve eşikler `user` ayarlarıdır; JIT rol ya da veritabanı düzeyinde açılabilir.
+- `jit_provider` (varsayılan `llvmjit`) yalnızca sunucu başlarken değişir; kütüphane yoksa JIT hatasız devre dışı kalır.
+- `pg_jit_available()` hem sağlayıcının hem de `jit` ayarının durumunu tek seferde doğrular.
+- `jit_expressions`, `jit_tuple_deforming`, `jit_debugging_support`, `jit_profiling_support`, `jit_dump_bitcode` geliştirici ayarlarıdır.
+- `jit_dump_bitcode` veri dizinine `.bc` dosyaları yazar ve onları silmez.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL 19'da JIT'i yalnızca rapor kullanıcısı için nasıl açarsın?"**
+
+"jit bir user ayarı olduğu için ALTER ROLE rapor SET jit = on derim. Değer pg_db_role_setting'e yazılır ve rol her bağlandığında oturum JIT açık başlar; diğer kullanıcılar etkilenmez. Sonra o rolle bağlanıp SHOW jit ve SELECT pg_jit_available() ile kontrol ederim. Gerekirse aynı şekilde eşikleri de yalnızca bu rol için ayarlarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"jit = on olmasına rağmen EXPLAIN ANALYZE'da hiç JIT görmüyorsun. Neleri kontrol edersin?"**
+
+"Önce pg_jit_available()'a bakarım. false ise ya ayar oturumda gerçekten açık değil ya da JIT sağlayıcısı yüklenemiyor. jit_provider'ın değerini ve kütüphanenin kurulu olup olmadığını kontrol ederim; bazı paketlerde LLVM desteği ayrı pakettir ve eksikse hata vermeden JIT devre dışı kalır. true ise sorgunun tahmini maliyetini jit_above_cost ile karşılaştırırım; eşiğin altındaysa JIT yapılmaz. Ayrıca EXPLAIN'i COSTS OFF ile çalıştırıyorsam JIT bölümünün görünmediğini, hazırlanmış sorgularda da kararın plan anında verildiğini hesaba katarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"JIT ile ilgili bir performans sorununu üretimde nasıl araştırırsın?"**
+
+"İlk adım ölçmektir: pg_stat_statements'taki jit_functions ve jit_*_time kolonlarıyla hangi sorguların JIT'e ne kadar zaman harcadığını, toplam süreleriyle karşılaştırarak bulurum. Şüpheli sorguyu EXPLAIN ANALYZE ile JIT açık ve kapalı çalıştırır, JIT Timing satırının hangi aşamada (Generation, Inlining, Optimization, Emission) süre harcadığına bakarım ve eşikleri ona göre ayarlarım. Derinlemesine inceleme gerekiyorsa, üretimde değil bir test sunucusunda geliştirici ayarlarını kullanırım: perf ile profilleme için oturum başında jit_profiling_support, üretilen kodu incelemek için jit_dump_bitcode. Bu ayarlar diske dosya yazdığı için iş bitince kapatır ve dosyaları temizlerim."
+</Mulakat>
+
+<Kaynak page="jit-configuration.html" label="30.3 Configuration" />
+
+<Gezinti id="30.3" />

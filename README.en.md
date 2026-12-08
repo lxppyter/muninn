@@ -51,14 +51,14 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 | | 20 Client Authentication | 6 / 6 (curated) |
 | | 21 Database Roles | 6 / 6 |
 | | 22 Managing Databases | 4 / 4 (curated) |
-| | 23 | planned |
+| | 23 Localization | 7 / 7 (curated) |
 | | 24 Routine Database Maintenance Tasks | 7 / 7 (curated) |
 | | 25 Backup and Restore | 5 / 5 (curated) |
 | | 26 High Availability, Load Balancing, and Replication | 6 / 6 (curated) |
-| | 27 | planned |
+| | 27 Monitoring Database Activity | 10 / 10 (curated) |
 | | 28 Reliability and the Write-Ahead Log | 3 / 3 (curated) |
 | | 29 Logical Replication | 7 / 7 (curated) |
-| | 30 | planned |
+| | 30 Just-in-Time Compilation (JIT) | 4 / 4 |
 
 ## Tech stack
 
