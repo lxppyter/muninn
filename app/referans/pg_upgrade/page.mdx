@@ -1,0 +1,104 @@
+export const metadata = {
+  title: "pg_upgrade",
+  description: "pg_upgrade'in 18.6'da anlatılmayan yanları gerçek bir 18'den 19'a yükseltmede: desteklenmeyen reg* sütunu ve --check, --link ile iki kümenin aynı dosyaları paylaşması, eski kümeye dönüş yolu (pg_control.old), delete_old_cluster.sh; copy, clone, copy-file-range ve swap kipleri, -j ve istatistikler.",
+};
+
+<Baslik
+  id="pg_upgrade"
+  lead="18.6'da bir PostgreSQL 18 kümesini pg_upgrade ile 19'a taşıdık: --check, checksum uyumsuzluğu, kopyalama ve aktarılan istatistikler. Bu sayfa, bir üretim yükseltmesinde karar vermen gereken diğer konulara bakıyor: hangi dosya aktarma kipi, eski kümeye nasıl dönülür ve pg_upgrade neyi taşıyamaz?"
+/>
+
+<Senaryo>
+**Muhasebe** bürosunun sunucusunda disk küçük: kümenin ikinci bir kopyasına yer yok. DBA yükseltmeyi `--link` ile yapacak, ama önce bir şey ters giderse eski kümeye nasıl döneceğini bilmek istiyor.
+</Senaryo>
+
+<Komut id="pg_upgrade/kur" title="18 kümesi ve boş bir 19 kümesi" caption="kural tablosunda regproc tipinde bir sütun var." />
+
+Doküman iki kural koyar: her zaman **yeni sürümün** pg_upgrade'i çalıştırılır, ve pg_upgrade bulunduğu dizine yazma izni ister (burada `/srv/muhasebe`). Yeni küme initdb ile, eski kümeyle **uyumlu seçeneklerle** oluşturulur ve başlatılmaz; eklentiler için `CREATE EXTENSION` yeni kümede çalıştırılmaz, tanımlar eski kümeden gelir.
+
+## Desteklenmeyen tipler
+
+Doküman, tablo sütunlarında sistem OID'lerine başvuran bazı reg* tiplerini kullanan veritabanlarının yükseltilemeyeceğini söyler: `regcollation`, `regconfig`, `regdictionary`, `regnamespace`, `regoper`, `regoperator`, `regproc`, `regprocedure`. (`regclass`, `regdatabase`, `regrole` ve `regtype` yükseltilebilir.)
+
+<Komut id="pg_upgrade/reg" title="--check" caption="Sorunlu sütunların listesi pg_upgrade_output.d altında bir dosyada." />
+
+pg_upgrade'in çalışma dosyaları yeni kümenin dizinindeki `pg_upgrade_output.d` altında, her çalıştırma için zamanla adlandırılmış bir alt dizinde durur. Başarılı bir çalıştırmadan sonra silinir; `-r` (`--retain`) onları tutar.
+
+<Komut id="pg_upgrade/duzelt" title="Sütunu text yap, yeniden --check" caption="*Clusters are compatible*" />
+
+`--check`'i, kullanacağın kiple birlikte çalıştır: doküman, link, clone, copy-file-range ya da swap kullanılacaksa o seçeneğin `--check` ile verilmesini, böylece kipe özgü kontrollerin de yapılmasını önerir.
+
+## Dosya aktarma kipleri
+
+| Kip | Ne yapar | Eski küme |
+|---|---|---|
+| `--copy` | Dosyaları kopyalar. **Varsayılan.** | Dokunulmaz |
+| `--link` | Kopyalamak yerine sert bağlar (hard link) kullanır | Yeni küme başlatıldıktan sonra **erişilemez** |
+| `--clone` | Dosya klonlama (bazı sistemlerde "reflink"): Linux'ta Btrfs ve XFS, macOS'ta APFS | Kullanılabilir kalır |
+| `--copy-file-range` | `copy_file_range` sistem çağrısı; Linux ve FreeBSD | Dokunulmaz |
+| `--swap` | Veri dizinlerini eski kümeden yeniye taşır, katalog dosyalarını yenileriyle değiştirir | Dosya aktarma adımı başladıktan sonra **erişilemez** |
+
+link, clone ve swap için doküman eski ve yeni veri dizinlerinin **aynı dosya sisteminde** olmasını şart koşar.
+
+### --link
+
+<Komut id="pg_upgrade/link" title="pg_upgrade --link" caption="fatura tablosunun dosyası iki kümede aynı dosya: 2 bağ, aynı inode. Eski kümenin pg_control dosyası pg_control.old oldu." />
+
+Veri kopyalanmadı, yalnızca bağlandı; bu yüzden kümenin ikinci bir kopyası için yer gerekmez. Bedeli, iki kümenin **aynı dosyaları** paylaşması: yeni küme açılıp yazmaya başladığında eski kümenin dosyaları da değişir.
+
+pg_upgrade bittiğinde eski kümeyi silen bir betik de bırakır: `delete_old_cluster.sh`. Doküman, eski veri dizininin içinde kullanıcı tanımlı tablespace'ler varsa otomatik silmenin mümkün olmadığını not eder.
+
+## Eski kümeye dönmek
+
+Doküman dönüş yolunu kipe göre ayırır:
+
+- `--check` kullanıldıysa ya da ne `--link` ne `--swap` kullanıldıysa, eski küme değişmemiştir; **yeniden başlatılabilir**.
+- `--link` ile, yeni küme **hiç başlatılmadıysa**: pg_upgrade eski kümenin `global/pg_control` dosyasının sonuna `.old` eklemiştir. Eki kaldırınca eski küme yeniden kullanılabilir:
+
+<Komut id="pg_upgrade/geri-don" title="pg_control.old → pg_control" caption="PostgreSQL 18 (180007) yeniden açıldı; 10.000 fatura yerinde." />
+
+<Tuzak>
+**`--link`'te dönüş kapısı, yeni kümeyi ilk başlattığın anda kapanır.** Doküman açık: yeni küme başlatıldıysa eski kümeyi kullanmak **güvenli değildir** ve eski kümenin **yedekten geri yüklenmesi** gerekir. `--swap`'ta kapı daha erken kapanır: pg_upgrade eski kümenin artık güvenle başlatılamayacağını bildirdiyse eski küme yıkıcı biçimde değiştirilmiştir.
+
+Bu yüzden link ya da swap ile yükseltmeden önce mutlaka güncel bir yedek al (25. bölüm), yeni kümeyi başlatmadan önce yapabileceğin bütün kontrolleri bitir ve sorun çıkarsa yedekten dönmeye ne kadar sürede hazır olduğunu bil. Disk yetiyorsa `--copy` ya da destekleniyorsa `--clone`, dönüşü çok daha kolay tutar.
+</Tuzak>
+
+## Yükseltmeden sonra
+
+- **Betikler.** pg_upgrade yöneticinin çalıştırması gereken betikler üretebilir; doküman, eklenti güncellemeleri varsa bunu bildirip sonra çalıştırılacak bir betik oluşturduğunu söyler. Betikler herhangi bir sırayla çalıştırılabilir ve sonra silinebilir. Yeniden oluşturma betiğinde adı geçen tablolara, betik bitene kadar erişmek güvenli değildir.
+- **İstatistikler.** `--no-statistics` verilmezse pg_upgrade optimizer istatistiklerinin çoğunu taşır (18.6'da gördük); bir eklentinin eklediği özel istatistikler ve kümülatif istatistik sistemi taşınmaz. Doküman sırayı şöyle verir: önce `vacuumdb --all --analyze-in-stages --missing-stats-only`, sonra `vacuumdb --all --analyze-only` (vacuumdb sayfası).
+- **Replikasyon.** Bekleme sunucularını yükseltmenin yolu, mantıksal replikasyon slotlarının ve aboneliklerin taşınması dokümanda ayrı adımlar olarak anlatılır; eski birincil 17.0'dan önceyse hiçbir slot kopyalanmaz.
+- **-j**, aynı anda kullanılacak bağlantı ve süreç sayısı; çok veritabanı ve tablespace'i olan bir kümede süreyi kısaltır.
+
+## Akılda kalsın
+
+<Ozet>
+- Her zaman yeni sürümün pg_upgrade'ini çalıştır; önce kullanacağın kiple birlikte `--check`.
+- Bazı reg* sütunları (regproc, regoper...) yükseltmeyi durdurur; listesi pg_upgrade_output.d'de.
+- `--copy` varsayılan ve eski kümeye dokunmaz. `--link` hızlı ve yer kaplamaz, ama iki küme aynı dosyaları paylaşır.
+- `--link` sonrası yeni küme başlatılmadıysa: `pg_control.old` → `pg_control` ile eski kümeye dön. Başlatıldıysa dönüş yalnızca yedekten.
+- link, clone, swap: iki veri dizini aynı dosya sisteminde olmalı.
+- Sonrasında: üretilen betikler, `vacuumdb --analyze-in-stages --missing-stats-only`, sonra `--analyze-only`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_upgrade --check ne yapar?"**
+
+"Kümeleri yalnızca kontrol eder, hiçbir veriyi değiştirmez. Eski ve yeni kümenin uyumlu olup olmadığına, desteklenmeyen sütun tipleri gibi engellere bakar ve sorunları listeler. Asıl yükseltmeden önce, kullanacağım kiple, örneğin --link ile birlikte çalıştırırım; böylece o kipe özgü kontroller de yapılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"--copy ile --link arasında nasıl seçim yaparsın?"**
+
+"--copy eski kümeye dokunmaz; bir sorun çıkarsa eski kümeyi yeniden başlatırım. Ama verinin ikinci bir kopyası için disk ister ve süresi veri boyutuyla büyür. --link sert bağlar kullanır: neredeyse yer kaplamaz ve büyük kümelerde çok hızlıdır, ama iki küme aynı dosyaları paylaşır. Yeni küme başlatılmadıysa pg_control.old'u geri adlandırarak dönebilirim; başlatıldıysa eski küme güvenli değildir, dönüş yalnızca yedekten olur. Dosya sistemi destekliyorsa --clone ikisinin iyi yanlarını birleştirir: hızlı ve eski küme kullanılabilir kalır. Kesinti süresi ile dönüş riskine göre karar veririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"5 TB'lık bir kümeyi bir saatlik bakım penceresinde --link ile yükselteceksin. Planın ne?"**
+
+"Pencereden önce: tam ve doğrulanmış bir yedek, ve bir test ortamında aynı sürümlerle bir prova; prova bana süreyi ve --check'in bulacağı engelleri (reg* sütunları, eklentilerin yeni sürümde kurulu olması) verir. Yeni kümeyi eski kümeyle uyumlu initdb seçenekleriyle, aynı dosya sisteminde hazırlarım. Pencerede: uygulamayı durdururum, bekleme sunucuları varsa dokümandaki sırayla kapanış sırasında güncel olduklarından emin olurum, --check --link, sonra --link ve -j. Yeni kümeyi başlatmadan önce son kararımı veririm; çünkü başlattıktan sonra dönüş yalnızca yedekten. Başlattıktan sonra pg_upgrade'in ürettiği betikleri çalıştırırım, vacuumdb --analyze-in-stages --missing-stats-only ile planlayıcıya hızla istatistik veririm, sonra --analyze-only. Bekleme sunucularını yeniden kurar, uygulamayı açar, eski kümeyi ancak bir süre sorunsuz çalıştıktan sonra silerim."
+</Mulakat>
+
+<Kaynak page="pgupgrade.html" label="pg_upgrade" />
+
+<Gezinti id="pg_upgrade" />

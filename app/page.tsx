@@ -162,7 +162,7 @@ export default function Home() {
                     <span
                       className={`font-mono text-3xl ${live ? "text-signal" : "text-rule"}`}
                     >
-                      {String(ch.no).padStart(2, "0")}
+                      {typeof ch.no === "number" ? String(ch.no).padStart(2, "0") : ch.no}
                     </span>
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono text-[10px] tracking-[0.14em] uppercase ${

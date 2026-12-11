@@ -1,0 +1,87 @@
+export const metadata = {
+  title: "pg_archivecleanup",
+  description: "Bir WAL arşivinden artık gerekmeyen dosyaları silmek: -n ile kuru çalıştırma, bir .backup dosya adıyla bir temel yedekten öncesini temizlemek, -b ile yedek geçmişi dosyaları, archive_cleanup_command ve %r; uzun süreli bir arşivde eski bir yedeğin WAL'ını silmenin sonucu, gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_archivecleanup"
+  lead="WAL arşivi kendiliğinden küçülmez. pg_archivecleanup, verilen bir WAL dosyasından mantıksal olarak önce gelen bütün WAL dosyalarını arşiv dizininden siler. Doküman onu öncelikle bir bekleme sunucusunda archive_cleanup_command olarak kullanılmak üzere tasarlar; tek başına da çalıştırılabilir."
+/>
+
+<Senaryo>
+**Spor Salonu** zincirinin bekleme sunucusu, birincilin WAL'ını bir ara dizinden okuyor. Dizin büyüdükçe disk doluyor. DBA neyin güvenle silinebileceğini, neyin silinmemesi gerektiğini öğrenmek istiyor.
+</Senaryo>
+
+<Komut id="pg_archivecleanup/kur" title="Arşivleyen bir küme ve iki temel yedek" caption="Yedi WAL dosyası ve her temel yedek için bir .backup dosyası." />
+
+Arşivlemenin kendisi (`archive_mode`, `archive_command`) 25.3.1'de. `.backup` dosyaları yedek geçmişi dosyalarıdır; adları, temel yedeğin başladığı WAL dosyasının adıyla başlar.
+
+## Önce -n
+
+`-n` (`--dry-run`) hiçbir şey silmez; silinecek dosyaların adlarını yazar. İkinci argüman, **tutulacak en eski** WAL dosyasıdır; ondan mantıksal olarak önce gelenler silinir:
+
+<Komut id="pg_archivecleanup/dry-run" title="-n, en eski tutulan: ...04" caption="01, 02 ve 03 silinecekti. 04 ve sonrası kalır." />
+
+## Bir temel yedekten öncesini silmek
+
+Doküman, tek başına kullanımda bir `.backup` dosya adı verilirse yalnızca **dosya önekinin** kullanıldığını söyler; böylece belirli bir temel yedekten önce arşivlenen bütün WAL dosyaları hatasız silinir:
+
+<Komut id="pg_archivecleanup/backup" title="En son yedeğin .backup dosyasıyla" caption="İkinci yedeğin başladığı 07'den öncesi gitti. İlk yedeğin .backup dosyası kaldı." />
+
+`-b` (`--clean-backup-history`) yedek geçmişi dosyalarını da siler:
+
+<Komut id="pg_archivecleanup/b" title="-b" caption="03.00000028.backup silindi; 07'ye ait olan kaldı." />
+
+Sıkıştırılmış bir arşivde `-x .gz` (`--strip-extension`) uzantıyı karar vermeden önce dosya adlarından çıkarır.
+
+<Tuzak>
+**Uzun süreli bir arşivde pg_archivecleanup, eski yedekleri sessizce işe yaramaz hâle getirir.** Yukarıda ikinci yedeğe göre temizledik. Ama ilk yedek hâlâ duruyordu ve onu geri yüklemek için gereken WAL artık yok:
+
+<Komut id="pg_archivecleanup/eski-yedek" title="pg_verifybackup ile iki yedek" caption="İlk yedek: 03 numaralı WAL bulunamadı. İkinci yedek doğrulanıyor." />
+
+Doküman, archive_cleanup_command kullanımının arşiv dizini **o bekleme sunucusuna özel geçici bir ara alan** olduğunda uygun olduğunu söyler; arşiv **uzun süreli bir WAL arşivi** olarak düşünüldüyse ya da **birden fazla bekleme sunucusu aynı arşivden kurtarma yapıyorsa** uygun değildir. Bir bekleme sunucusunun "artık gerekmiyor" dediği WAL, başka bir bekleme sunucusuna ya da bir PITR'a hâlâ gerekebilir. Uzun süreli arşivi, en eski saklanan temel yedeğe göre ve tek bir yerden temizle; bir yedeği silmeden önce onun WAL'ını silme.
+</Tuzak>
+
+## archive_cleanup_command olarak
+
+Bekleme sunucusunda:
+
+```
+archive_cleanup_command = 'pg_archivecleanup /mnt/standby/archive "%r"'
+```
+
+Doküman, bu kullanımda `%r` değerinden mantıksal olarak önce gelen bütün WAL dosyalarının silindiğini söyler: tutulması gereken dosya sayısı en aza iner, bir çökmeden sonra yeniden başlama yeteneği korunur. `%r`'yi sunucu verir. Neden silindiğini görmek için dokümandaki örnek `-d` ile hata ayıklama çıktısını bir dosyaya yazar: `... -d /mnt/standby/archive "%r" 2>>cleanup.log`.
+
+pg_archivecleanup, arşiv dizininin sunucunun sahibi olan kullanıcı tarafından okunup yazılabildiğini varsayar.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_archivecleanup, verilen WAL dosyasından mantıksal olarak önce gelen her şeyi siler; ikinci argüman tutulacak en eski dosya.
+- Önce `-n`: silmeden ne silineceğini gösterir.
+- Bir `.backup` dosya adı verirsen o temel yedekten öncesi temizlenir; `-b` yedek geçmişi dosyalarını da siler.
+- `archive_cleanup_command` + `%r`: yalnızca o bekleme sunucusuna özel bir ara dizin için.
+- Uzun süreli arşivde ya da paylaşılan arşivde kullanma: eski yedekler ve diğer bekleme sunucuları o WAL'a ihtiyaç duyabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_archivecleanup ne yapar?"**
+
+"WAL arşivinden, verdiğim WAL dosyasından önce gelen dosyaları siler. Bekleme sunucusunda archive_cleanup_command olarak %r ile çalıştırılırsa sunucu artık ihtiyaç duymadığı en eski dosyayı kendisi verir. Elle çalıştırırken önce -n ile neyin silineceğine bakarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WAL arşivini her gece temizlemek istiyoruz. Hangi dosyaya göre temizlersin?"**
+
+"Saklamak istediğim en eski temel yedeğe göre. O yedeğin .backup dosyasının adını pg_archivecleanup'a verirsem o yedekten önce arşivlenen WAL silinir, o yedek ve sonrakiler geri yüklenebilir kalır. Temizledikten sonra en eski yedeği pg_verifybackup ile arşive karşı doğrularım. Yedekleri bir araç yönetiyorsa (pgBackRest, Barman gibi) temizliği de ona bırakırım; iki ayrı mekanizma aynı arşivi silerse er geç birinin ihtiyacı olan dosya gider."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"İki bekleme sunucusu aynı NFS arşivinden besleniyor ve ikisinde de archive_cleanup_command var. Sorun ne?"**
+
+"Doküman tam bu durumu uygun olmayan kullanım olarak sayıyor. Her bekleme sunucusu %r'yi kendi ilerlemesine göre verir; önde olan, geride olanın hâlâ ihtiyaç duyduğu dosyaları siler. Geride olan sunucu bir sonraki dosyayı bulamaz, replikasyon kopar ve onu yeniden kurmak gerekir. Aynı arşiv bir PITR kaynağıysa eski yedekler de kullanılamaz olur. Çözüm, her bekleme sunucusuna ayrı bir ara dizin, ya da arşivi tek bir yerden en eski yedeğe göre temizlemek; mümkünse replikasyon slotlarıyla akış replikasyonu, böylece birincil, bekleme sunucularının ihtiyacını bilir."
+</Mulakat>
+
+<Kaynak page="pgarchivecleanup.html" label="pg_archivecleanup" />
+
+<Gezinti id="pg_archivecleanup" />

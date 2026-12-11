@@ -1,0 +1,89 @@
+export const metadata = {
+  title: "F.3 auto_explain",
+  description: "auto_explain ile yavaş sorguların planını sunucu log'una yazdırmak: LOAD ile tek oturumda, log_min_duration eşiği, log_analyze ve log_timing'in maliyeti, log_buffers, fonksiyon içindeki sorgular için log_nested_statements; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="F.3"
+  lead="pg_stat_statements hangi sorgunun pahalı olduğunu söyler, ama planını söylemez. Bir sorgu bazen yavaşsa, elle EXPLAIN çalıştırdığında hızlı da olabilir. auto_explain, belirli bir süreyi aşan sorguların planını o anda, otomatik olarak log'a yazar."
+/>
+
+<Senaryo>
+**Fotoğrafçı** stüdyosunun rezervasyon raporu ara sıra yavaşlıyor. DBA elle çalıştırdığında hep hızlı; yavaş olduğu andaki planı görmek istiyor.
+</Senaryo>
+
+<Komut id="F.3/kur" title="Stüdyonun sunucusu" caption="300.000 çekim kaydı; log dosyaya yazılıyor." />
+
+## Tek bir oturumda
+
+Doküman modülün üç yolla yüklenebileceğini söyler: tek bir oturum için `LOAD 'auto_explain'` (süper kullanıcı gerekir), ya da `postgresql.conf`'ta `session_preload_libraries` veya `shared_preload_libraries`. Ayarlarının hepsini yalnızca süper kullanıcılar değiştirebilir.
+
+En önemli ayar `auto_explain.log_min_duration`: bu süreyi aşan sorguların planı loglanır. Varsayılan `-1`, yani kapalı; `0` her planı loglar.
+
+<Komut id="F.3/oturum" title="log_min_duration = 10ms" caption="Plan istemciye değil sunucu log'una gitti; yalnızca eşiği aşan sorgu loglandı." />
+
+Tek satırlık birincil anahtar sorgusu eşiğin altında kaldı; gruplama sorgusunun planı log'da, sorgu metniyle birlikte.
+
+## Gerçek satır sayıları
+
+`auto_explain.log_analyze` açıkken plan, `EXPLAIN ANALYZE` gibi gerçek satır sayılarıyla yazılır. `log_buffers`, `log_wal`, `log_timing` gibi ayarlar EXPLAIN'in seçeneklerine karşılık gelir ve `log_analyze`'ı gerektirir:
+
+<Komut id="F.3/analyze" title="log_analyze + log_buffers, log_timing kapalı" caption="Gerçek satır sayısı 233, filtreyle 299.767 satır atıldı; düğüm başına süre yok." />
+
+<Tuzak>
+**`log_analyze` yalnızca loglanan sorguları değil, her sorguyu yavaşlatır.** Doküman açıkça yazar: bu ayar açıkken plan düğümü başına zamanlama, yeterince uzun sürüp loglansın ya da loglanmasın **çalıştırılan bütün sorgular** için yapılır ve bu performans üzerinde son derece olumsuz bir etki yaratabilir. Çünkü bir sorgunun eşiği aşıp aşmayacağı ancak bittiğinde bilinir.
+
+Doküman'ın önerisi: `auto_explain.log_timing`'i kapatmak maliyeti azaltır, karşılığında daha az bilgi alınır. Sistem saatini tekrar tekrar okumanın bazı sistemlerde sorguları belirgin biçimde yavaşlatabileceğini de söyler; pg_test_timing sayfasında bunun nasıl ölçüldüğünü gördük. Üretimde `log_analyze` açacaksan `log_timing = off` ile başla ve `auto_explain.sample_rate` ile yalnızca sorguların bir bölümünü örnekle.
+</Tuzak>
+
+## Fonksiyonların içi
+
+Uygulama yavaş sorguyu bir fonksiyonun içinden çağırıyorsa, varsayılan ayarlarla yalnızca fonksiyon çağrısının kendisi loglanır. `auto_explain.log_nested_statements` (varsayılan `off`) iç içe sorguları da loglar:
+
+<Komut id="F.3/ic-ice" title="log_nested_statements off ve on" caption="Açıkken fonksiyonun içindeki SELECT de ayrı bir plan olarak loglandı." />
+
+Diğer ayarlar: `log_format` (`text`, `xml`, `json`, `yaml`), `log_level` (varsayılan `LOG`), `log_verbose`, `log_settings` (varsayılan olmayan planlayıcı ayarları), `log_triggers` ve `log_parameter_max_length` (parametre değerlerinin ne kadarı yazılacak).
+
+## Kalıcı yapmak
+
+Her oturumda `LOAD` yerine `postgresql.conf`'a:
+
+```
+session_preload_libraries = 'auto_explain'
+auto_explain.log_min_duration = '500ms'
+```
+
+`session_preload_libraries` yeni oturumlarda etkili olur. `shared_preload_libraries` ise sunucunun yeniden başlatılmasını gerektirir.
+
+## Akılda kalsın
+
+<Ozet>
+- auto_explain, eşiği aşan sorguların planını sunucu log'una yazar; istemci bir şey görmez.
+- `log_min_duration` varsayılanı `-1` (kapalı); `0` her sorguyu loglar.
+- `log_analyze` bütün sorguları ölçer, yalnızca loglananları değil: performansa ağır gelebilir.
+- `log_analyze` gerekiyorsa `log_timing = off` ve `sample_rate` ile başla.
+- Fonksiyon içindeki sorgular için `log_nested_statements`.
+- pg_stat_statements hangi sorgu, auto_explain hangi plan: ikisi birlikte kullanılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"auto_explain ne işe yarar?"**
+
+"Belirli bir süreden uzun süren sorguların planını otomatik olarak sunucu log'una yazar. Eşiği auto_explain.log_min_duration ile veririm, örneğin 500 milisaniye. Böylece ancak bazen yavaşlayan bir sorgunun, yavaş olduğu andaki planını görebilirim; elle EXPLAIN çalıştırdığımda o an geçmiş olabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Üretimde auto_explain'i nasıl açarsın?"**
+
+"postgresql.conf'ta session_preload_libraries ya da shared_preload_libraries'e eklerim; ilki yeni oturumlarda etkili olur, ikincisi yeniden başlatma ister. log_min_duration'ı log'u boğmayacak bir değere koyarım, örneğin bir saniye. log_analyze'ı varsayılan olarak açmam; doküman, açıkken loglansın ya da loglanmasın her sorgunun düğüm başına ölçüldüğünü ve bunun performansa çok kötü gelebileceğini söylüyor. Gerekirse log_timing = off ile ve sample_rate ile sorguların bir kısmında açarım. Log'u okumak kolay olsun diye log_format = json'ı düşünürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir rapor sorgusu gece bazen 40 saniye, bazen 2 saniye sürüyor. Nasıl teşhis edersin?"**
+
+"Aynı sorgunun farklı sürelerde çalışması genellikle farklı planlar ya da farklı veri dağılımı demek. pg_stat_statements'ta min, max ve stddev_exec_time'a bakarak gerçekten değişken olduğunu doğrularım; generic_plan_calls ve custom_plan_calls bir prepared statement'ın genel plana geçip geçmediğini de gösterir. Sonra auto_explain'i yavaş anı yakalayacak bir eşikle açarım: log_analyze ve log_buffers, ama log_timing kapalı ve gerekirse yalnızca o kullanıcı ya da veritabanı için ALTER ROLE/DATABASE ile. Yavaş anın planını hızlı anın planıyla karşılaştırırım: tahmin ile gerçek satır sayısı arasındaki fark, istatistiklerin eski olduğunu gösterebilir; buffer read'ler soğuk önbelleği; farklı bir join yöntemi plan değişikliğini."
+</Mulakat>
+
+<Kaynak page="auto-explain.html" label="auto_explain" />
+
+<Gezinti id="F.3" />

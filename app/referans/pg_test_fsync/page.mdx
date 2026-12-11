@@ -1,0 +1,85 @@
+export const metadata = {
+  title: "pg_test_fsync, pg_test_timing",
+  description: "Yeni bir disk ve yeni bir makine için iki ölçüm aracı: pg_test_fsync ile wal_sync_method yöntemlerini ve diskin senkron yazma hızını, pg_test_timing ile saat okumanın maliyetini ve TSC saat kaynağını ölçmek; çıktının nasıl okunacağı.",
+};
+
+<Baslik
+  id="pg_test_fsync"
+  lead="Bir veritabanını yeni bir diske ya da yeni bir sanal makineye taşımadan önce iki şeyi bilmek istersin: disk bir COMMIT'i ne kadar hızlı kalıcı yazabiliyor ve sunucunun saati ne kadar ucuza okunuyor. İkisi de bir PostgreSQL ayarına bağlanır: wal_sync_method ve zamanlama ölçümleri."
+/>
+
+<Senaryo>
+**Kargo** şirketi veritabanını yeni bir sanal makineye taşıyacak. DBA taşımadan önce diskin senkron yazma hızını ve makinenin saatini ölçmek istiyor.
+</Senaryo>
+
+Bu iki aracın çıktısı **ölçümdür** ve her çalıştırmada değişir. Aşağıdaki örneklerde sayıları N ile maskeledik; burada önemli olan çıktının biçimi ve nasıl okunacağı. Örnekleri çalıştırdığımız makine bir Docker kabı, gerçek bir veritabanı sunucusu değil; sayıları zaten bir anlam taşımazdı.
+
+## pg_test_fsync
+
+Doküman aracın amacını şöyle verir: kendi sisteminde en hızlı `wal_sync_method`'un hangisi olduğu hakkında makul bir fikir vermek ve belirlenmiş bir G/Ç sorunu olduğunda tanı bilgisi sağlamak.
+
+`-f` test verisinin yazılacağı dosya. Doküman, bu dosyanın `pg_wal` dizininin bulunduğu ya da bulunacağı **aynı dosya sisteminde** olması gerektiğini söyler; varsayılan, geçerli dizindeki `pg_test_fsync.out`. `-s` her testin süresi; varsayılan 5 saniye, ki doküman deyişiyle program iki dakikadan kısa sürede biter. Daha uzun süre daha doğru sonuç verir.
+
+<Komut id="pg_test_fsync/fsync" title="pg_test_fsync -s 1" caption="Sayılar maskeli. Her satırda saniyedeki işlem sayısı ve işlem başına mikrosaniye." />
+
+Çıktıyı bölüm bölüm okuyalım:
+
+- **Bir 8 kB yazma, iki 8 kB yazma:** her `wal_sync_method` için bir WAL bloğunu ve iki WAL bloğunu kalıcı yazmanın süresi. `fsync_writethrough` bu platformda yok (`n/a`). Çıktının kendisi, Linux'ta varsayılanın `fdatasync` olduğunu söylüyor.
+- **open_sync farklı boyutlarla:** 16 kB'ı tek seferde ya da parçalar hâlinde yazmanın maliyeti.
+- **fsync, yazmayan bir tanımlayıcıda:** süreler benzerse `fsync()` başka bir tanımlayıcıdan yazılan veriyi de diske gönderebiliyor demektir.
+- **Senkronsuz yazma:** diske kalıcı yazma olmadan, yalnızca işletim sisteminin belleğine yazmanın hızı. Senkron sonuçlarla arasındaki fark, senkron yazmanın ne kadar pahalı olduğunu gösterir.
+
+Doküman, çıktının her `wal_sync_method` için ortalama senkronizasyon süresini mikrosaniye olarak verdiğini ve bunun `commit_delay` değerini ayarlamaya da yardım edebileceğini söyler.
+
+<Tuzak>
+**pg_test_fsync'teki en hızlı yöntem, sunucunun daha hızlı olacağı anlamına gelmez.** Doküman açıkça uyarır: pg_test_fsync'in gösterdiği farklar gerçek veritabanı işlem hızında önemli bir fark yaratmayabilir, özellikle de birçok veritabanı sunucusunun hızı WAL tarafından sınırlanmadığı için. `wal_sync_method`'u yalnızca bu sonuca bakıp değiştirme; önce iş yükünün gerçekten COMMIT'lerin diske yazılmasını beklediğini göster, sonra pgbench ile ölç.
+
+Bir uyarı işareti daha: PostgreSQL dokümanı (28.1), birçok diskin veri yalnızca yazma önbelleğindeyken yazmayı başarılı olarak bildirebileceğini ve böyle bir önbelleğin bir elektrik kesintisinde içeriğini kaybedebileceğini anlatır. Senkron yazmalar senkronsuz yazmalara yakın hızlıysa bundan şüphelen; donanımın yazma önbelleğini ve sanallaştırma ayarlarını kontrol et.
+</Tuzak>
+
+## pg_test_timing
+
+Doküman: pg_test_timing, sistemdeki zamanlama maliyetini ölçen ve sistem saatinin **hiçbir zaman geriye gitmediğini** doğrulayan bir araç. Desteklenen saat kaynaklarını belirli bir süre boyunca olabildiğince hızlı tekrar tekrar okur ve istatistik yazdırır. `-d` süre (varsayılan 3 saniye), `-c` kesme yüzdesi (varsayılan 99.99).
+
+<Komut id="pg_test_fsync/timing" title="pg_test_timing -d 1" caption="Histogram her çalıştırmada değiştiği için yalnızca özet satırları. Bu kapta TSC saat kaynağı kullanılamıyor." />
+
+Doküman neden önemli olduğunu söyler: daha küçük (ama sıfır olmayan) farklar daha iyidir, çünkü hem daha hassas saat donanımı hem de bir saat okumasının daha az maliyeti demektir. **Zamanlama verisini yavaş toplayan sistemler daha az doğru `EXPLAIN ANALYZE` sonuçları verebilir.** Araç ayrıca `track_io_timing`'in yararlı sonuçlar üretip üretmeyeceğine ve TSC saat kaynağının (`timing_clock_source`) kullanılabilir olup olmadığına karar vermeye yardım eder.
+
+Çıktıda iki blok var: bir histogram (her satır o nanosaniye değerine kadar süren okumaların yüzdesi ve sayısı) ve gözlenen kesin süreler. Doküman, kesin süreler listesinin kesme yüzdesinde kesildiğini ama **gözlenen en büyük farkın her zaman** gösterildiğini söyler.
+
+Örnek çıktımızın son satırları bu kabın bir sanallaştırma ortamında olduğunu ve TSC'nin kullanılamadığını söylüyor; PostgreSQL burada sistem saatini (`clock_gettime`) kullanır. Dokümandaki örnekte ise TSC kullanılabiliyor ve varsayılan oluyor; `timing_clock_source` `system` yapılarak kapatılabilir.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_test_fsync'i WAL'ın duracağı dosya sisteminde çalıştır (`-f`); daha doğru sonuç için daha uzun `-s`.
+- Her `wal_sync_method` için senkron yazma süresini verir; `commit_delay` ayarına da yardım eder.
+- En hızlı yöntem sunucuyu hızlandırmayabilir: çoğu sunucu WAL ile sınırlı değildir.
+- Senkronsuz yazmaya yakın senkron sonuçlar, yazmaların gerçekten kalıcı olmadığını düşündürür.
+- pg_test_timing saat okumanın maliyetini ölçer; yavaş saat `EXPLAIN ANALYZE` ve `track_io_timing` sonuçlarını bozar.
+- Sanal makinelerde TSC kullanılamayabilir; çıktının son satırları bunu söyler.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_test_fsync ne ölçer?"**
+
+"Diskin bir yazmayı ne kadar hızlı kalıcı hâle getirdiğini, her wal_sync_method için ayrı ayrı: saniyede kaç işlem ve işlem başına kaç mikrosaniye. COMMIT'ler WAL'ın diske yazılmasını beklediği için bu, diskin COMMIT hızına ne kadar izin verdiğini gösterir. Test dosyasını pg_wal'ın duracağı dosya sistemine yazdırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yeni bir bulut diskinde pg_test_fsync senkron yazmalar için saniyede 200.000 işlem gösteriyor. Ne düşünürsün?"**
+
+"Kuşkulanırım. Gerçek bir senkron yazma için bu çok hızlı, senkronsuz yazmaya yakın; diskin ya da sanallaştırma katmanının yazmayı önbelleğe alıp kalıcı olmadan 'tamam' dediğini düşündürür. Bu durumda bir elektrik kesintisinde ya da makine çöktüğünde COMMIT edilmiş işlemler kaybolabilir. Sağlayıcının disk ve önbellek garantilerine, pil destekli bir önbellek olup olmadığına bakarım. Tersine, sonuçlar çok yavaşsa ve iş yükü çok küçük COMMIT'lerden oluşuyorsa, commit_delay ya da toplu COMMIT'ler gibi yollara bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"EXPLAIN ANALYZE ile ölçtüğün süreler gerçek sorgu süresinden çok daha uzun çıkıyor. Neden olabilir?"**
+
+"EXPLAIN ANALYZE her düğüm için saati defalarca okur; saat okumak pahalıysa bu maliyet ölçümün kendisine eklenir. Bazı sanal makinelerde TSC kullanılamaz ve daha yavaş bir saat kaynağı kullanılır. Bunu pg_test_timing ile ölçerim: ortalama döngü süresi ve histogram, saat okumanın ne kadar tuttuğunu gösterir; çıktının son satırları TSC'nin kullanılıp kullanılmadığını söyler. Saat pahalıysa EXPLAIN (ANALYZE, TIMING OFF) ile yalnızca satır sayılarına bakarım ve track_io_timing'i açmadan önce iki kez düşünürüm. Kalıcı çözüm, mümkünse sanallaştırma ayarlarıyla daha hızlı bir saat kaynağı sağlamaktır."
+</Mulakat>
+
+<Kaynak page="pgtestfsync.html" label="pg_test_fsync" />
+
+<Kaynak page="pgtesttiming.html" label="pg_test_timing" />
+
+<Gezinti id="pg_test_fsync" />

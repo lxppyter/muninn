@@ -1,0 +1,111 @@
+export const metadata = {
+  title: "66.6 Sayfa Yapısı",
+  description: "8 kB'lık bir sayfanın içi: 24 baytlık sayfa başlığı, pd_lower ve pd_upper arasındaki boş alan, 4 baytlık satır işaretçileri, sayfanın sonundan geriye yazılan satırlar, satır başlığı, t_hoff ve NULL bit haritası; pageinspect ile gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="66.6"
+  lead="Bir tablo dosyası 8 kB'lık sayfalardan oluşur. ctid'deki (0,3) 'sıfırıncı sayfanın üçüncü satırı' demekti; ama sayfanın içinde üçüncü satır tam olarak nerede? Bu bölüm bir sayfayı baştan sona okuyor."
+/>
+
+<Senaryo>
+**Kütüphane** üye tablosunda üç üye var. DBA, pageinspect eklentisiyle sayfanın içine bakıyor.
+</Senaryo>
+
+<Komut id="66.6/kur" title="Üç üye ve blok boyutu" caption="Sayfa 8192 bayt." />
+
+Doküman, sayfanın genellikle 8 kB olduğunu, sunucu derlenirken farklı bir boyut seçilebileceğini söyler.
+
+## Beş bölüm
+
+Doküman bir sayfayı beş bölüme ayırır:
+
+| Bölüm | Boyut | Ne tutar |
+|---|---|---|
+| Sayfa başlığı (`PageHeaderData`) | 24 bayt | Sayfa hakkında genel bilgi, boş alanın sınırları |
+| Satır işaretçileri (`ItemIdData`) | her biri 4 bayt | Her satırın sayfadaki yeri ve uzunluğu |
+| Boş alan | değişken | Ayrılmamış alan |
+| Satırlar | değişken | Satırların kendisi |
+| Özel alan | değişken | İndeks yöntemlerine özel veri; normal tablolarda boş |
+
+Doküman: yeni satır işaretçileri boş alanın **başından**, yeni satırlar ise **sonundan** ayrılır. İkisi ortada buluşunca sayfa dolmuştur.
+
+## Sayfa başlığı
+
+<Komut id="66.6/baslik" title="page_header" caption="lower 36, upper 8064: aradaki 8028 bayt boş. special 8192: tabloda özel alan yok." />
+
+Başlıktaki alanlar:
+
+- **`pd_lsn`**: doküman deyişiyle bu sayfadaki son değişikliğin WAL kaydının son baytından sonraki bayt (28.3).
+- **`pd_checksum`**: data checksums açıksa sayfanın checksum'ı (28.2).
+- **`pd_lower`**: boş alanın başı, yani satır işaretçilerinin bittiği yer. 24 bayt başlık + 3 × 4 bayt işaretçi = 36.
+- **`pd_upper`**: boş alanın sonu, yani satırların başladığı yer.
+- **`pd_special`**: özel alanın başı. Doküman, normal tablolarda bunun sayfa boyutuna eşit olduğunu söyler: özel alan yok.
+- **`pd_pagesize_version`**: sayfa boyutu ve yerleşim sürümü (4).
+- **`pd_prune_xid`**: sayfadaki budanmamış en eski XMAX, yoksa sıfır (budamayı 66.7'de göreceğiz).
+
+## Satır işaretçileri ve satırlar
+
+<Komut id="66.6/isaretci" title="heap_page_items" caption="Satırlar sayfanın sonundan geriye: 8144, 8112, 8064." />
+
+Her işaretçi bir `(konum, uzunluk)` çiftidir. ctid'deki ikinci sayı bu işaretçinin numarasıdır; doküman, ctid'nin bir sayfa numarası ve bir satır işaretçisinin sırasından oluştuğunu söyler. İndeksler satırın kendisine değil bu işaretçiye bakar: bu yüzden satır sayfanın içinde yer değiştirse bile (budama sırasında olduğu gibi) indeksin değişmesi gerekmez.
+
+Yeni bir satır ekleyince iki uç birbirine yaklaşır:
+
+<Komut id="66.6/yeni-satir" title="Dördüncü üye" caption="lower 4 bayt arttı (yeni işaretçi), upper 48 bayt azaldı (yeni satır)." />
+
+## Satırın içi
+
+Doküman: her satır, çoğu makinede **23 baytlık** sabit bir başlıkla başlar; ardından isteğe bağlı bir NULL bit haritası ve kullanıcı verisi gelir. Başlığın başlıcaları:
+
+| Alan | Ne tutar |
+|---|---|
+| `t_xmin` | Satırı ekleyen işlem |
+| `t_xmax` | Satırı silen ya da güncelleyen işlem; yoksa 0 |
+| `t_cid` | İşlem içindeki komut numarası |
+| `t_ctid` | Bu satırın ya da daha yeni sürümünün yeri |
+| `t_infomask`, `t_infomask2` | Bayraklar ve sütun sayısı |
+| `t_hoff` | Kullanıcı verisinin başladığı yer |
+
+`t_xmin` ve `t_xmax`'ı 13.1'de MVCC'yi anlatırken görmüştük; `t_ctid`'nin bir güncellemeden sonra yeni sürüme işaret ettiğini 66.7'de göreceğiz.
+
+**NULL bit haritası:** doküman, yalnızca satırda NULL varsa bulunduğunu, her sütun için bir bit tuttuğunu ve **1'in NULL değil, 0'ın NULL** demek olduğunu söyler. Örnekte yalnızca telefonu NULL olan Can'ın satırında `t_bits = 11000000` var: id ve ad dolu, telefon NULL. Diğer satırlarda harita yok; doküman, harita yoksa bütün sütunların NULL olmadığının varsayıldığını söyler. NULL bir değer satırda yer kaplamaz: Can'ın satırı 32 bayt, diğerleri 42 ve 43.
+
+`t_hoff` hep 24: 23 baytlık başlık, platformun hizalama kuralına göre 24'e yuvarlandı. Doküman, `t_hoff`'un her zaman platformun MAXALIGN katı olması gerektiğini söyler.
+
+<Tuzak>
+**Her satırın 23 bayt + işaretçi için 4 bayt sabit bir maliyeti var.** İki `int` sütunluk bir tabloda veri 8 bayt, ama satır başına ek yük yaklaşık 28 bayt; tablo verinin üç-dört katı yer kaplar. Milyarlarca küçük satırı olan bir tabloda (olay kayıtları, ölçümler) bu ciddi bir fark yaratır. Böyle tablolarda satır sayısını azaltan tasarımlar (birden fazla ölçümü bir dizi ya da bir satırda toplamak) diski ve önbelleği belirgin biçimde rahatlatabilir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Sayfa: 24 bayt başlık, 4'er baytlık satır işaretçileri, boş alan, satırlar, özel alan.
+- İşaretçiler baştan, satırlar sondan büyür; `pd_lower` ile `pd_upper` arası boş alandır.
+- ctid = (sayfa, işaretçi numarası); indeksler işaretçiyi gösterir.
+- Satır başlığı çoğu makinede 23 bayt: `t_xmin`, `t_xmax`, `t_ctid`, bayraklar, `t_hoff`.
+- NULL bit haritası yalnızca NULL varsa bulunur; NULL değer yer kaplamaz.
+- Küçük satırlarda sabit ek yük veriden büyük olabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"ctid nedir?"**
+
+"Bir satırın fiziksel yeri: (sayfa numarası, sayfadaki satır işaretçisinin numarası). Örneğin (0,3) sıfırıncı sayfanın üçüncü işaretçisi. Satır güncellenince yeni sürüm başka bir yere yazılır ve ctid değişir; bu yüzden ctid'i kalıcı bir kimlik olarak kullanmam."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir sayfaya kaç satır sığacağını nasıl tahmin edersin?"**
+
+"Sayfa 8192 bayt; 24 bayt başlık düşülür. Her satır için 4 bayt işaretçi, 23 baytlık başlık (hizalamayla genellikle 24) ve hizalanmış veri gerekir; NULL varsa bit haritası da. Sabit ek yük satır başına yaklaşık 28 bayt. Örneğin 100 baytlık veriyle satır başına yaklaşık 130 bayt, sayfaya 60 civarı satır. Fillfactor ayarlandıysa sayfanın o kadarı doldurulur. Gerçek sayıyı pageinspect ya da pg_class.reltuples / relpages ile doğrularım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir indeks bir satırın sayfa içindeki yerini değil, satır işaretçisini gösteriyor. Bunun faydası nedir?"**
+
+"İşaretçi bir dolaylılık katmanı: satırın sayfa içindeki baytlarının yeri değişebilir, işaretçinin numarası değişmez. Budama sırasında PostgreSQL ölü satırları temizleyip canlı satırları sayfa içinde sıkıştırabilir; yalnızca işaretçilerdeki konum güncellenir, indeksler dokunulmadan doğru yeri göstermeye devam eder. HOT da bunun üzerine kurulu: indeks eski işaretçiyi gösterir, işaretçi bir yönlendirmeye dönüşüp sayfadaki yeni sürüme işaret eder. Bedeli her satır için 4 bayt ve bir dolaylı erişim."
+</Mulakat>
+
+<Kaynak page="storage-page-layout.html" label="Database Page Layout" />
+
+<Gezinti id="66.6" />

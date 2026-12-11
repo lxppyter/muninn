@@ -1,0 +1,82 @@
+export const metadata = {
+  title: "F.25 pg_buffercache",
+  description: "pg_buffercache ile paylaşılan tampon önbelleğinin içine bakmak: hangi tablonun kaç tamponu var, kirli tamponlar ve CHECKPOINT, pg_buffercache_summary, test için pg_buffercache_evict_relation; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="F.25"
+  lead="shared_buffers, PostgreSQL'in kendi önbelleği. pg_stat ile kaç kez önbellekten okunduğunu görürüz, ama içinde şu an ne olduğunu göremeyiz. pg_buffercache bunu gösterir: her tampon için hangi tablonun hangi sayfası, kirli mi, ne sıklıkla kullanılıyor."
+/>
+
+<Senaryo>
+**Eczane deposu**nun DBA'i hangi tabloların bellekte durduğunu, hangilerinin her seferinde diskten okunduğunu görmek istiyor.
+</Senaryo>
+
+<Komut id="F.25/kur" title="shared_buffers ve tampon sayısı" caption="128 MB = 16384 tane 8 kB'lık tampon. Görünümde her tampon bir satır." />
+
+## Hangi tablo ne kadar yer kaplıyor?
+
+`pg_buffercache` görünümü tampon başına bir satır verir: `relfilenode`, `reldatabase`, `relblocknumber`, `isdirty`, `usagecount`, `pinning_backends`. Doküman, tablolarla eşleştirmek için `pg_relation_filenode` ile birleştiren bir örnek sorgu verir; paylaşılan katalogların sıfır numaralı veritabanına ait göründüğünü de söyler:
+
+<Komut id="F.25/tablolar" title="Yeniden başlatıp yalnızca ilac'ı okumak" caption="ilac'ın 637 sayfasının hepsi önbellekte; recete hiç yok; indeksin yalnızca 1 sayfası." />
+
+Bu sorgu tablo bazında önbellek dağılımını gösterir: önbelleğin çoğunu hangi tablo kaplıyor, sık kullanılan bir tablo hiç önbellekte yok mu? `relfilenode` OID değil dosya numarasıdır (66.1); bu yüzden birleştirme `pg_relation_filenode` ile yapılır.
+
+## Kirli tamponlar
+
+`isdirty`, sayfanın bellekte değiştirilip henüz diske yazılmadığını gösterir:
+
+<Komut id="F.25/kirli" title="2000 ilacın stoğunu güncellemek" caption="31 kirli tampon; CHECKPOINT hepsini diske yazdı." />
+
+Kirli tamponları CHECKPOINT ve arka plan yazıcısı diske yazar (28.5). Bir checkpoint'ten hemen önce çok sayıda kirli tampon, checkpoint'in yoğun bir G/Ç yapacağı anlamına gelir.
+
+## Özet ve tahliye
+
+`pg_buffercache_summary()` bütün önbelleği tek satırda özetler: kullanılan, kullanılmayan, kirli ve sabitlenmiş tampon sayısı ile ortalama kullanım sayısı. `pg_buffercache_usage_counts()` aynı bilgiyi kullanım sayısına göre dağıtır.
+
+<Komut id="F.25/ozet" title="pg_buffercache_summary" />
+
+`pg_buffercache_evict`, `pg_buffercache_evict_relation` ve `pg_buffercache_evict_all` tamponları önbellekten çıkarır. Doküman, bunların **yalnızca süper kullanıcıya** açık olduğunu ve `pg_buffercache_evict`'in **yalnızca geliştirici testleri** için olduğunu söyler:
+
+<Komut id="F.25/tahliye" title="ilac'ın tamponlarını boşaltmak" />
+
+Bir sorgunun soğuk önbellekte ne kadar sürdüğünü sunucuyu yeniden başlatmadan ölçmek için bir test ortamında işe yarar; üretimde kullanılacak bir araç değil.
+
+<Tuzak>
+**Görünüm anlık ve tutarlı bir fotoğraf değildir.** Doküman, görünümün tampon yöneticisi kilitleri almadan okunduğunu söyler: normal tampon etkinliğini daha az etkiler, ama **bütün tamponlar arasında tutarlı** bir sonuç vermez; yalnızca her tamponun kendi bilgisi kendi içinde tutarlıdır. Sonuçları kaba bir dağılım olarak oku. Ayrıca görünümü okumak 16384 değil, büyük bir sunucuda milyonlarca satır demektir: 64 GB shared_buffers 8 milyondan fazla tampon. Sık çalışan bir izleme sorgusunda `pg_buffercache_summary()` daha ucuzdur.
+</Tuzak>
+
+Doküman, fonksiyonların varsayılan olarak süper kullanıcılara ve `pg_monitor` rolüne açık olduğunu söyler. NUMA'lı sunucularda `pg_buffercache_numa` her tamponun hangi NUMA düğümünde olduğunu gösterir; doküman bunun maliyetli olduğunu ve paylaşılan bellek bölümünün bütün sayfalarına dokunduğunu söyler.
+
+## Akılda kalsın
+
+<Ozet>
+- `pg_buffercache`: tampon başına bir satır; tablo için `pg_relation_filenode` ile birleştir.
+- Tablo başına tampon sayısı, önbelleği neyin kapladığını gösterir.
+- `isdirty`: diske yazılmamış değişiklik; CHECKPOINT temizler.
+- `pg_buffercache_summary()` tek satırlık, ucuz bir özet.
+- evict fonksiyonları yalnızca süper kullanıcı ve test içindir.
+- Görünüm kilit almaz: sonuç bütün önbellek için tutarlı bir an değildir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablonun ne kadarının shared_buffers'ta olduğunu nasıl görürsün?"**
+
+"pg_buffercache eklentisiyle. Görünüm her tampon için bir satır verir; relfilenode'u pg_relation_filenode('tablo') ile eşleştirip sayarım. Sayıyı tablonun sayfa sayısıyla, pg_relation_size / 8192, karşılaştırırsam tablonun yüzde kaçının bellekte olduğunu görürüm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"shared_buffers'ı artıralım mı? Nasıl karar verirsin?"**
+
+"Önce önbellek isabet oranına bakarım: pg_stat_database'te blks_hit ve blks_read, ya da tablo başına pg_statio_user_tables. Sonra pg_buffercache ile önbelleği neyin kapladığına bakarım: sık sorgulanan tablolar ve indeksleri orada mı, yoksa nadiren okunan büyük bir tablo mu yer tutuyor? Sık kullanılan veri zaten sığıyorsa artırmak pek fark etmez; işletim sistemi önbelleği de ayrıca var. Sığmıyorsa ve bellek varsa artırırım; ama bu yeniden başlatma ister ve huge page ayarı da yeniden hesaplanmalı (18.4)."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gece bir rapor çalışınca ertesi sabah OLTP sorguları yavaşlıyor. Neden olabilir, nasıl doğrularsın?"**
+
+"Rapor, büyük tabloları okurken sık kullanılan sayfaları önbellekten çıkarmış olabilir. Raporun öncesinde ve sonrasında pg_buffercache ile tablo başına tampon dağılımını kaydederim; sabah ilk sorguların EXPLAIN (ANALYZE, BUFFERS)'ında read'lerin arttığını görürüm. Çözümler: raporu bir replikada çalıştırmak, kritik tabloları sabah pg_prewarm ile ısıtmak, ya da raporun sorgularını daha az veri okuyacak şekilde düzeltmek."
+</Mulakat>
+
+<Kaynak page="pgbuffercache.html" label="pg_buffercache" />
+
+<Gezinti id="F.25" />

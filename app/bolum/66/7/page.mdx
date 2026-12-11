@@ -1,0 +1,87 @@
+export const metadata = {
+  title: "66.7 HOT Güncellemeler",
+  description: "Heap-Only Tuples: indekslere dokunmayan UPDATE. Sayfa düzeyinde HOT zinciri, indeksli sütun güncellemesinin yeni indeks girdisi, BRIN'in istisnası, VACUUM olmadan budama ve yönlendirme işaretçisi, fillfactor; pageinspect ile gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="66.7"
+  lead="PostgreSQL'de UPDATE satırın yeni bir sürümünü yazar. Tabloda beş indeks varsa, normalde beşine de yeni bir girdi eklenir. HOT (Heap-Only Tuples) bu maliyeti ortadan kaldırır: yeni sürüm yalnızca tabloda (heap) yaşar, indeksler hiç güncellenmez. 27.2.21'de HOT oranını istatistiklerde gördük; burada sayfanın içinde ne olduğuna bakıyoruz."
+/>
+
+<Senaryo>
+**Otopark sensörü** her katın boş yer sayısını gün boyu güncelliyor. Satır sayısı az, güncelleme sayısı çok.
+</Senaryo>
+
+<Komut id="66.7/kur" title="5 kat, fillfactor 70" caption="Birincil anahtar ve güncelleme zamanı üzerinde bir BRIN indeksi." />
+
+## İki şart
+
+Doküman, HOT'un şu durumda mümkün olduğunu söyler:
+
+1. Güncelleme, tablonun indekslerinin kullandığı **hiçbir sütunu değiştirmez**; özetleyen indeksler hariç. Doküman, çekirdek PostgreSQL'deki tek özetleyen indeks yönteminin **BRIN** olduğunu söyler.
+2. Eski satırın bulunduğu sayfada yeni sürüm için **yeterli boş yer** vardır.
+
+<Komut id="66.7/hot" title="bos_yer = 49" caption="Yeni sürüm (6) aynı sayfada. Eski sürüm HOT güncellendi, yeni sürüm yalnız heap. İndekste hâlâ 5 girdi." />
+
+Eski sürümün `t_ctid`'i (0,6)'yı gösteriyor: zincir eskiden yeniye gider. İndeks hâlâ yalnızca eski işaretçiyi (1) biliyor; `id = 1` ile arayan bir sorgu oradan zinciri izleyip yeni sürüme ulaşır. Doküman deyişiyle: güncellenen satırları temsil etmek için **yeni indeks girdisi gerekmez**.
+
+İndeksli bir sütunu değiştirmek ise HOT olamaz:
+
+<Komut id="66.7/indeksli" title="id = 10" caption="Birincil anahtara yeni bir girdi eklendi: 6." />
+
+BRIN istisnası:
+
+<Komut id="66.7/brin" title="guncelleme sütununu değiştirmek" caption="BRIN indeksli sütun değişti, güncelleme yine HOT." />
+
+Doküman, bu durumda bile özetleyen indekslerin güncellenmesi gerekebileceğini söyler; ama B-tree indekslere yeni girdi eklenmez.
+
+## VACUUM olmadan temizlik
+
+HOT'un ikinci faydası: doküman, en eski ve en yeni dışındaki satır sürümlerinin periyodik VACUUM gerektirmeden, **SELECT'ler dahil normal işlemler sırasında** tamamen kaldırılabileceğini söyler. Eski sürümün satır işaretçisi, hâlâ görünür olabilecek sürüme işaret eden bir **yönlendirmeye** dönüşür. Aynı satırı 20 kez daha güncelleyip bir SELECT çalıştırdık:
+
+<Komut id="66.7/budama" title="20 güncelleme ve bir SELECT, VACUUM yok" caption="İşaretçi 1 artık yönlendirme. Ara sürümler temizlendi; tablo hâlâ tek sayfa." />
+
+Her satır yaklaşık 650 bayt; 20 güncelleme 13 kB demek, bir sayfadan büyük. Ama tablo tek sayfada kaldı: ara sürümler sayfa dolarken temizlendi ve yerleri yeniden kullanıldı. İndeks hâlâ işaretçi 1'i gösteriyor; yönlendirme onu en yeni sürüme götürüyor. İkinci yönlendirme BRIN örneğindeki satır, ölü işaretçi de indeksli güncellemenin eski sürümü: o HOT olmadığı için indeks girdisi temizlenene kadar, yani VACUUM'a kadar, yer tutucu olarak kalır.
+
+## fillfactor
+
+Doküman: bir tablonun `fillfactor`'unu düşürerek HOT güncellemeler için sayfada yeterli yer bulunma olasılığını **artırabilirsin**. Düşürmezsen de HOT olur, çünkü yeni satırlar zamanla yeni sayfalara ve yeterli boş yeri olan sayfalara dağılır. Örneğimizde `fillfactor = 70`: sayfaların %30'u güncellemeler için boş bırakılır.
+
+<Tuzak>
+**Gereksiz bir indeks HOT'u öldürür.** Sık güncellenen bir sütuna, örneğin `son_giris` ya da `durum`, bir indeks eklediğinde o sütunun her güncellemesi HOT olmaktan çıkar: artık tablonun **bütün** indekslerine yeni girdi eklenir ve ara sürümler budamayla değil ancak VACUUM ile temizlenir. Bir indeks eklemeden önce sütunun ne sıklıkta güncellendiğine bak; 27.2.21'deki `n_tup_hot_upd / n_tup_upd` oranının indeks eklendikten sonra düşüp düşmediğini izle. Zaman damgası gibi sıralı değerlerde BRIN, HOT'u bozmadan bir indeks sağlayabilir.
+</Tuzak>
+
+Doküman, HOT ve HOT olmayan güncellemelerin `pg_stat_all_tables` görünümünden izlenebileceğini söyler (27.2.21).
+
+## Akılda kalsın
+
+<Ozet>
+- HOT: indeksli sütun değişmiyor ve sayfada yer var → yeni sürüm aynı sayfada, indekslere yeni girdi yok.
+- BRIN özetleyen bir indekstir: BRIN'li sütunu değiştirmek HOT'u engellemez.
+- HOT zincirindeki ara sürümler VACUUM olmadan, SELECT sırasında bile temizlenir; işaretçi yönlendirmeye döner.
+- `fillfactor`'u düşürmek HOT olasılığını artırır.
+- Sık güncellenen sütuna B-tree indeks eklemek HOT'u kapatır.
+- Oranı `n_tup_hot_upd / n_tup_upd` ile izle.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"HOT güncelleme nedir?"**
+
+"Heap-Only Tuple: güncellenen sütunlar hiçbir indekste değilse ve sayfada yer varsa, satırın yeni sürümü aynı sayfaya yazılır ve indeksler hiç güncellenmez. İndeks eski satırı gösterir, oradan zincirle yeni sürüme gidilir. Böylece UPDATE daha az iş yapar ve indeksler şişmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tablonun HOT oranı düşük. Ne yaparsın?"**
+
+"İki şartı kontrol ederim. Birincisi güncellenen sütunlar: sık güncellenen bir sütun bir indekste mi? pg_stat_statements'tan UPDATE'leri, pg_indexes'ten indeks tanımlarını karşılaştırırım; gereksiz bir indeks varsa kaldırırım ya da sıralı değerse BRIN'i düşünürüm. İkincisi sayfadaki yer: tablo doluysa yeni sürüm başka sayfaya gider ve HOT olmaz; fillfactor'u örneğin 80-90'a düşürürüm. Sonra n_tup_hot_upd / n_tup_upd oranını yeniden ölçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"HOT ve budama, VACUUM'un yerini tutar mı?"**
+
+"Tutmaz. Budama yalnızca tek bir sayfanın içinde, HOT zincirlerindeki ara sürümleri temizler; en eski sürümün işaretçisi yönlendirme olarak kalır. HOT olmayan güncellemelerin ve silmelerin ölü satırları, onlara işaret eden indeks girdileri yüzünden VACUUM'u bekler; indekslerdeki ölü girdileri temizleyen, boş alan ve görünürlük haritalarını güncelleyen, satırları donduran da VACUUM'dur. Örnekte HOT olmayan güncellemenin işaretçisi budamadan sonra bile 'ölü' olarak kaldı. Yani HOT, VACUUM'un işini azaltır ve sık güncellenen tablolarda şişmeyi yavaşlatır; ama autovacuum yine çalışmalı."
+</Mulakat>
+
+<Kaynak page="storage-hot.html" label="Heap-Only Tuples (HOT)" />
+
+<Gezinti id="66.7" />

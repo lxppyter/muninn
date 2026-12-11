@@ -48,8 +48,8 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 | | 13 Concurrency Control | 5 / 5 (curated) |
 | | 14 Performance Tips | 4 / 4 (curated) |
 | | 15 Parallel Query | 4 / 4 (curated) |
-| III. Server Administration | 18 Server Setup and Operation | 6 / 6 (curated) |
-| | 19 Server Configuration | 8 / 8 (curated) |
+| III. Server Administration | 18 Server Setup and Operation | 7 / 7 (curated) |
+| | 19 Server Configuration | 12 / 12 (curated) |
 | | 20 Client Authentication | 6 / 6 (curated) |
 | | 21 Database Roles | 6 / 6 |
 | | 22 Managing Databases | 4 / 4 (curated) |
@@ -58,7 +58,7 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 | | 25 Backup and Restore | 5 / 5 (curated) |
 | | 26 High Availability, Load Balancing, and Replication | 6 / 6 (curated) |
 | | 27 Monitoring Database Activity | 10 / 10 (curated) |
-| | 28 Reliability and the Write-Ahead Log | 3 / 3 (curated) |
+| | 28 Reliability and the Write-Ahead Log | 5 / 5 (curated) |
 | | 29 Logical Replication | 7 / 7 (curated) |
 | | 30 Just-in-Time Compilation (JIT) | 4 / 4 |
 | V. Server Programming | 36 Extending SQL | 7 / 7 (curated) |
@@ -66,16 +66,19 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 | | 38 Event Triggers | 2 / 2 (curated) |
 | | 39 The Rule System | 3 / 3 (curated) |
 | | 41 PL/pgSQL | 11 / 11 (curated) |
+| VI. Reference | Client Applications (psql, pg_dump, pgbench, pg_basebackup…) | 16 / 16 (curated) |
+| | Server Applications (initdb, pg_ctl, pg_upgrade, pg_rewind…) | 10 / 10 (curated) |
+| VII. Internals | 66 Database Physical Storage | 5 / 5 (curated) |
+| VIII. Appendixes | F Additional Modules (pg_stat_statements, auto_explain, pg_buffercache…) | 5 / 5 (curated) |
 
 ## What's next
 
 The plan follows this order. Like every page on the site, new content is based on the official documentation, and every output is verified by running it on a real PostgreSQL 19 server.
 
-1. **What a database developer needs:** views and materialized views, writing functions and procedures, triggers and event triggers, PL/pgSQL (cursors, error handling, `RAISE`, dynamic SQL), `MERGE` and `INSERT ... ON CONFLICT`, prepared statements, `LISTEN`/`NOTIFY`.
-2. **psql:** meta-commands, `copy`, variables, `watch` and scripting.
-3. **The Reference part, in plain language:** common SQL commands and tools such as `pg_dump`, `pgbench`, `initdb` and `pg_ctl`. Each page covers what the command does, its most common form, key options and real examples, and links to the official docs for the full syntax.
-4. **Missing DBA topics:** pg_stat_statements and auto_explain, kernel resources (huge pages, shared memory), physical storage (page layout, FSM, TOAST) and the missing subsections of partly covered chapters.
-5. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL. Widely used PostgreSQL tools (PgBouncer, pgBackRest, Patroni) are under consideration.
+The planned PostgreSQL scope is complete: developer topics, psql, DBA tools and the missing DBA topics (pg_stat_statements, auto_explain, kernel resources, physical storage) are now on the site. Next:
+
+1. **Findability:** site search, a level badge on every heading and a learning roadmap built from the site's content.
+2. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL. Widely used PostgreSQL tools (PgBouncer, pgBackRest, Patroni) are under consideration.
 
 ## Tech stack
 

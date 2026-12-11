@@ -1,0 +1,81 @@
+export const metadata = {
+  title: "F.35 pgstattuple",
+  description: "pgstattuple ile şişmeyi tahmin etmeden ölçmek: canlı ve ölü satırların ve boş alanın yüzdesi, UPDATE'ten ve VACUUM'dan sonra değişen sayılar, görünürlük haritasıyla sayfaları atlayan pgstattuple_approx, pgstatindex ile B-tree yaprak yoğunluğu; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="F.35"
+  lead="24.1.2'de şişmeyi istatistiklerden tahmin ettik. pgstattuple tahmin etmez: tablonun her sayfasını okur ve canlı satır, ölü satır ve boş alan için kesin sayılar verir. Bedeli de bu: bütün tabloyu okumak."
+/>
+
+<Senaryo>
+**Kafeterya**nın sipariş tablosu gün boyu güncelleniyor. DBA, tablonun ve indeksinin ne kadar şiştiğini kesin olarak bilmek istiyor.
+</Senaryo>
+
+<Komut id="F.35/kur" title="100.000 sipariş" />
+
+## Kesin sayılar
+
+`pgstattuple(tablo)` tablo boyutunu, canlı ve ölü satırların sayısını, boyutunu ve yüzdesini, toplam boş alanı verir:
+
+<Komut id="F.35/temiz" title="Yeni tablo ve indeksi" caption="Ölü satır yok, boş alan neredeyse yok. İndeksin yaprak yoğunluğu %90." />
+
+Tablonun yarısını güncelleyelim, VACUUM olmadan:
+
+<Komut id="F.35/sisme" title="50.000 UPDATE, sonra VACUUM" caption="Ölü satırlar %28 yer kaplıyor ve tablo 637'den 956 sayfaya çıktı. VACUUM ölüleri %31 boş alana çevirdi; dosya küçülmedi." />
+
+VACUUM'dan sonraki %31 boş alan şişmenin kendisidir: yer yeni satırlar için yeniden kullanılır (66.3) ama dosya bu boyutta kalır.
+
+## Daha ucuz: pgstattuple_approx
+
+Doküman, pgstattuple'ın **her zaman bütün tabloyu taradığını** söyler. `pgstattuple_approx` daha hızlı bir alternatiftir: görünürlük haritasında biti açık olan sayfaların ölü satır içermediğini varsayar ve onları atlar; bu sayfaların boş alanını boş alan haritasından alır.
+
+<Komut id="F.35/yaklasik" title="VACUUM'dan sonra pgstattuple_approx" caption="Bütün sayfalar all-visible: hiçbir sayfa taranmadı, sonuç aynı." />
+
+Doküman, `table_len` ile ölü satır sayılarının kesin, canlı satır ve boş alanın **tahmini** olduğunu ve boş alanın pgstattuple çıktısıyla tam örtüşmeyebileceğini söyler. Düzenli izleme için approx, kesin karar için pgstattuple.
+
+## İndeksler: pgstatindex
+
+`pgstatindex` bir B-tree indeksin yapısını verir. Doküman, `avg_leaf_density`'nin yaprak sayfalarının kullanıcı verisiyle dolu oranı olduğunu ve indekslerin varsayılan fillfactor'u 90 olduğu için yeni kurulmuş bir indekste **90 civarında** olması gerektiğini söyler. Yukarıda 90'dı. Güncellemeden sonra:
+
+<Komut id="F.35/indeks" title="UPDATE'ten sonra, sonra silme ve VACUUM" caption="Güncellemeler sayfaları böldü: 274'ten 547 yaprağa, yoğunluk 45. Silmeden sonra yoğunluk 11." />
+
+Güncellemeler HOT olamadı (sayfalarda yer yoktu, 66.7) ve her yeni sürüm indekse yeni bir girdi ekledi; yaprak sayfaları bölünüp ikiye katlandı. Silmeden sonra VACUUM girdileri temizledi ama sayfalar yerinde kaldı: yoğunluk %11. Böyle bir indeks REINDEX adayıdır (24.2). `leaf_fragmentation` ise doküman deyişiyle yaprak sayfalarının fiziksel sırasının mantıksal sıradan ne kadar saptığını gösterir.
+
+GIN için `pgstatginindex`, hash için `pgstathashindex` benzer bilgiler verir.
+
+<Tuzak>
+**pgstattuple büyük bir tabloda bir tam taramadır.** 500 GB'lık bir tabloda 500 GB okur; önbelleği ve diski meşgul eder. Doküman, yalnızca okuma kilidi aldığını, bu yüzden sonuçların **anlık bir fotoğraf olmadığını** ve eşzamanlı güncellemelerin sonucu etkileyeceğini de söyler. Üretimde önce `pgstattuple_approx` ile bak, kesin sayıyı yoğun olmayan bir saatte ya da bir replikada al. Fonksiyonlar varsayılan olarak yalnızca `pg_stat_scan_tables` rolüne ve süper kullanıcılara açık.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `pgstattuple`: canlı, ölü ve boş alanın kesin yüzdesi; bütün tabloyu okur.
+- VACUUM ölü satırları boş alana çevirir; dosya küçülmez. Yüksek `free_percent` şişmedir.
+- `pgstattuple_approx`: all-visible sayfaları atlar; düzenli izleme için ucuz.
+- `pgstatindex`: yeni B-tree'de yaprak yoğunluğu ~90; çok düşükse REINDEX adayı.
+- Erişim `pg_stat_scan_tables` rolüyle.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablonun ne kadar şiştiğini nasıl ölçersin?"**
+
+"Kesin sayı için pgstattuple eklentisi: tablonun her sayfasını okur ve canlı satır, ölü satır ve boş alan yüzdesini verir. Büyük tablolarda daha ucuz olan pgstattuple_approx'u kullanırım; görünürlük haritasında temiz olan sayfaları atlar. İndeksler için pgstatindex'in avg_leaf_density değerine bakarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pgstattuple dead_tuple_percent'i düşük ama free_percent'i %40 gösteriyor. Ne anlama gelir?"**
+
+"Ölü satırlar VACUUM ile temizlenmiş ama yerleri boş alan olarak tabloda kalmış: tablo, içindeki veriden yaklaşık %40 büyük. Tablo yeniden büyüyecekse sorun değil, yer yeniden kullanılır. Kalıcı olarak küçülmesi gerekiyorsa tabloyu yeniden yazmak gerekir; bu bir kilit ve ek disk demek. Asıl önemlisi şişmenin neden oluştuğunu bulmak: autovacuum geç mi kalıyor, uzun işlemler temizliği mi engelliyor, toplu silmeler mi yapılıyor?"
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir indeksin REINDEX gerektirdiğine nasıl karar verirsin?"**
+
+"pgstatindex ile yaprak yoğunluğuna bakarım: yeni bir B-tree'de fillfactor nedeniyle 90 civarı; belirgin biçimde düştüyse indeks, verisinin birkaç katı yer kaplıyordur; örnekte 11'e inmişti. Bunu indeks boyutunun tablo satır sayısına oranıyla ve zaman içindeki eğilimle birlikte değerlendiririm; pgstatindex bütün indeksi okuduğu için onu sürekli değil, şüpheli indekslerde çalıştırırım. Düşük yoğunluğun nedenine de bakarım: HOT olmayan güncellemeler, toplu silmeler. Kararı verirsem REINDEX CONCURRENTLY ile, yazmaları kilitlemeden yaparım (24.2)."
+</Mulakat>
+
+<Kaynak page="pgstattuple.html" label="pgstattuple" />
+
+<Gezinti id="F.35" />

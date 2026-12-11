@@ -1,0 +1,83 @@
+export const metadata = {
+  title: "pg_checksums",
+  description: "pg_checksums'ın 28.2'de anlatılmayan yanları: -f ile tek bir ilişkiyi kontrol etmek, checksum'ları kapatmanın yalnızca pg_control'ü değiştirmesi, temiz kapanış ve aynı ana sürüm şartı, checksum durumu birbirini tutmayan bir birincil ile bekleme sunucusu; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_checksums"
+  lead="Data checksums'ın ne olduğunu, bozuk bir sayfanın nasıl yakalandığını, pg_checksums --check ve --enable'ı 28.2'de gördük. Bu sayfa aracın geri kalanına bakıyor: kapatmak, tek bir ilişkiyi kontrol etmek, ne zaman çalışmadığı ve replikasyonda neden dikkat istediği."
+/>
+
+<Senaryo>
+**Kırtasiye** zincirinin DBA'sı bir test sunucusunda checksum'ları açıp kapatmayı deniyor. Sunucunun bir de bekleme sunucusu var.
+</Senaryo>
+
+<Komut id="pg_checksums/kur" title="Checksum'lı birincil ve bekleme sunucusu" caption="urun tablosunun dosyası 16384. Birincil temiz kapatıldı." />
+
+Doküman, pg_checksums'ın bir kümede data checksums'ı kontrol ettiğini, açtığını ya da kapattığını, ve sunucunun **bundan önce temiz kapatılmış olması** gerektiğini söyler. Hiçbir mod verilmezse `--check` çalışır.
+
+## Tek bir ilişki
+
+`-f` (`--filenode`), yalnızca verilen filenode'a sahip ilişkinin checksum'larını doğrular. Bir hata yalnızca bir tabloyu işaret ediyorsa bütün kümeyi taramadan ona bakılabilir:
+
+<Komut id="pg_checksums/tek-iliski" title="-c -f 16384" caption="Yalnızca urun'un dosyaları: 2 dosya, 112 blok, hatasız." />
+
+Doküman, kontrol sırasında kümedeki **her dosyanın** tarandığını söyler; büyük bir kümede `-f` farkı hissedilir. Çıkış kodu, en az bir checksum hatası bulunduysa sıfır değildir.
+
+## Kapatmak
+
+Doküman üç işin maliyetini ayırır: kontrol her dosyayı tarar; açmak, checksum'ı değişen her bloğu **yerinde yeniden yazar**; kapatmak ise **yalnızca `pg_control` dosyasını** günceller:
+
+<Komut id="pg_checksums/kapat" title="-d" caption="Yalnızca kontrol dosyası güncellendi; checksum sürümü artık 0." />
+
+Bu yüzden kapatmak hızlıdır; açmak ise doküman deyişiyle büyük bir kümede uzun sürebilir. Doküman açma sırasında kümenin ya da veri dizinine yazan başka bir programın başlatılmaması gerektiğini, **yoksa veri kaybı olabileceğini** söyler.
+
+İşlem yarıda kesilirse: doküman, açarken ya da kapatırken pg_checksums durdurulur ya da öldürülürse kümenin checksum yapılandırmasının **değişmeden kaldığını** ve aynı işlem için yeniden çalıştırılabileceğini söyler.
+
+## Ne zaman çalışmaz?
+
+<Komut id="pg_checksums/kirli" title="immediate kapanıştan sonra" />
+
+Temiz kapanmamış bir kümede önce sunucuyu başlatıp kurtarmayı tamamlatmak, sonra temiz kapatmak gerekir.
+
+<Komut id="pg_checksums/surum" title="PostgreSQL 18 kümesi" caption="Doküman: hedef küme pg_checksums ile aynı ana sürümde olmalı." />
+
+<Tuzak>
+**Replikasyonda checksum durumu bütün düğümlerde aynı olmalı.** Birincilde checksum'ları kapattık; bekleme sunucusu ise hâlâ açık:
+
+<Komut id="pg_checksums/replika" title="Bekleme sunucusunun kontrol dosyası" caption="Birincil 0, bekleme sunucusu 1." />
+
+Doküman, ilişki dosyası bloklarını doğrudan kopyalayan araçlarla (örneğin pg_rewind) kurulan bir replikasyonda, işlem bütün düğümlerde tutarlı yapılmazsa checksum'ları açıp kapatmanın **yanlış checksum biçiminde sayfa bozulmalarına** yol açabileceğini söyler. Önerisi: bütün kümeleri durdurup hepsinde tutarlı şekilde değiştirmek, ya da bekleme sunucularını silip işlemi birincilde yapmak ve onları baştan yeniden kurmak.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- pg_checksums yalnızca temiz kapatılmış bir kümede ve aynı ana sürümde çalışır.
+- Kontrol her dosyayı tarar; `-f` tek bir ilişkiye indirir. Hata bulursa çıkış kodu sıfır değildir.
+- Açmak blokları yeniden yazar (uzun sürebilir), kapatmak yalnızca `pg_control`'ü günceller.
+- Açarken küme başlatılmamalı: veri kaybı olabilir. Yarıda kalırsa yapılandırma değişmez, yeniden çalıştır.
+- Replikasyonda bütün düğümleri tutarlı değiştir ya da bekleme sunucularını baştan kur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_checksums ile neler yapılır?"**
+
+"Bir kümede data checksums'ı kontrol eder, açar ya da kapatır. Sunucu temiz kapatılmış olmalı. Varsayılan mod kontrol; her dosyayı tarar ve bozuk checksum bulursa sıfır olmayan bir kodla çıkar. Tek bir tabloya bakmak için -f ile o ilişkinin filenode'unu veririm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Checksum'ları kapalı 2 TB'lık bir kümede açmak istiyoruz. Ne beklersin?"**
+
+"pg_checksums --enable sunucu kapalıyken çalışır ve checksum'ı değişen her bloğu yerinde yeniden yazar; 2 TB'ta bu uzun bir kesinti demek. Süreyi önce aynı boyutta bir kopyada ölçerim, -P ile ilerlemeyi izlerim. Çalışırken kümeyi ya da veri dizinine yazan hiçbir şeyi başlatmam; doküman bunun veri kaybına yol açabileceğini söylüyor. Kesilirse yapılandırma değişmeden kalır ve yeniden çalıştırabilirim. Kesinti kabul edilemiyorsa alternatif, checksum'ları açık yeni bir kümeye mantıksal replikasyonla ya da pg_upgrade ile geçmektir; ama pg_upgrade checksum ayarının iki kümede aynı olmasını ister, 18.6'da gördük."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Birincil ve iki bekleme sunucusunda checksum'ları açacaksın. Sıra ne?"**
+
+"Doküman iki güvenli yol veriyor. Birincisi bütün kümeleri durdurup hepsinde pg_checksums --enable çalıştırmak, sonra birlikte açmak; ama bunu yaparken düğümlerin gerçekten aynı noktada durduğundan, yani bekleme sunucularının birincilin bütün WAL'ını aldığından emin olurum. İkincisi bekleme sunucularını silmek, işlemi yalnızca birincilde yapmak ve bekleme sunucularını pg_basebackup ile baştan kurmak; uzun ama en temiz yol. Yarım bir durum bırakmam: biri açık biri kapalı düğümler, pg_rewind gibi blok kopyalayan araçlarla yanlış checksum'lı sayfalar üretebilir. Sonra her düğümde pg_controldata ile checksum sürümünü doğrularım."
+</Mulakat>
+
+<Kaynak page="app-pgchecksums.html" label="pg_checksums" />
+
+<Gezinti id="pg_checksums" />

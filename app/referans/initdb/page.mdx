@@ -1,0 +1,108 @@
+export const metadata = {
+  title: "initdb",
+  description: "initdb'nin 18.2'de anlatılmayan seçenekleri gerçek bir sunucuda: WAL'ı ayrı bir dizine koyan -X, sonradan değiştirilemeyen --wal-segsize, postgresql.conf'a yazılan -c ayarları ve TZ, kurucu süper kullanıcının adı ve parola dosyası, grup okuma izni -g, yarıda kalan bir kurulumda -n ve -N'nin riski.",
+};
+
+<Baslik
+  id="initdb"
+  lead="initdb yeni bir veritabanı kümesi oluşturur. Kümenin ne olduğunu, dolu dizin korumasını, data checksums'ı, locale'i ve kimlik doğrulama seçeneklerini 18.2'de gördük. Bu sayfa, kurulumda bir kez verilen ve çoğu sonradan değiştirilemeyen diğer seçeneklere bakıyor."
+/>
+
+<Senaryo>
+**Fırın** zinciri siparişleri için yeni bir sunucu kuruyor. Makinede WAL için ayrı, hızlı bir disk var; uygulamanın kullanıcısı `postgres` değil, `firin_admin` olacak; yedekleme aracı da veri dizinini okuyabilmeli. DBA hepsini ilk initdb'de doğru vermek istiyor.
+</Senaryo>
+
+## WAL'ı ayrı bir dizine koymak
+
+`-X` (`--waldir`), doküman deyişiyle "write-ahead log'un saklanacağı dizini" belirtir:
+
+<Komut id="initdb/waldir" title="initdb -X" caption="pg_wal artık gerçek bir dizin değil, /srv/firin/wal'a giden bir sembolik bağ." />
+
+Sunucu WAL'ı yine `pg_wal` yolundan yazar; bağ onu diğer diske götürür. Veri dizinini yedeklerken ya da taşırken bu bağın hedefini de hesaba kat: dizini kopyalayıp WAL dizinini unutmak, açılamayan bir küme bırakır.
+
+## WAL segment boyutu
+
+Varsayılan 16 MB. Doküman, değerin 1 ile 1024 arasında 2'nin bir kuvveti (megabayt) olması gerektiğini ve **yalnızca kurulumda verilebileceğini, sonradan değiştirilemeyeceğini** söyler:
+
+<Komut id="initdb/segsize" title="--wal-segsize=64" caption="Yeni kümede 67108864 bayt (64 MB), ilk kümede 16777216 bayt (16 MB)." />
+
+<Komut id="initdb/segsize-hata" title="48 MB" />
+
+Değer kontrol dosyasında durur; `pg_controldata` sayfası bu dosyaya daha yakından bakıyor.
+
+## Ayarları kurulumda yazmak
+
+`-c ad=değer`, doküman deyişiyle ayarı initdb sırasında zorla uygular ve **oluşturulan `postgresql.conf` dosyasına da yazar**; birden çok kez verilebilir. `TZ` ortam değişkeni de kümenin varsayılan saat dilimini belirler:
+
+<Komut id="initdb/set" title="-c ve TZ" />
+
+Böylece kurulum betiği, dosyayı sonradan düzenleyen ayrı bir adıma gerek kalmadan ayarlı bir küme bırakır.
+
+## Kurucu süper kullanıcı
+
+`-U` kurucu (bootstrap) süper kullanıcının adını verir; verilmezse doküman, initdb'yi çalıştıran **işletim sistemi kullanıcısının adı** kullanılır der. `--pwfile` parolayı bir dosyanın ilk satırından okur, `-W` ise sorar:
+
+<Komut id="initdb/kullanici" title="-U firin_admin --pwfile" caption="Parolasız bağlanılamıyor; tek süper kullanıcı firin_admin. postgres adlı bir rol yok." />
+
+Parola dosyasını initdb'den hemen sonra sildik. Parola böylece initdb komutunun kendisinde görünmez.
+
+## Grup okuma izni
+
+Doküman, güvenlik için yeni kümeye **varsayılan olarak yalnızca küme sahibinin** erişebildiğini söyler. `-g`, sahibiyle aynı gruptaki kullanıcıların initdb'nin oluşturduğu bütün dosyaları okumasına izin verir (Windows'ta yok sayılır):
+
+<Komut id="initdb/grup" title="-g" caption="drwx------ ile drwxr-x---: grup okuyabilir ve dizine girebilir, yazamaz." />
+
+Bu, sunucuyu durdurmadan veri dizinini okuması gereken, `postgres` olmayan bir kullanıcıyla çalışan yedekleme ya da izleme araçları için kullanılır.
+
+## Yarıda kalan bir kurulum
+
+initdb bir hata yüzünden kümeyi tamamen oluşturamazsa, oluşturduğu dosyaları siler. `-n` (`--no-clean`) bu temizliği engeller; doküman bunun hata ayıklama için yararlı olduğunu söyler:
+
+<Komut id="initdb/no-clean" title="Geçersiz ayar, -n ile ve -n olmadan" caption="İlkinde dizin silindi; -n ile 23 dosya ve dizin yerinde kaldı." />
+
+`-n` ile kalan dizin yarım bir kümedir; inceledikten sonra silip initdb'yi yeniden çalıştır, onu başlatmaya çalışma.
+
+<Tuzak>
+**`-N` hızlıdır ama üretimde kullanılmaz.** `-N` (`--no-sync`), initdb'nin dosyaların diske güvenle yazılmasını beklemeden dönmesini sağlar. Doküman, bunun daha hızlı olduğunu ama ardından gelen bir **işletim sistemi çökmesinin veri dizinini bozuk bırakabileceğini** ve üretim kurulumunda kullanılmaması gerektiğini söyler. Test ortamlarında süreyi kısaltır.
+
+Bu riski sonradan kapatmanın yolu `-S` (`--sync-only`): initdb'nin normal işlerinden hiçbirini yapmadan bütün dosyaları güvenle diske yazar ve çıkar. Varsayılan yöntem `--sync-method=fsync`, bütün dosyaları tek tek açıp senkronize eder; Linux'ta `syncfs` de seçilebilir.
+</Tuzak>
+
+## Kim çalıştırır?
+
+Doküman, initdb'nin **sunucu sürecinin sahibi olacak kullanıcıyla** çalıştırılması gerektiğini söyler. Sunucu root olarak çalıştırılamadığı için initdb de root olarak çalıştırılmaz; initdb bunu zaten reddeder. Veri dizininin üst dizini root'a aitse, doküman boş dizini root olarak oluşturup `chown` ile veritabanı kullanıcısına vermeyi, initdb'yi sonra o kullanıcıyla çalıştırmayı önerir.
+
+initdb, `pg_ctl initdb` ile de çağrılabilir; seçenekleri `-o` ile verilir (pg_ctl sayfasındaki kurulum böyle).
+
+## Akılda kalsın
+
+<Ozet>
+- initdb'de verilenlerin bir kısmı sonradan değiştirilemez: WAL segment boyutu bunlardan biri. Kurulum betiğini ilk seferde doğru yaz.
+- `-X` WAL'ı ayrı bir dizine koyar ve `pg_wal`'ı ona bağlar; yedekte ve taşımada o dizini unutma.
+- `-c` ayarları hem uygular hem `postgresql.conf`'a yazar; `TZ` kümenin saat dilimini belirler.
+- Kurucu süper kullanıcının adı varsayılan olarak işletim sistemi kullanıcısıdır; `-U` ile değiştir, parolayı `--pwfile` ya da `-W` ile ver.
+- Küme varsayılan olarak yalnızca sahibine açıktır; `-g` grup okumasına izin verir.
+- `-N` üretimde yok: işletim sistemi çökmesi kümeyi bozabilir. `-S` sonradan güvenle diske yazar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"initdb ne yapar, kim çalıştırır?"**
+
+"Yeni bir veritabanı kümesi oluşturur: veri dizinini, ortak katalogları ve postgres, template1, template0 veritabanlarını. Sunucu sürecinin sahibi olacak işletim sistemi kullanıcısıyla çalıştırılır, root ile çalışmaz; initdb root'u zaten reddeder. Kurucu süper kullanıcının adı varsayılan olarak o işletim sistemi kullanıcısının adıdır, -U ile değiştirebilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yeni bir üretim kümesi kuruyorsun. initdb'de hangi seçenekleri düşünürsün?"**
+
+"Sonradan değiştirilemeyenleri önce: WAL segment boyutu (--wal-segsize) ve locale ile kodlama. Data checksums varsayılan olarak açık; kapatmak için bir nedenim yoksa öyle bırakırım. Güvenlik için trust'tan kurtulurum: --auth-local=peer, --auth-host=scram-sha-256 ve parolayı --pwfile ile veririm. WAL için ayrı bir disk varsa -X ile oraya koyarım. Bilinen ayarları -c ile kurulumda postgresql.conf'a yazarım, saat dilimini de TZ ile. Yedekleme aracı başka bir kullanıcıyla okuyacaksa -g. -N'yi asla üretimde kullanmam."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"WAL'ı -X ile ayrı bir diske koymanın artısı ve riski ne?"**
+
+"Artısı: WAL sıralı ve senkron yazılır, veri dosyaları rastgele erişilir; ayrı bir disk iki yükün birbirini beklemesini azaltır ve WAL'ın dolduğu bir durumda veri diskini korur. Risk operasyonel: pg_wal artık bir sembolik bağ, dolayısıyla dosya düzeyinde yedekte, taşımada ya da bir disk değişiminde iki yeri birlikte düşünmek gerekir; bağın hedefi kaybolursa küme açılmaz. İzlemeyi de iki disk için ayrı kurarım; WAL diskinin dolması, arşivlemenin ya da bir replikasyon slotunun takılmasının ilk belirtisidir."
+</Mulakat>
+
+<Kaynak page="app-initdb.html" label="initdb" />
+
+<Gezinti id="initdb" />

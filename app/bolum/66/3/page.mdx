@@ -1,0 +1,75 @@
+export const metadata = {
+  title: "66.3 Boş Alan Haritası",
+  description: "Boş alan haritası (FSM): PostgreSQL'in yeni bir satır için nerede yer olduğunu nasıl bildiği; pg_freespacemap ile sayfa başına boş alan, DELETE'ten sonra değil VACUUM'dan sonra güncellenen harita, boşalan sayfaların yeniden kullanılması ve hash indekslerin haritasının olmaması; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="66.3"
+  lead="Bir INSERT geldiğinde PostgreSQL satırı nereye yazacağına nasıl karar verir? Bütün sayfaları tek tek okuyamaz. Her tablonun yanında, hangi sayfada ne kadar boş yer olduğunu tutan küçük bir dosya vardır: boş alan haritası."
+/>
+
+<Senaryo>
+**Depo** eski stok kayıtlarını silip yenilerini ekliyor. DBA, silinen kayıtların yerinin yeniden kullanılıp kullanılmadığını görmek istiyor.
+</Senaryo>
+
+<Komut id="66.3/kur" title="2000 stok kaydı" caption="pg_freespacemap eklentisiyle haritayı okuyacağız." />
+
+Doküman: hash indeksler dışında her tablo ve indeksin, ilişkideki boş alanı izleyen bir **boş alan haritası** (Free Space Map, FSM) vardır. Ana dosyanın yanında, dosya numarasına `_fsm` eklenmiş ayrı bir dosyada durur (66.1).
+
+## Haritayı okumak
+
+`pg_freespace` her sayfa için haritada kayıtlı boş alanı verir:
+
+<Komut id="66.3/dolu" title="Doldurulmuş tablo" caption="İlk sayfalarda boş yer yok." />
+
+Doküman haritanın yapısını anlatır: en alt düzeydeki FSM sayfaları her tablo (ya da indeks) sayfasının boş alanını **sayfa başına bir bayt** ile tutar. Bir bayt tam sayıyı değil yaklaşık bir değeri gösterir; haritadaki sayılar bu yüzden kaba birimlerledir. FSM sayfaları bir ağaç oluşturur ve her FSM sayfasının içinde bir **ikili ağaç** vardır: her düğüm çocuklarının büyük olanını tutar, böylece en büyük boş alan kökte durur. "Bu satır için yeterli yer olan bir sayfa" kökten aşağı inerek hızlıca bulunur.
+
+## DELETE'ten sonra değil, VACUUM'dan sonra
+
+<Komut id="66.3/sil" title="600 kaydı silmek, sonra VACUUM" caption="DELETE'ten sonra harita değişmedi. VACUUM'dan sonra ilk üç sayfa tamamen boş görünüyor." />
+
+DELETE satırları ölü olarak işaretler ama yerlerini boşaltmaz; o satırlar başka işlemler için hâlâ görünür olabilir (13.1). Yeri gerçekten boşaltan ve haritaya yazan VACUUM oldu. Yeni kayıtlar artık bu yeri bulabilir:
+
+<Komut id="66.3/yeniden" title="500 yeni kayıt" caption="Tablo hâlâ 11 sayfa; yeni kayıtlar boşalan 0, 1 ve 2. sayfalara yazıldı." />
+
+<Tuzak>
+**VACUUM çalışmazsa tablo, içi boş olsa da büyür.** Harita güncellenmediğinde yeni satırlar boşalan yerleri bulamaz ve tablonun sonuna eklenir. Autovacuum'u kapalı ya da geride kalmış bir tabloda, silinen kadar ekleme yapılsa bile tablo sürekli büyür: şişmenin (24.1.2) bir nedeni budur. Örneğimizde autovacuum'u bilerek kapattık; gerçek bir sunucuda bu işi autovacuum yapar.
+</Tuzak>
+
+## Hangi ilişkilerin haritası var?
+
+<Komut id="66.3/hash" title="Tablo, B-tree ve hash indeks" caption="Tablonun ve B-tree indeksin haritası var, hash indeksin yok." />
+
+Doküman, boş alan haritasında saklanan bilgiyi incelemek için pg_freespacemap modülünü gösterir.
+
+## Akılda kalsın
+
+<Ozet>
+- Hash indeksler dışında her tablo ve indeksin `_fsm` dosyasında bir boş alan haritası var.
+- Harita sayfa başına bir baytla yaklaşık boş alanı tutar; bir ağaç olarak düzenlenmiştir.
+- DELETE yer açmaz; ölü satırları temizleyip haritayı güncelleyen VACUUM'dur.
+- Harita güncel değilse yeni satırlar tablonun sonuna eklenir: tablo boşken bile büyür.
+- `pg_freespace('tablo')` ile sayfa başına boş alanı görürsün.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Boş alan haritası nedir?"**
+
+"Her tablonun yanında duran, hangi sayfada ne kadar boş yer olduğunu tutan küçük bir dosya; adı dosya numarası artı _fsm. PostgreSQL yeni bir satır eklerken yeterli yeri olan bir sayfayı bu haritadan bulur. Haritayı VACUUM günceller; pg_freespacemap eklentisiyle içine bakabilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Her gün tablonun %10'unu silip aynı kadar ekliyoruz ama tablo sürekli büyüyor. Neden?"**
+
+"Silinen satırların yeri ancak VACUUM onları temizleyip boş alan haritasına yazınca yeniden kullanılabilir. Autovacuum yetişmiyorsa ya da uzun süren bir işlem ölü satırların temizlenmesini engelliyorsa, yeni satırlar haritada yer bulamaz ve tablonun sonuna eklenir. pg_stat_user_tables'ta n_dead_tup ve last_autovacuum'a, pg_stat_activity'de eski backend_xmin'li oturumlara bakarım. Çözüm autovacuum'u o tablo için daha sık çalıştırmak ve uzun işlemleri bulmak; mevcut şişmeyi geri almak için ayrıca bir yeniden yazma gerekir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Tablonun yarısını sildik ve VACUUM çalıştırdık, ama dosya küçülmedi. Neden, ne yaparsın?"**
+
+"VACUUM ölü satırları temizleyip yerlerini boş alan haritasına yazar; o yer aynı tablonun yeni satırları için yeniden kullanılır ama işletim sistemine geri verilmez. Yalnızca tablonun sonundaki tamamen boş sayfalar kesilip geri verilebilir; 19.10'da vacuum_truncate ile gördük. Tablo yeniden büyüyecekse bu sorun değil: yer zaten ayrılmış durumda. Diski gerçekten geri almam gerekiyorsa tabloyu yeniden yazan bir yöntem gerekir, ki bu bir kilit ve ek disk alanı demek; bunu bir bakım penceresinde planlarım."
+</Mulakat>
+
+<Kaynak page="storage-fsm.html" label="Free Space Map" />
+
+<Gezinti id="66.3" />

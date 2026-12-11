@@ -1,0 +1,106 @@
+export const metadata = {
+  title: "pg_controldata, pg_resetwal",
+  description: "Kümenin kontrol dosyasını okumak: pg_controldata'nın gösterdiği küme durumu, son checkpoint, zaman çizgisi ve initdb'de sabitlenen değerler; temiz kapanış ile çökmenin farkı. pg_resetwal'ın çalışan ve temiz kapanmamış kümeyi reddetmesi ve -f ile COMMIT edilmiş satırların kaybolması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_controldata"
+  lead="Her kümenin pg_control adlı bir kontrol dosyası vardır. pg_controldata onu okur ve sunucu kapalıyken bile kümenin durumunu söyler. pg_resetwal ise onu yeniden yazar: doküman bu aracın yalnızca son çare olarak kullanılması gerektiğini söyler, bu sayfada nedenini göreceğiz."
+/>
+
+<Senaryo>
+**Sigorta** şirketinin sunucusu bir elektrik kesintisinden sonra açılmadı. Gece nöbetindeki biri internette bulduğu "pg_resetwal -f" komutunu çalıştırmak üzere. DBA önce durumu kontrol dosyasından okumak istiyor.
+</Senaryo>
+
+<Komut id="pg_controldata/kur" title="Deneme kümesi" caption="1000 poliçe ve bir CHECKPOINT." />
+
+## pg_controldata
+
+Doküman şöyle tanımlar: pg_controldata, initdb sırasında belirlenen bilgileri, örneğin katalog sürümünü yazdırır; WAL ve checkpoint işleyişiyle ilgili bilgileri de gösterir. Bilgiler **küme geneline** aittir, tek bir veritabanına değil. Veri dizinini okuması gerektiği için yalnızca kümeyi oluşturan kullanıcı çalıştırabilir; dizin `-D` ile ya da `PGDATA` ile verilir.
+
+<Komut id="pg_controldata/oku" title="Kontrol dosyasından birkaç satır" />
+
+Çıktıyı üç gruba ayırarak okumak kolaydır:
+
+- **Durum:** `Database cluster state`, kümenin son bilinen hâli.
+- **Son checkpoint:** kurtarmanın başlayacağı yer (`REDO WAL file`), zaman çizgisi, sıradaki işlem numarası (`NextXID`) ve OID.
+- **Sabitlenen değerler:** blok boyutu, WAL segment boyutu, checksum sürümü. initdb sayfasındaki `--wal-segsize` bu satırda görünür. `wal_level` ve `max_connections` gibi bazı ayarların son değerleri de burada.
+
+Sunucu çalışıyorsa aynı bilgilerin bir kısmı SQL'den okunur:
+
+<Komut id="pg_controldata/sql" title="pg_control_checkpoint() ve pg_control_init()" />
+
+Ama pg_controldata'nın asıl değeri, sunucu **açılmadığında** da çalışmasıdır.
+
+## Temiz kapanış mı, çökme mi?
+
+<Komut id="pg_controldata/durum" title="fast ve immediate kapanıştan sonra" caption="fast: shut down. immediate: hâlâ in production, yani sunucu kapanırken kendini kapalı olarak işaretleyemedi." />
+
+Kapalı bir sunucuda `in production` görmek, son kapanışın temiz olmadığını söyler: sunucu bir sonraki açılışta son checkpoint'ten başlayarak WAL'ı yeniden oynatacak. Bu yüzden o checkpoint'ten sonraki WAL dosyaları **gerekli**.
+
+## pg_resetwal
+
+Doküman, pg_resetwal'ın WAL'ı temizlediğini ve isteğe bağlı olarak `pg_control`'deki bazı diğer bilgileri sıfırladığını söyler. Bu dosyalar bozulduğunda bazen gerekebilir; ama **yalnızca son çare olarak**, sunucu böyle bir bozulma yüzünden açılmıyorsa kullanılmalıdır.
+
+İki güvenlik kilidi var. Doküman, aracın çalışan bir sunucuda kullanılmaması gerektiğini ve veri dizininde sunucu kilit dosyası bulursa başlamayı reddettiğini söyler:
+
+<Komut id="pg_controldata/resetwal-calisan" title="Sunucu çalışırken" />
+
+Temiz kapanmamış bir kümede ya da bozuk bir kontrol dosyasında da `-f` ister:
+
+<Komut id="pg_controldata/resetwal-kirli" title="Çökmüş bir kümede, -f olmadan" caption="Mesaj açık: WAL'ı sıfırlamak veri kaybına yol açabilir." />
+
+<Tuzak>
+**`pg_resetwal -f`, COMMIT edilmiş verini silebilir.** Senaryodaki sunucu yalnızca çöktü; WAL sağlam ve bir sonraki açılışta kurtarma onu kendisi tamamlayacaktı. Bunun yerine WAL sıfırlanırsa:
+
+<Komut id="pg_controldata/resetwal-kayip" title="500 satır COMMIT, çökme, pg_resetwal -f" caption="Sunucu açıldı ve hata vermedi. Ama COMMIT edilen 500 satır yok." />
+
+Bu satırlar yalnızca WAL'da yazılıydı; kurtarma onları veri dosyalarına işleyecekti. WAL gidince kayboldular, ve hiçbir hata mesajı bunu söylemedi. Doküman, bozuk WAL ya da kontrol dosyası olan bir kümede bu komuttan sonra sunucunun açılabileceğini, ama yarım kalmış işlemler yüzünden **veritabanında tutarsız veri olabileceğini** söyler: hemen dump alıp initdb ile yeni bir küme kurmayı ve geri yüklemeyi, sonra tutarsızlıkları kontrol etmeyi önerir. Dump'tan önce de veriyi değiştiren hiçbir işlem yapılmamalı; bozulmayı büyütebilir.
+
+Sırası şu: önce sunucunun neden açılmadığını log'dan oku. Önce veri dizininin tam bir kopyasını al. Kontrol dosyasının durumuna pg_controldata ile bak. Bir yedeğin ve WAL arşivin varsa geri yükleme (25. bölüm) neredeyse her zaman daha iyi bir yoldur.
+</Tuzak>
+
+### -n ve diğer seçenekler
+
+`-n` (`--dry-run`), doküman deyişiyle `pg_control`'den yeniden kurulan değerleri ve değiştirilecek değerleri yazdırır ve **hiçbir şeyi değiştirmeden** çıkar; gerçek çalıştırmadan önce bir akıl sağlığı kontrolü olarak kullanılabilir.
+
+`-l`, `-x`, `-m`, `-O`, `-o`, `-u`, `-c`, `-e` gibi seçenekler yalnızca pg_resetwal kontrol dosyasından uygun değerleri belirleyemediğinde gerekir; doküman her biri için güvenli değerin `pg_xact`, `pg_multixact`, `pg_commit_ts` ve `pg_wal` dizinlerindeki dosya adlarından nasıl hesaplanacağını tarif eder. Bu, bozulmuş bir kümeyi kurtaran birinin işidir; o noktaya gelindiyse bir kopya üzerinde, dokümanı yanında açık tutarak çalış.
+
+Bir istisna: doküman, `--wal-segsize` gibi bazı seçeneklerin, sağlam bir kümede tehlikeli modlar kullanılmadan, initdb'yi yeniden çalıştırmaya gerek kalmadan küme ayarlarını değiştirmek için güvenle kullanılabileceğini söyler. Segment boyutunu değiştirirken eski WAL dosya adları yeniden kullanılabileceği için `-l` ile birlikte verilmesini önerir.
+
+Doküman ayrıca pg_resetwal'ın yalnızca aynı ana sürümün sunucularıyla çalıştığını ve güvenlik için `PGDATA`'yı kullanmadığını, veri dizininin komut satırında verilmesi gerektiğini söyler.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_controldata kontrol dosyasını okur; sunucu açılmasa da çalışır.
+- Kapalı bir sunucuda `in production`, son kapanışın temiz olmadığını söyler; kurtarma için son checkpoint'ten sonraki WAL gerekli.
+- pg_resetwal son çaredir. Çalışan sunucuyu ve -f olmadan temiz kapanmamış kümeyi reddeder.
+- `pg_resetwal -f` sessizce COMMIT edilmiş veriyi kaybettirebilir; sunucu hata vermeden açılır.
+- Kullanmak zorunda kalırsan: önce veri dizininin kopyası; sonra hemen dump, initdb, geri yükleme ve tutarsızlık kontrolü.
+- Yalnızca çökmüş bir sunucu için pg_resetwal gerekmez: başlat, kurtarmayı kendisi yapar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_controldata ne işe yarar?"**
+
+"Kümenin kontrol dosyasını okur: kümenin durumu (temiz kapandı mı, çalışıyor muydu), son checkpoint'in yeri ve zaman çizgisi, ve initdb'de sabitlenen blok boyutu, WAL segment boyutu, checksum gibi değerler. Sunucu kapalıyken bile çalışır, bu yüzden açılmayan bir sunucuda ilk baktığım yerlerden biridir. Veri dizinini okuduğu için kümenin sahibi olan kullanıcıyla çalıştırılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Elektrik kesintisinden sonra sunucu açılırken uzun süre bekliyor. Biri pg_resetwal çalıştıralım diyor. Ne dersin?"**
+
+"Hayır. Temiz kapanmamış bir sunucu açılırken son checkpoint'ten itibaren WAL'ı yeniden oynatır; bekleme o kurtarmadır ve COMMIT edilmiş işlemler ancak böyle veri dosyalarına işlenir. pg_resetwal WAL'ı silerse bu işlemler sessizce kaybolur ve veritabanında tutarsız veri kalabilir; doküman bunu yalnızca son çare olarak, sunucu bozulma yüzünden açılamıyorsa öneriyor. Ben log'a bakarım, kurtarmanın ilerleyip ilerlemediğini görürüm, pg_controldata ile durumu okurum. Kurtarma gerçekten bir bozulma yüzünden başarısız oluyorsa önce veri dizininin kopyasını alır, sonra yedekten ve WAL arşivinden geri yüklemeyi düşünürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gerçekten pg_resetwal kullanmak zorunda kaldın. Süreci nasıl yönetirsin?"**
+
+"Önce veri dizininin tam, dokunulmamış bir kopyası; her deneme onun bir kopyasında. Hiçbir sunucu sürecinin çalışmadığından emin olurum; kilit dosyasını ancak ondan sonra silerim. pg_resetwal'ı önce -n ile çalıştırıp hangi değerleri yeniden kuracağına bakarım; kontrol dosyası okunamıyorsa dokümanın tarif ettiği şekilde pg_xact, pg_multixact ve pg_wal'daki dosya adlarından güvenli değerleri hesaplarım. Sonra -f ile çalıştırırım, sunucuyu açarım ve hiçbir yazma yapmadan hemen pg_dump ile her şeyi alırım. Yeni bir initdb, geri yükleme, ardından pg_amcheck ve uygulama düzeyinde tutarlılık kontrolleri: yabancı anahtarlar, toplamlar, iş kuralları. Kaybı yedeklerle ve uygulama loglarıyla karşılaştırırım, iş birimine net bir zaman aralığı veririm. Eski küme bir daha üretim görmez. Sonra kök nedeni ararım: neden WAL bozuldu, disk mi, fsync ayarları mı?"
+</Mulakat>
+
+<Kaynak page="app-pgcontroldata.html" label="pg_controldata" />
+
+<Kaynak page="app-pgresetwal.html" label="pg_resetwal" />
+
+<Gezinti id="pg_controldata" />

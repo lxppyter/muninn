@@ -1,0 +1,91 @@
+export const metadata = {
+  title: "19.6 Replikasyon Ayarları",
+  description: "Replikasyon ayarlarının haritası: hangisi gönderen sunucuda, birincilde, bekleme sunucusunda ya da abonede; hangisi yeniden başlatma, hangisi reload ister; primary_conninfo'yu reload ile değiştirmek, max_wal_senders dolunca reddedilen bağlantı ve max_replication_slots yüzünden başlamayan sunucu; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="19.6"
+  lead="Replikasyon ayarlarının çoğunu 26. ve 29. bölümlerde, kullanıldıkları yerde gördük. Bu sayfa onları bir arada gösteren bir harita: her ayar hangi sunucuya ait, değiştirmek yeniden başlatma mı ister, ve iki sınır ayarı yanlış olunca ne olur."
+/>
+
+<Senaryo>
+**Havayolu** şirketinin DBA'i bir birincil ve bir bekleme sunucusunun replikasyon ayarlarını gözden geçiriyor.
+</Senaryo>
+
+<Komut id="19.6/kur" title="Birincil (5433) ve bekleme sunucusu (5434)" />
+
+## Dört grup
+
+Doküman ayarları, nerede etkili olduklarına göre dört gruba ayırır:
+
+| Grup | Nerede | Başlıca ayarlar | Ayrıntısı |
+|---|---|---|---|
+| Gönderen sunucular | WAL gönderen her sunucu (birincil ya da zincirdeki bekleme sunucusu) | `max_wal_senders`, `max_replication_slots`, `wal_keep_size`, `max_slot_wal_keep_size`, `idle_replication_slot_timeout`, `wal_sender_timeout`, `track_commit_timestamp` | 26.2.5, 26.2.6 |
+| Birincil | Birincil | `synchronous_standby_names`, `synchronized_standby_slots` | 26.2.8 |
+| Bekleme sunucuları | Bekleme sunucusu | `primary_conninfo`, `primary_slot_name`, `hot_standby`, `max_standby_streaming_delay`, `hot_standby_feedback`, `recovery_min_apply_delay`, `sync_replication_slots` | 26.2.5, 26.4, 26.2.9 |
+| Aboneler | Mantıksal replikasyon abonesi | `max_active_replication_origins`, `max_logical_replication_workers`, `max_sync_workers_per_subscription`, `max_parallel_apply_workers_per_subscription` | 29 |
+
+Doküman, birincilin her zaman gönderen bir sunucu olduğunu, bu yüzden gönderen sunucu ayarlarının **birincilde her zaman** ayarlanması gerektiğini söyler; bir bekleme sunucusu birincil olduğunda bu ayarların anlamı değişmez. Bekleme sunucusu ayarlarının birincildeki değerleri ise önemsizdir.
+
+## Yeniden başlatma mı, reload mu?
+
+`pg_settings.context` cevap verir: `postmaster` yeniden başlatma ister, `sighup` reload ile değişir, `user` oturumda bile değiştirilebilir.
+
+<Komut id="19.6/baglam" title="Replikasyon ayarlarının bağlamı" />
+
+Sayı sınırları (`max_wal_senders`, `max_replication_slots`, `max_logical_replication_workers`) ve `hot_standby`, `track_commit_timestamp` yeniden başlatma ister. Bekleme sunucusunun birincile nasıl bağlandığı ise reload ile değişir:
+
+<Komut id="19.6/reload" title="primary_conninfo'yu reload ile değiştirmek" caption="Yeni application_name birincilde görünüyor; bekleme sunucusu yeniden başlatılmadı." />
+
+Doküman: `primary_conninfo` WAL alıcı süreci çalışırken değişirse sürece kapanma sinyali gönderilir ve yeni ayarla yeniden başlaması beklenir. `application_name` önemli: `synchronous_standby_names` bekleme sunucularını bu adla tanır; doküman, verilmezse `cluster_name`'in, o da yoksa `walreceiver`'ın kullanıldığını söyler.
+
+<Tuzak>
+**Sınır ayarlarını düşürürken var olan kullanımı kontrol et.** `max_wal_senders` doluysa yeni bir replikasyon bağlantısı, pg_basebackup dahil, reddedilir:
+
+<Komut id="19.6/sender" title="max_wal_senders = 1, bir bekleme sunucusu zaten bağlı" />
+
+`max_replication_slots` ise daha sert: doküman, var olan slot sayısının altına indirilirse sunucunun **başlamayacağını** söyler.
+
+<Komut id="19.6/slot" title="3 slot, max_replication_slots = 2" />
+
+Bu bir bakım penceresinde, yeniden başlatmadan sonra fark edilir. Düşürmeden önce `pg_replication_slots`'u ve `pg_stat_replication`'ı say; pg_basebackup gibi araçların da bir WAL gönderici kullandığını yukarıda gördük.
+</Tuzak>
+
+## Bir arada bakılacaklar
+
+- `max_slot_wal_keep_size` varsayılan `-1`: doküman deyişiyle slotlar **sınırsız** WAL tutabilir. Kopuk bir slot diski doldurabilir; 26.2.6'da gördük.
+- `idle_replication_slot_timeout` varsayılan `0` (kapalı): açılırsa bu süreden uzun kullanılmayan slotlar checkpoint sırasında geçersiz kılınır.
+- `hot_standby_feedback` varsayılan kapalı: doküman, temizleme kayıtlarının yol açtığı sorgu iptallerini önleyebileceğini ama bazı iş yüklerinde **birincilde şişmeye** yol açabileceğini söyler.
+- `wal_sender_timeout` ve `wal_receiver_timeout` varsayılan 60 saniye: bu süreden uzun yanıt vermeyen bağlantı kesilir.
+
+## Akılda kalsın
+
+<Ozet>
+- Gönderen sunucu ayarları birincilde her zaman gerekir; bekleme sunucusu birincil olunca anlamları değişmez.
+- Sayı sınırları ve `hot_standby` yeniden başlatma, bağlantı ve gecikme ayarları reload ister: `pg_settings.context`.
+- `primary_conninfo` reload ile değişir; WAL alıcı yeni ayarla yeniden bağlanır.
+- `max_wal_senders` dolunca yeni bağlantı reddedilir; `max_replication_slots` var olan slotların altındaysa sunucu başlamaz.
+- `max_slot_wal_keep_size = -1` sınırsız WAL demek; `hot_standby_feedback` birincilde şişme demek olabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Birincilde hangi replikasyon ayarlarına bakarsın?"**
+
+"wal_level'ın replica ya da logical olduğuna, max_wal_senders'ın bekleme sunucuları artı yedek araçları için yeterli olduğuna, slot kullanıyorsam max_replication_slots'a ve slotların sınırsız WAL tutmaması için max_slot_wal_keep_size'a. Senkron replikasyon istiyorsam synchronous_standby_names. Sayı sınırları yeniden başlatma ister, bu yüzden baştan biraz pay bırakırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bekleme sunucusunu başka bir birincile bağlamak istiyorsun. Yeniden başlatmak gerekir mi?"**
+
+"Hayır. primary_conninfo ve primary_slot_name sighup bağlamında; değiştirip reload yaparım, WAL alıcı süreci kapanır ve yeni ayarla yeniden bağlanır. pg_stat_wal_receiver'da yeni bağlantıyı, yeni birincilin pg_stat_replication'ında bekleme sunucusunu görürüm. Yeni birincilin, bekleme sunucusunun timeline'ını takip edebileceğinden emin olmam gerekir; pg_rewind ya da timeline konuları ayrıca düşünülür."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bakım sonrası birincil 'too many replication slots active before shutdown' diyerek başlamıyor. Ne oldu, nasıl çıkarsın?"**
+
+"Biri max_replication_slots'u var olan slot sayısının altına indirmiş; doküman bunun sunucunun başlamasını engellediğini söylüyor. Hızlı çıkış, ayarı en az eski slot sayısına geri almak ve başlatmak. Sonra pg_replication_slots'ta hangi slotların gerçekten kullanıldığına bakarım: active false, eski restart_lsn'li slotlar unutulmuş bekleme sunucularından ya da denemelerden kalmış olabilir ve WAL tutuyordur. Gereksizleri pg_drop_replication_slot ile siler, sonra sınırı düşürürüm. İleride benzer bir durumu önlemek için max_slot_wal_keep_size ve idle_replication_slot_timeout ile terk edilmiş slotların sınırsız WAL tutmasını engellerim."
+</Mulakat>
+
+<Kaynak page="runtime-config-replication.html" label="Replication" />
+
+<Gezinti id="19.6" />

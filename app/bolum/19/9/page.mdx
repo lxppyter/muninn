@@ -1,0 +1,100 @@
+export const metadata = {
+  title: "19.9 Çalışma Zamanı İstatistikleri",
+  description: "Kümülatif istatistik sistemini yöneten ayarlar: track_activities ve track_activity_query_size, track_counts ve autovacuum, track_io_timing ile EXPLAIN'deki I/O süreleri, track_functions, stats_fetch_consistency'nin bir işlem içindeki etkisi ve compute_query_id; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="19.9"
+  lead="pg_stat_activity, pg_stat_user_tables, pg_stat_io: 27. bölümdeki izleme görünümlerinin hepsi kümülatif istatistik sisteminden beslenir. Bu bölümdeki ayarlar o sistemin neyi toplayacağına karar verir. Bazıları varsayılan olarak açık ve kapatılmamalı; bazıları kapalı ve açmanın bir bedeli var."
+/>
+
+<Senaryo>
+**Sinema** zincirinin DBA'i izleme panosunu kuruyor ve hangi istatistiklerin açık olması gerektiğine karar veriyor.
+</Senaryo>
+
+<Komut id="19.9/kur" title="Varsayılanlar" caption="Bu sunucudaki değerler; track_activity_query_size'ı 100'e düşürdük." />
+
+## Etkinlik: track_activities
+
+`track_activities` (varsayılan açık), her oturumun o anda çalıştırdığı komutu `pg_stat_activity`'de görünür kılar. Doküman, bu bilginin yalnızca süper kullanıcılara, `pg_read_all_stats` yetkisine sahip rollere ve oturumun sahibine görünür olduğunu söyler.
+
+`track_activity_query_size` (varsayılan 1024 bayt), sorgu metni için ayrılan yer; yalnızca sunucu başlarken ayarlanabilir. Uzun sorgular kesilir:
+
+<Komut id="19.9/sorgu-boyu" title="track_activity_query_size = 100" caption="Uzun sorgunun yalnızca ilk 99 baytı görünüyor." />
+
+ORM'lerin ürettiği uzun sorgularla 1024 bayt çoğu zaman yetmez; panoda sorgunun yalnızca başını görürsün. Artırmak yeniden başlatma ister.
+
+## Sayaçlar: track_counts
+
+`track_counts` (varsayılan açık), tablo ve indeks erişim istatistiklerini toplar: `pg_stat_user_tables`'taki `n_tup_ins`, `n_dead_tup` gibi sayaçlar. Doküman, varsayılan olarak açık olmasının nedenini açıkça yazar: **autovacuum daemon'u toplanan bilgiye ihtiyaç duyar.** Bunu kapatmak, autovacuum'un hangi tablonun temizlenmesi gerektiğini bilemeyeceği anlamına gelir.
+
+## Süre ölçümü: track_io_timing ve diğerleri
+
+`track_io_timing` (varsayılan kapalı), veri dosyası okuma ve yazma çağrılarının süresini ölçer. Açıkken EXPLAIN (BUFFERS) okuma süresini de gösterir:
+
+<Komut id="19.9/io-timing" title="track_io_timing = on" caption="Buffers satırının altında I/O Timings. Sayılar maskeli." />
+
+Doküman bu süreleri `pg_stat_database`, `pg_stat_io`, EXPLAIN BUFFERS, VACUUM VERBOSE, autovacuum log'ları ve pg_stat_statements'ta gösterir. Aynı ailede iki ayar daha var: `track_wal_io_timing` (WAL G/Ç süreleri, `pg_stat_io`'da) ve `track_cost_delay_timing` (VACUUM ve ANALYZE'ın maliyet gecikmesinde geçen süre).
+
+<Tuzak>
+**Üçü de varsayılan olarak kapalı, çünkü saat okumak pahalı olabilir.** Doküman üçü için de aynı gerekçeyi verir: işletim sistemine tekrar tekrar o anki zamanı sorar ve bu bazı platformlarda **belirgin bir yük** getirebilir. Önerisi, maliyeti pg_test_timing ile ölçmek. Açmadan önce ölç; özellikle TSC'nin kullanılamadığı sanal makinelerde.
+</Tuzak>
+
+## Fonksiyonlar: track_functions
+
+Varsayılan `none`; `pl` yalnızca prosedürel dil fonksiyonlarını, `all` SQL ve C fonksiyonlarını da sayar:
+
+<Komut id="19.9/fonksiyon" title="none ve pl" caption="none ile pg_stat_user_functions boş; pl ile 5 çağrı sayıldı." />
+
+Doküman, çağıran sorguya **satır içine alınabilecek** kadar basit SQL fonksiyonlarının bu ayardan bağımsız olarak hiç izlenmediğini söyler.
+
+## İstatistikleri okumak: stats_fetch_consistency
+
+Bir işlemin içinde aynı istatistiği iki kez okursan ne görürsün? `stats_fetch_consistency` belirler: `none` her erişimde paylaşılan bellekten yeniden okur, `cache` (varsayılan) bir nesnenin istatistiklerini işlem içinde önbelleğe alır, `snapshot` bütün istatistiklerin anlık görüntüsünü alır.
+
+<Komut id="19.9/tutarlilik" title="Bir işlem içinde üç okuma" caption="Başka bir oturum satır ekledi; cache ikinci okumada eski değeri verdi, none yeni değeri." />
+
+Doküman, bu parametreyi bir işlem içinde değiştirmenin istatistik anlık görüntüsünü attığını da söyler. Önerisi: izleme sistemleri için `none`, istatistikleri etkileşimli incelerken `snapshot` (ama daha fazla yükle). Bir izleme sorgusu uzun bir işlem içinde sayaçları tekrar tekrar okuyorsa ve değerler değişmiyorsa sebep budur.
+
+## Sorgu kimliği: compute_query_id
+
+`compute_query_id`, her sorgu için bir kimlik (özet) hesaplanmasını yönetir. Varsayılan `auto`: doküman deyişiyle pg_stat_statements gibi modüllerin bunu otomatik olarak açmasına izin verir. `on` her zaman hesaplar; kimlik `pg_stat_activity`'de, EXPLAIN'de ve `log_line_prefix` ile log'da görünebilir:
+
+<Komut id="19.9/query-id" title="EXPLAIN VERBOSE'da sorgu kimliği" caption="Hiçbir modül yüklü değilken auto ile kimlik hesaplanmıyor." />
+
+pg_stat_statements da `queryid` için bu hesaplamaya dayanır; F.34'te kurulumda `compute_query_id`'nin `auto` olduğunu gördük.
+
+Son olarak `log_statement_stats`, `log_parser_stats`, `log_planner_stats` ve `log_executor_stats`: doküman bunları Unix'in `getrusage()`'ına benzeyen **kaba bir profil aracı** olarak tanımlar; hepsi varsayılan olarak kapalı ve günlük işte nadiren gerekir.
+
+## Akılda kalsın
+
+<Ozet>
+- `track_counts` açık kalmalı: autovacuum bu sayaçlara ihtiyaç duyar.
+- `track_activity_query_size` 1024 bayt; uzun sorgular kesilir, değiştirmek yeniden başlatma ister.
+- `track_io_timing` EXPLAIN'e ve izleme görünümlerine G/Ç sürelerini ekler; önce pg_test_timing ile maliyetini ölç.
+- `track_functions` varsayılan `none`; basit SQL fonksiyonları hiç sayılmaz.
+- `stats_fetch_consistency = cache`: işlem içinde aynı sayaç değişmez görünür; izleme için `none`.
+- `compute_query_id = auto`: pg_stat_statements gibi bir modül yüklüyse hesaplanır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"track_counts'u kapatırsak ne olur?"**
+
+"Tablo ve indeks erişim sayaçları toplanmaz; pg_stat_user_tables'taki eklenen, güncellenen, ölü satır sayıları güncellenmez. En önemlisi, autovacuum hangi tablonun vacuum ya da analyze gerektirdiğine bu sayaçlara bakarak karar verir; doküman da varsayılanın bu yüzden açık olduğunu söylüyor. Kapatırsam tablolar şişer ve istatistikler eskir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"track_io_timing'i açalım mı?"**
+
+"Açtığımda EXPLAIN (ANALYZE, BUFFERS), pg_stat_database, pg_stat_io ve pg_stat_statements okuma ve yazma sürelerini gösterir; yavaşlığın diskten mi geldiğini buradan anlarım. Bedeli her G/Ç'de saati okumak. Önce sunucuda pg_test_timing çalıştırırım: saat okuması ucuzsa açarım. Sanal makinede TSC yoksa ve okuma pahalıysa, yalnızca teşhis gerektiğinde oturum bazında açarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"İzleme aracımız bir işlem içinde pg_stat_user_tables'ı her dakika okuyor ve sayılar hiç değişmiyor. Neden?"**
+
+"stats_fetch_consistency varsayılan olarak cache: bir işlem içinde bir nesnenin istatistikleri ilk erişimde önbelleğe alınır ve sonraki okumalar aynı değeri döndürür. Araç uzun süren tek bir işlem açıp içinde döngü kuruyorsa hep ilk değeri görür. Çözüm, her okumayı ayrı bir işlemde yapmak ya da izleme bağlantısı için stats_fetch_consistency = none ayarlamak; doküman izleme sistemleri için none'ı öneriyor. Tersine, birçok görünümü aynı ana ait tutarlı değerlerle karşılaştırmak istiyorsam snapshot kullanırım ve maliyetini kabul ederim."
+</Mulakat>
+
+<Kaynak page="runtime-config-statistics.html" label="Run-time Statistics" />
+
+<Gezinti id="19.9" />

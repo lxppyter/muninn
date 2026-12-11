@@ -1,0 +1,110 @@
+export const metadata = {
+  title: "66.1 Veritabanı Dosya Düzeni",
+  description: "Bir tablonun diskte nerede durduğu: veri dizininin içeriği, base altındaki veritabanı dizinleri, pg_relation_filepath, OID ile relfilenode farkı ve TRUNCATE'in onu değiştirmesi, _fsm ve _vm dosyaları, 1 GB'lık segmentler; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="66.1"
+  lead="Bir tabloya SQL ile bakarız, ama sonunda diskte bir dosyadır. Hangi dosya olduğunu bilmek; disk dolduğunda neyin yer kapladığını bulmak, pg_waldump ya da pg_checksums çıktısını okumak ve bir yedeğin içini anlamak için gerekir."
+/>
+
+<Senaryo>
+**Belediye**nin imar veritabanındaki ruhsat tablosunun diskte hangi dosyalar olduğunu DBA adım adım buluyor.
+</Senaryo>
+
+<Komut id="66.1/kur" title="imar veritabanı ve ruhsat tablosu" />
+
+## Veri dizini
+
+Doküman, bir kümenin bütün verisinin genellikle `PGDATA` denen veri dizininde durduğunu söyler. İçinde şunlar var:
+
+<Komut id="66.1/pgdata" title="ls $PGDATA" />
+
+Başlıcaları, dokümandaki tanımlarıyla:
+
+| Öğe | Ne tutar |
+|---|---|
+| `PG_VERSION` | PostgreSQL'in ana sürüm numarası |
+| `base` | Her veritabanı için bir alt dizin |
+| `global` | Küme çapındaki tablolar, örneğin `pg_database` |
+| `pg_wal` | WAL dosyaları |
+| `pg_xact` | İşlemlerin COMMIT durumu |
+| `pg_multixact` | Çoklu işlem durumu (paylaşılan satır kilitleri için) |
+| `pg_subtrans` | Alt işlem durumu |
+| `pg_replslot` | Replikasyon slotları |
+| `pg_tblspc` | Tablespace'lere sembolik bağlar |
+| `pg_stat`, `pg_stat_tmp` | İstatistik sisteminin kalıcı ve geçici dosyaları |
+| `postgresql.auto.conf` | `ALTER SYSTEM` ile verilen ayarlar |
+| `postmaster.opts` | Sunucunun son başlatıldığı komut satırı seçenekleri |
+| `postmaster.pid` | Kilit dosyası: PID, port, soket dizini...; sunucu kapanınca yok |
+
+<Tuzak>
+**`pg_wal` ve `pg_xact` sunucu log'u değildir, silinmez.** Adlarında "wal" ve "xact" geçse de ikisi de kümenin parçasıdır: doküman `pg_xact`'ı işlemlerin COMMIT durumu verisi, `pg_wal`'ı WAL dosyaları olarak tanımlar. Bir işlemin COMMIT edilip edilmediği bilgisi olmadan satırların görünürlüğü belirlenemez; WAL olmadan çökme kurtarması yapılamaz. Disk dolduğunda bu dizinlere elle dokunma: 28.5'te WAL'ı neyin tuttuğuna bakmayı gördük.
+</Tuzak>
+
+## Veritabanları ve tablolar
+
+Doküman: her veritabanı için `PGDATA/base` altında, veritabanının `pg_database`'teki OID'iyle adlandırılmış bir dizin vardır.
+
+<Komut id="66.1/veritabani" title="pg_database.oid ve base dizini" caption="imar veritabanının dizini base/16384." />
+
+Her tablo ve indeks ayrı bir dosyada durur; dosyanın adı `pg_class.relfilenode`'dur. Yolu en kolay `pg_relation_filepath` verir:
+
+<Komut id="66.1/tablo" title="ruhsat tablosunun dosyaları" caption="Ana veri dosyası, boş alan haritası (_fsm) ve görünürlük haritası (_vm)." />
+
+Doküman ek dosyaları açıklar: `_fsm` ile biten **boş alan haritası** (66.3), `_vm` ile biten **görünürlük haritası** (24.1.4). UNLOGGED tablo ve indekslerin ayrıca `_init` ile biten bir başlatma dosyası vardır. Geçici tabloların dosya adları backend numarasıyla başlar.
+
+## OID ile relfilenode aynı şey değil
+
+Yukarıda ikisi de 16385'ti. Doküman uyarır: bir tablonun dosya numarası çoğu zaman OID'iyle aynıdır, ama **böyle olmak zorunda değildir**; TRUNCATE, REINDEX, CLUSTER ve bazı ALTER TABLE biçimleri OID'i koruyarak dosya numarasını değiştirebilir.
+
+<Komut id="66.1/truncate" title="TRUNCATE ruhsat" caption="OID aynı, relfilenode 16393: tablo artık başka bir dosyada." />
+
+TRUNCATE tabloyu yeni, boş bir dosyaya geçirdi. Doküman, `pg_class` dahil bazı kataloglarda `relfilenode`'un **sıfır** olduğunu da söyler; onlar için gerçek değer `pg_relation_filenode()` ile alınır:
+
+<Komut id="66.1/katalog" title="Katalog tabloları" caption="pg_class'ın relfilenode'u 0. pg_database ise küme çapında: global dizininde." />
+
+Kural: dosyayı OID'den tahmin etme, `pg_relation_filepath` ya da `pg_relation_filenode` kullan.
+
+## 1 GB'lık segmentler
+
+Doküman: bir tablo ya da indeks 1 GB'ı aşınca **gigabaytlık segmentlere** bölünür; ilk segmentin adı dosya numarasıdır, sonrakiler `.1`, `.2` diye devam eder. 1 GB varsayılandır; derleme sırasında `--with-segsize` ile değiştirilebilir.
+
+<Komut id="66.1/segment" title="1,2 GB'lık bir tablo" caption="İki segment: ilk dosya 1 GB, kalanı .1'de." />
+
+`pg_relation_filepath` yalnızca ilk segmenti gösterir; doküman, gerektiğinde segment numarasını ve `_fsm`, `_vm`, `_init` eklerini kendin eklemen gerektiğini söyler.
+
+Tablespace'ler için doküman, `pg_tblspc` altında tablespace'in OID'iyle adlandırılmış bir sembolik bağ olduğunu ve onun içinde sürüme özgü bir dizin bulunduğunu söyler; sıralama ve benzeri işlemlerin geçici dosyaları `base/pgsql_tmp` altına yazılır.
+
+## Akılda kalsın
+
+<Ozet>
+- Her veritabanı `base/<oid>` dizinindedir; küme çapındaki kataloglar `global`'dadır.
+- Her tablo ve indeks ayrı bir dosyadır: `pg_relation_filepath` yolunu verir.
+- Ana dosyanın yanında `_fsm` (boş alan), `_vm` (görünürlük), UNLOGGED için `_init`.
+- OID ile relfilenode aynı olmak zorunda değil: TRUNCATE, REINDEX, CLUSTER değiştirir.
+- 1 GB'ı aşan ilişki `.1`, `.2` segmentlerine bölünür.
+- `pg_wal` ve `pg_xact` sunucu log'u değildir: asla elle silme.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablonun diskteki dosyasını nasıl bulursun?"**
+
+"SELECT pg_relation_filepath('tablo') bana veri dizinine göre yolu verir, örneğin base/16384/16385: 16384 veritabanının OID'i, 16385 tablonun dosya numarası. Yanında _fsm ve _vm ile biten dosyalar da olur. Tablo 1 GB'tan büyükse .1, .2 gibi ek segmentler de vardır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_class'taki oid ile relfilenode neden farklı olabilir?"**
+
+"OID tablonun kimliğidir ve değişmez; relfilenode ise verinin durduğu dosyanın numarasıdır. TRUNCATE, REINDEX, CLUSTER ve tabloyu yeniden yazan bazı ALTER TABLE'lar veriyi yeni bir dosyaya yazar ve eski dosyayı atar; OID aynı kalır, relfilenode değişir. Bazı katalog tablolarında relfilenode sıfırdır, gerçek dosya için pg_relation_filenode kullanılır. pg_waldump ya da pg_checksums -f gibi dosya numarası isteyen araçlarda OID'i değil relfilenode'u vermem gerekir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Disk doldu; veri dizininde neyin yer kapladığını nasıl bulursun?"**
+
+"Önce dizin düzeyinde du ile bakarım: pg_wal mı, base mi, base/pgsql_tmp mi? pg_wal büyükse arşiv hatası, terk edilmiş replikasyon slotu ya da wal_keep_size; dosyalara elle dokunmam, nedeni düzeltirim. base büyükse hangi veritabanı olduğunu dizin adındaki OID'den pg_database ile, sonra o veritabanında pg_total_relation_size ile en büyük ilişkileri bulurum; diskte sahipsiz dosya şüphesi varsa dosya numaralarını pg_class.relfilenode ile eşlerim. pgsql_tmp büyükse büyük sıralama ya da hash işlemleri work_mem'e sığmıyor demektir. pg_xact ya da pg_wal'ı 'log' diye silmek kümeyi bozar; bunu ekipte herkesin bilmesini sağlarım."
+</Mulakat>
+
+<Kaynak page="storage-file-layout.html" label="Database File Layout" />
+
+<Gezinti id="66.1" />

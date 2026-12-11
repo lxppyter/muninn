@@ -1,0 +1,88 @@
+export const metadata = {
+  title: "28.5 WAL Yapılandırması",
+  description: "Checkpoint'lerin ve WAL dosyalarının yönetimi: max_wal_size'ın kesin bir sınır olmaması, büyük bir yükte pg_wal'ın sınırı aşıp sonra küçülmesi, checkpoint_warning uyarısı, bekleme sunucusunda restartpoint'ler, commit_delay ile grup commit ve wal_buffers; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="28.5"
+  lead="Checkpoint'in ne olduğunu ve max_wal_size, checkpoint_timeout ayarlarını 19.5'te gördük. Bu bölüm dokümanın WAL yapılandırması sayfasının geri kalanına bakıyor: pg_wal'da kaç dosya kalır, max_wal_size neden kesin bir sınır değil, bekleme sunucusu checkpoint'i nasıl yapar ve grup commit nasıl ayarlanır."
+/>
+
+<Senaryo>
+**Lojistik** firması her gece büyük bir sevkiyat verisini yüklüyor. DBA, yük sırasında `pg_wal` dizininin ne kadar büyüdüğünü izliyor.
+</Senaryo>
+
+<Komut id="28.5/kur" title="max_wal_size = 64MB" caption="Sınırı bilerek küçük tuttuk." />
+
+## Checkpoint'ler, kısaca
+
+Doküman: checkpoint, öncesinde yazılan her bilginin veri ve indeks dosyalarına yazıldığının garanti edildiği noktadır. Her `checkpoint_timeout` saniyede bir ya da `max_wal_size` aşılmak üzereyken, hangisi önce gelirse, başlar; varsayılanlar 5 dakika ve 1 GB. Doküman ayrıca önceki checkpoint'ten beri hiç WAL yazılmadıysa, `checkpoint_timeout` geçmiş olsa bile yeni checkpoint'lerin **atlandığını** söyler.
+
+Doküman checkpoint'lerin **oldukça pahalı** olduğunu söyler: bütün kirli tamponları yazdırırlar ve sonrasında ek WAL trafiği üretirler, çünkü `full_page_writes` açıkken (varsayılan) her checkpoint'ten sonra bir sayfanın ilk değişikliği sayfanın tamamını WAL'a yazar. Daha sık checkpoint daha hızlı çökme kurtarması demektir; daha seyrek checkpoint daha az G/Ç.
+
+## max_wal_size kesin bir sınır değil
+
+Doküman, `pg_wal`'daki segment dosyası sayısının `min_wal_size`, `max_wal_size` ve önceki checkpoint döngülerinde üretilen WAL miktarına bağlı olduğunu söyler. Kısa süreli bir WAL patlamasında `max_wal_size` aşılabilir; sistem sınırın altına dönene kadar gereksiz dosyalar silinir:
+
+<Komut id="28.5/asim" title="3 milyon satırlık tek bir yük" caption="Yük sırasında 64 MB aşıldı; checkpoint'lerden sonra pg_wal yeniden sınırın altında. Log'da checkpoint_warning uyarısı." />
+
+Log'daki uyarıyı da doküman açıklar: checkpoint'ler `checkpoint_warning` saniyeden daha sık olursa sunucu `max_wal_size`'ı artırmayı öneren bir mesaj yazar. Ara sıra görülmesi alarm nedeni değildir; sık görülüyorsa checkpoint ayarları artırılmalıdır. Doküman, büyük COPY'ler gibi toplu işlemlerin `max_wal_size` yeterince yüksek değilse bu uyarıdan birkaç tane üretebileceğini söyler.
+
+`min_wal_size` ise alt sınırdır: sistem boşta olsa bile en az bu kadar WAL dosyası gelecekte kullanılmak üzere geri dönüştürülür.
+
+<Tuzak>
+**`pg_wal` diskini tam `max_wal_size` kadar boyutlandırma.** Doküman açık: `max_wal_size` hiçbir zaman kesin bir sınır değildir, bu yüzden disk dolmasın diye her zaman **bol pay** bırakılmalıdır. Üstelik eski segmentleri tutan başka nedenler de var: arşivlenmemiş dosyalar arşivlenene kadar silinemez, replikasyon slotları ve `wal_keep_size` de WAL tutar. Kurtarma sırasında da doküman, `max_wal_size`'ın sık sık aşıldığını söyler. Bu dizinin doluluğunu izle.
+</Tuzak>
+
+## checkpoint_completion_target
+
+Checkpoint sırasında kirli tamponların yazılması zamana yayılır; bu süre, checkpoint aralığının bir kesri olarak `checkpoint_completion_target` ile verilir. Doküman: varsayılan 0.9 ile her checkpoint bir sonrakinin zamanından biraz önce biter; 0.9'dan yüksek değer önerilmez, **1.0 büyük olasılıkla checkpoint'lerin zamanında bitmemesine** yol açar.
+
+## Bekleme sunucusunda: restartpoint
+
+Doküman, arşiv kurtarmasında ya da bekleme modunda sunucunun checkpoint yerine dönemsel olarak **restartpoint** yaptığını söyler. Restartpoint ancak birincilden gelen bir checkpoint kaydının olduğu yerde yapılabilir; doküman deyişiyle birincildeki checkpoint'lerden daha sık olamaz:
+
+<Komut id="28.5/restartpoint" title="Bekleme sunucusunda CHECKPOINT" caption="Birincilde yeni checkpoint yokken restartpoint yapılmadı; birincil checkpoint yaptıktan sonra yapıldı." />
+
+`pg_stat_checkpointer`'daki `restartpoints_timed` ve `restartpoints_req` istenen restartpoint'leri, `restartpoints_done` gerçekten yapılanları sayar. Bekleme sunucusunun `pg_wal`'ı büyüyorsa birincilin checkpoint sıklığına bak.
+
+## Grup commit ve WAL tamponları
+
+- **`commit_delay`** (varsayılan 0): bir grup commit liderinin, başka işlemlerin COMMIT'lerini aynı fsync'e katabilmek için kaç mikrosaniye bekleyeceği. Doküman, `fsync` kapalıysa ya da `commit_siblings`'ten az oturum aktif işlemdeyse beklenmediğini söyler. Önerisi: pg_test_fsync'in tek bir 8 kB yazma için ölçtüğü ortalama sürenin **yarısı** çoğu zaman en etkili değerdir.
+- **`wal_buffers`**: doküman, çok WAL üreten sistemlerde artırılmasını ve bunun checkpoint'lerin hemen sonrasındaki tepki sürelerini yumuşatabileceğini söyler.
+- **`wal_sync_method`**: doküman, `fsync_writethrough` dışındaki seçeneklerin güvenilirlik açısından aynı olduğunu söyler; hangisinin hızlı olduğunu pg_test_fsync ile ölçeriz.
+- **`archive_timeout`**: arşivde ne kadar veri kaybedilebileceğini sınırlamak için doküman, checkpoint ayarları yerine bunu önerir.
+
+## Akılda kalsın
+
+<Ozet>
+- Checkpoint `checkpoint_timeout` ya da `max_wal_size` ile başlar; WAL yoksa atlanır.
+- Checkpoint pahalıdır: kirli tamponlar yazılır, ardından tam sayfa yazımları artar.
+- `max_wal_size` kesin bir sınır değildir; büyük yüklerde aşılır, sonra küçülür. Diske bol pay bırak.
+- Sık `checkpoint_warning` uyarısı: `max_wal_size`'ı artır.
+- `checkpoint_completion_target` 0.9'dan yüksek olmasın.
+- Bekleme sunucusu restartpoint yapar, birincilin checkpoint'lerinden sık olamaz.
+- `commit_delay` için başlangıç: pg_test_fsync'teki 8 kB yazma süresinin yarısı.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Log'da 'checkpoints are occurring too frequently' görüyorsun. Ne anlama gelir?"**
+
+"WAL o kadar hızlı üretiliyor ki max_wal_size dolduğu için checkpoint'ler checkpoint_warning süresinden sık başlıyor. Checkpoint pahalı olduğu için bu performansı düşürür. Doküman, ara sıra görülmesinin sorun olmadığını, sık görülüyorsa max_wal_size'ı artırmak gerektiğini söylüyor. Gece büyük bir yükleme sırasında görülüyorsa yükleme dönemine özgü olabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"max_wal_size 1 GB. pg_wal diski için 1 GB yeter mi?"**
+
+"Yetmez. max_wal_size kesin bir sınır değil; büyük bir yükte aşılır, doküman da bol pay bırakmayı söylüyor. Ayrıca arşivlenmemiş segmentler, replikasyon slotlarının tuttuğu WAL ve wal_keep_size ek yer kaplar; arşiv komutu bozulursa ya da bir slot terk edilirse pg_wal sınırsız büyüyebilir. Diski bunların hepsine pay bırakarak boyutlandırır, pg_wal'ın doluluğu için alarm kurar, max_slot_wal_keep_size ile slotların tutabileceği WAL'ı sınırlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bekleme sunucusunun pg_wal'ı sürekli büyüyor, birincilinki normal. Neye bakarsın?"**
+
+"Bekleme sunucusu kendi başına checkpoint yapmaz, restartpoint yapar; ve restartpoint ancak birincilden gelen checkpoint kayıtlarında olabilir. pg_stat_checkpointer'da restartpoints_req ve restartpoints_done'ı karşılaştırırım: istenip yapılamayan çok restartpoint varsa birincilin checkpoint'leri seyrek olabilir. Sonra bekleme sunucusunda pg_wal'ı tutan diğer nedenlere bakarım: bekleme sunucusu da arşivliyorsa archive_mode = always ve başarısız arşiv, kendi replikasyon slotları (zincirli bekleme sunucuları), wal_keep_size. Ayrıca kurtarmanın geride kalıp kalmadığına, yani WAL'ın alınıp uygulanamadığına pg_stat_wal_receiver ve replay gecikmesiyle bakarım."
+</Mulakat>
+
+<Kaynak page="wal-configuration.html" label="WAL Configuration" />
+
+<Gezinti id="28.5" />

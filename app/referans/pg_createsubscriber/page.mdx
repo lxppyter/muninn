@@ -1,0 +1,97 @@
+export const metadata = {
+  title: "pg_createsubscriber",
+  description: "Fiziksel bir bekleme sunucusunu veriyi yeniden kopyalamadan mantıksal bir aboneye çevirmek: gereksinimler, çalışan hedefin reddi, dönüşümden sonra abonelik, yayın, sistem tanımlayıcısı ve pg_createsubscriber.conf.disabled; yazılabilir hâle gelen abone ve gelmeyen bir DDL; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_createsubscriber"
+  lead="Mantıksal replikasyon kurarken CREATE SUBSCRIPTION önce bütün tabloları kopyalar; büyük bir veritabanında bu saatler sürer. pg_createsubscriber farklı bir yol izler: zaten elinde olan fiziksel bir bekleme sunucusunu mantıksal bir aboneye çevirir. Doküman, ilk tablo verisini kopyalamadığını, yalnızca eşitleme aşamasını yaptığını söyler."
+/>
+
+<Senaryo>
+**Otopark** şirketi raporlamayı ayrı bir sunucuya taşımak istiyor: rapor sunucusunda kendi tablolarını açabilmeli, ama giriş kayıtları birincilden akmaya devam etmeli. Elde zaten 5000 kaydı taşıyan fiziksel bir bekleme sunucusu var.
+</Senaryo>
+
+<Komut id="pg_createsubscriber/kur" title="Birincil ve fiziksel bekleme sunucusu" caption="Birincilde wal_level = logical. Bekleme sunucusu kurtarmada ve 5000 kaydın hepsi orada." />
+
+## Gereksinimler
+
+Dokümandaki önkoşulların başlıcaları:
+
+- Kaynak ve hedef, pg_createsubscriber ile **aynı ana sürümde** olmalı; hedef veri dizini kaynakla **aynı sistem tanımlayıcısına** sahip olmalı ve fiziksel bir bekleme sunucusu olarak kullanılıyor olmalı.
+- **Kaynakta:** hedefin bağlanabilmesi, kurtarmada olmaması, `wal_level`'ın `replica` ya da `logical` olması; `max_replication_slots` ve `max_wal_senders` en az belirtilen veritabanı sayısı artı var olanlar kadar.
+- **Hedefte:** `max_active_replication_origins` ve `max_logical_replication_workers` en az veritabanı sayısı kadar, `max_worker_processes` ondan büyük; yerel bağlantıları kabul etmeli.
+- Doküman ayrıca kaynakta `max_slot_wal_keep_size`'ın `-1` olması gerektiğini söyler; yoksa dönüşüm sırasında gereken WAL silinebilir. Kurulumda bunu yaptık.
+
+Hedef **çalışmıyor** olmalı: doküman, hedef zaten çalışıyorsa pg_createsubscriber'ın hatayla bittiğini söyler.
+
+<Komut id="pg_createsubscriber/calisirken" title="Hedef çalışırken" />
+
+## Dönüştürmek
+
+pg_createsubscriber hedefte çalıştırılır. `-d` veritabanı (birden çok verilebilir; `-a` hepsi), `-D` hedefin veri dizini, `-P` birincilin bağlantı dizesi. `-l` hedef sunucunun log'larını bir dizine yazar:
+
+<Komut id="pg_createsubscriber/donustur" title="pg_createsubscriber" caption="Çıktı yok, çıkış kodu 0." />
+
+Doküman, adımları sırayla anlatır. Kısaltılmış hâli:
+
+1. Hedefi başlatır ve dönüştürülebilir olduğunu kontrol eder.
+2. Kaynakta, her veritabanı için bütün tabloları içeren bir **yayın** ve bir **replikasyon slotu** oluşturur. Son slotun LSN'i hem kurtarmanın duracağı nokta hem aboneliğin başlangıç noktası olur.
+3. Kurtarma ayarlarını `pg_createsubscriber.conf` dosyasına yazar (19.2'deki `include_if_exists` ile `postgresql.auto.conf`'tan okunur), hedefi o LSN'e kadar kurtarıp promote eder; sonra dosyanın adını `pg_createsubscriber.conf.disabled` yapar.
+4. Hedefte her veritabanı için **veri kopyalamayan**, var olan slotu kullanan bir **abonelik** oluşturur, başlangıç noktasını ayarlar ve etkinleştirir.
+5. Son olarak hedefin **sistem tanımlayıcısını** pg_resetwal ile değiştirir.
+
+<Komut id="pg_createsubscriber/sonra" title="Dönüşümden sonra" caption="Hedef artık kurtarmada değil. Abonede bir abonelik, birincilde bütün tabloları kapsayan bir yayın; adları oid ve rastgele bir parçayla oluşturuluyor." />
+
+Doküman, başarılı bir çalıştırmadan sonra hedefin durumunun **yeni kurulmuş bir mantıksal replikasyon düzeneğine** benzediğini söyler:
+
+<Komut id="pg_createsubscriber/akis" title="Yeni kayıt ve abonenin kendi tablosu" caption="Birincildeki yeni giriş geldi; rapor sunucusunda yeni bir tablo da açıldı." />
+
+<Tuzak>
+**Şema değişiklikleri gelmez.** Doküman, mantıksal replikasyonun DDL komutlarını çoğaltmadığını hatırlatır ve pg_createsubscriber çalışırken şemayı değiştiren DDL'den kaçınmayı söyler. Dönüşümden sonra da aynı kural geçerli:
+
+<Komut id="pg_createsubscriber/ddl" title="Birincilde ALTER TABLE ADD COLUMN" caption="Yeni satır gelmedi; abone log'unda eksik sütun hatası. Abonede aynı ALTER TABLE'dan sonra satır geldi." />
+
+Şema değişikliklerini **önce abonede, sonra birincilde** yap: abonede fazladan bir sütun replikasyonu durdurmaz, eksik bir sütun durdurur.
+</Tuzak>
+
+### Diğer dikkat edilecekler
+
+- **Sistem tanımlayıcısı değişir.** Doküman bunun, hedefin kaynağın WAL dosyalarını kullanabileceği durumları önlediğini söyler. Hedefin kendi bekleme sunucuları varsa **replikasyon kopar** ve yeni bir bekleme sunucusu kurmak gerekir.
+- **Yarıda kalırsa.** Doküman, pg_createsubscriber hedef promote edildikten sonra başarısız olursa veri dizininin büyük olasılıkla kurtarılabilir durumda olmayacağını ve yeni bir bekleme sunucusu kurmayı önerir. İşlem sırasında başarısız olursa kaynakta oluşturduğu yayınlar ve slotlar silinir.
+- **Bağlantılar.** Dönüşüm sırasında hedef farklı bağlantı ayarlarıyla başlatılır (varsayılan port 50432); bu sırada hedefe bağlantılar başarısız olmalı.
+- **İki aşamalı COMMIT.** `-T` verilmezse mantıksal replikasyon iki aşamalı COMMIT kapalı kurulur.
+- Hedef birincilin **senkron** bekleme sunucusuysa, doküman dönüşüm sırasında birincildeki COMMIT'lerin replikasyonu bekleyebileceğini söyler.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_createsubscriber fiziksel bir bekleme sunucusunu mantıksal bir aboneye çevirir; tabloları yeniden kopyalamaz.
+- Hedef dururken, hedefte çalıştırılır; kaynakta `max_slot_wal_keep_size = -1`.
+- Her veritabanı için kaynakta bir yayın ve slot, hedefte bir abonelik oluşur.
+- Hedefin sistem tanımlayıcısı değişir; onun bekleme sunucuları kopar.
+- Promote'tan sonra yarıda kalırsa: yeni bir bekleme sunucusu kur.
+- DDL gelmez: şema değişikliklerini önce abonede yap.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_createsubscriber ne işe yarar?"**
+
+"Fiziksel bir bekleme sunucusunu mantıksal replikasyon abonesine çevirir. Bekleme sunucusunda veri zaten olduğu için tabloları yeniden kopyalamaz; kaynakta bir yayın ve slot, hedefte bir abonelik oluşturur. Sonrasında hedef yazılabilir olur, kendi tablolarını açabilir, ama kaynaktaki değişiklikler gelmeye devam eder."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Büyük bir veritabanı için mantıksal replikasyon kuracaksın. CREATE SUBSCRIPTION mı, pg_createsubscriber mı?"**
+
+"Doküman pg_createsubscriber'ı büyük veritabanları için öneriyor: ilk veri kopyalamasını atlar, yalnızca eşitleme yapar. Önce pg_basebackup ile fiziksel bir bekleme sunucusu kurarım, sonra onu dönüştürürüm. Küçük bir veritabanında CREATE SUBSCRIPTION'ın kendi kopyalaması yeterli ve daha basit. pg_createsubscriber için kaynakta wal_level'ı, slot ve wal sender sayılarını, max_slot_wal_keep_size = -1'i, hedefte replication origin ve worker sayılarını önceden ayarlarım; hedefi durdurur, önce --dry-run ile denerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir major sürüm geçişinde ya da veritabanını bölmede pg_createsubscriber'ı nasıl kullanırsın, nelere dikkat edersin?"**
+
+"Fiziksel bir bekleme sunucusu kurarım, pg_createsubscriber ile mantıksal aboneye çeviririm; artık bağımsız bir sunucu ve birincilden değişiklikleri alıyor. Sürüm geçişinde sonra aboneyi pg_upgrade ile yükseltebilirim, ama bunun için dokümanın mantıksal replikasyonu yükseltme şartlarına uyarım. Dikkat ettiklerim: DDL gelmez, bu yüzden geçiş süresince şema donar ya da her değişikliği önce abonede yaparım; hedefin sistem tanımlayıcısı değişir ve onun bekleme sunucuları kopar; promote'tan sonra hata olursa o dizine güvenmem. Geçiş anında yazmaları durdurur, abonenin yetiştiğini doğrular, uygulamayı yeni sunucuya çeviririm."
+</Mulakat>
+
+<Kaynak page="app-pgcreatesubscriber.html" label="pg_createsubscriber" />
+
+<Gezinti id="pg_createsubscriber" />

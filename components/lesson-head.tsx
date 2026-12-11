@@ -9,7 +9,7 @@ export function Baslik({ id, lead }: { id: string; lead?: string }) {
   return (
     <header className="not-prose mb-12 border-b border-rule pb-10">
       <div className="font-mono text-[11px] tracking-[0.18em] text-muted uppercase">
-        Kısım {f.part.id} · {f.part.tr} <span className="text-signal">/</span> Bölüm {f.chapter.no} · {f.chapter.tr}
+        Kısım {f.part.id} · {f.part.tr} <span className="text-signal">/</span> {f.part.id === "VIII" ? "Ek" : "Bölüm"} {f.chapter.no} · {f.chapter.tr}
       </div>
       <h1 className="mt-5 font-serif text-5xl leading-[1.05] text-pale md:text-6xl">
         <span className="text-rose">{f.section.id}</span> {f.section.tr}

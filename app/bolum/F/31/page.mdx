@@ -1,0 +1,81 @@
+export const metadata = {
+  title: "F.31 pg_prewarm",
+  description: "pg_prewarm ile bir tabloyu kullanıcılar sormadan önce önbelleğe yüklemek: yeniden başlatma sonrası soğuk önbellekte read, ısıtınca hit; prefetch, read ve buffer modları; autoprewarm ile kapanışta kaydedilen ve açılışta yeniden yüklenen bloklar; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="F.31"
+  lead="Sunucu yeniden başlayınca shared_buffers boştur. İlk kullanıcılar bütün sayfaları diskten okur ve sistem bir süre yavaş çalışır. pg_prewarm bu ısınmayı kullanıcıları beklemeden yapar."
+/>
+
+<Senaryo>
+**Kargo takip** sistemi her bakımdan sonra ilk dakikalarda yavaş. DBA, gönderi tablosunu açılışta önbelleğe yüklemek istiyor.
+</Senaryo>
+
+<Komut id="F.31/kur" title="Gönderi tablosu" caption="pg_prewarm shared_preload_libraries'te; otomatik dökümü şimdilik yalnızca kapanışta yapıyor." />
+
+## Soğuk ve sıcak
+
+<Komut id="F.31/soguk" title="Yeniden başlatmadan sonraki ilk sorgu" caption="541 sayfanın hepsi diskten okundu." />
+
+`pg_prewarm(tablo)` tabloyu okuyup önbelleğe yükler ve **ısıtılan blok sayısını** döndürür:
+
+<Komut id="F.31/isit" title="pg_prewarm('gonderi')" caption="541 blok ısıtıldı; aynı sorgu artık yalnızca önbellekten (hit)." />
+
+Tam imza: `pg_prewarm(regclass, mode text default 'buffer', fork text default 'main', first_block int8 default null, last_block int8 default null)`. Doküman üç modu tanımlar:
+
+| Mod | Ne yapar |
+|---|---|
+| `buffer` (varsayılan) | Blokları veritabanının tampon önbelleğine okur. |
+| `read` | Blokları okur; senkron ve her platformda desteklenir. |
+| `prefetch` | İşletim sistemine asenkron ön okuma istekleri gönderir; desteklenmiyorsa hata verir. |
+
+Doküman yalnızca `buffer` modunun blokları veritabanının tampon önbelleğine okuduğunu söyler. `first_block` ve `last_block` ile tablonun yalnızca bir aralığı ısıtılabilir; `fork` ile örneğin görünürlük haritası.
+
+## autoprewarm
+
+Elle çağırmak yerine: doküman, `pg_prewarm` `shared_preload_libraries`'te olduğunda bir arka plan işçisinin tamponların içeriğini dönemsel olarak **`autoprewarm.blocks`** dosyasına kaydettiğini ve yeniden başlatmadan sonra iki arka plan işçisiyle aynı blokları yeniden yüklediğini söyler.
+
+<Komut id="F.31/otomatik" title="Kapanış ve açılış" caption="Kapanışta autoprewarm.blocks yazıldı; açılışta bloklar hiçbir sorgu gelmeden yüklendi." />
+
+Ayarlar:
+
+- `pg_prewarm.autoprewarm`: varsayılan açık; yalnızca sunucu başlarken ayarlanır.
+- `pg_prewarm.autoprewarm_interval`: varsayılan 300 saniye. Doküman, 0 yapılırsa dosyanın düzenli aralıklarla değil **yalnızca sunucu kapanırken** yazıldığını söyler; örneğimiz bunu kullandı.
+- `autoprewarm_dump_now()` dosyayı hemen günceller; `autoprewarm_start_worker()` açılışta ayarlanmamışsa işçiyi başlatır.
+
+<Tuzak>
+**Önbellekten büyük bir şeyi ısıtmak işe yaramaz.** Doküman uyarır: önbelleğe sığabilecek olandan fazla blok ısıtılmaya çalışılırsa, yüksek numaralı bloklar okunurken **düşük numaralı bloklar önbellekten atılır**. Ayrıca ısıtılmış verinin önbellekten atılmaya karşı **özel bir koruması yoktur**: başka sorgular onu da çıkarabilir. Bu yüzden doküman, ısıtmanın en çok açılışta yararlı olduğunu söyler. Isıtacağın şeyi seç: bütün veritabanı değil, sık kullanılan tablolar ve indeksleri. Büyük bir tabloda indeksler çoğu zaman tablodan daha değerlidir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Yeniden başlatmadan sonra önbellek boştur; ilk sorgular diskten okur.
+- `pg_prewarm('tablo')` tabloyu önbelleğe yükler ve blok sayısını döndürür.
+- Modlar: `buffer` (varsayılan, tampon önbelleğine), `read` (senkron okuma), `prefetch` (asenkron ön okuma isteği).
+- autoprewarm, önbelleğin listesini `autoprewarm.blocks`'a kaydedip açılışta aynı blokları yükler.
+- Önbellekten büyük ısıtma, kendi bloklarını atar; ısıtılan veri korunmaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_prewarm ne işe yarar?"**
+
+"Bir tabloyu ya da indeksi, kullanıcılar sorgulamadan önce önbelleğe yükler. Sunucu yeniden başladığında shared_buffers boştur ve ilk sorgular her şeyi diskten okur; pg_prewarm ile sık kullanılan tabloları önceden yüklersem bu ilk yavaşlık olmaz. pg_prewarm('tablo') kaç blok yüklendiğini döndürür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bakım sonrası yeniden başlatmalarda ilk 10 dakika yavaş. Ne önerirsin?"**
+
+"pg_prewarm'ı shared_preload_libraries'e ekleyip autoprewarm'ı kullanırım: sunucu tamponların listesini dönemsel olarak ve kapanırken autoprewarm.blocks'a yazar, açılışta aynı blokları arka planda yükler. Böylece önbellek yeniden başlatmadan önceki hâline yaklaşır. Bakımı immediate değil normal bir kapanışla yaparım; örnekte dosya kapanışta yazıldı. Etkisini açılıştan sonraki ilk sorguların EXPLAIN (BUFFERS)'ındaki read/hit oranıyla ya da pg_stat_database'teki blks_hit oranıyla ölçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Failover sonrası yeni birincilin önbelleği soğuk. Bunu nasıl ele alırsın?"**
+
+"Bekleme sunucusunun önbelleği, birincildeki okuma trafiğini görmediği için birincilinkinden farklıdır. Failover sonrası kritik tabloları ve indeksleri pg_prewarm ile ısıtan bir adımı failover betiğine eklerim; hepsini değil, shared_buffers'a sığacak kadarını, çünkü doküman fazlasının düşük numaralı blokları atacağını söylüyor. Isınma bitene kadar trafiği kademeli açmak da bir seçenek. Etkisini ilk sorguların read/hit oranıyla ölçerim."
+</Mulakat>
+
+<Kaynak page="pgprewarm.html" label="pg_prewarm" />
+
+<Gezinti id="F.31" />

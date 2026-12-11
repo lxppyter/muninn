@@ -1,0 +1,105 @@
+export const metadata = {
+  title: "19.2 Dosya Konumları",
+  description: "Ayar dosyaları nerede durur, veri dizininin dışına nasıl taşınır ve postgresql.conf nasıl parçalara bölünür: config_file, data_directory, hba_file, ident_file, hosts_file ve external_pid_file; include, include_if_exists ve include_dir; hepsi gerçek bir PostgreSQL 19 sunucusunda.",
+};
+
+<Baslik
+  id="19.2"
+  lead="postgresql.conf'un ne olduğunu, postgresql.auto.conf'u ve ayarların önceliğini 19.1'de, pg_hba.conf ile pg_ident.conf'u 20. bölümde gördük. Bu sayfa iki soruya bakıyor: bu dosyalar nerede durur ve büyüyen bir postgresql.conf nasıl düzenli tutulur?"
+/>
+
+<Senaryo>
+**Eczane** zincirinin onlarca sunucusu var. DBA ayar dosyalarını veri dizininden ayırmak, her sunucuda aynı olan ayarlarla o sunucuya özgü ayarları ayrı dosyalarda tutmak ve bunları sürüm kontrolünde saklamak istiyor.
+</Senaryo>
+
+<Komut id="19.2/kur" title="Deneme kümesi" />
+
+## Dosyalar varsayılan olarak nerede?
+
+Doküman, dört ayar dosyasının (`postgresql.conf`, `pg_hba.conf`, `pg_ident.conf` ve `pg_hosts.conf`) varsayılan olarak **veri dizininde** durduğunu söyler. Varsayılan bir kurulumda bu bölümdeki parametrelerin hiçbiri açıkça ayarlanmaz; veri dizini `-D` seçeneğiyle ya da `PGDATA` ortam değişkeniyle verilir ve ayar dosyaları onun içinde bulunur:
+
+<Komut id="19.2/konumlar" title="File Locations kategorisi" caption="Hepsi veri dizininde, hepsi postmaster bağlamında. external_pid_file boş: ek bir PID dosyası yazılmıyor." />
+
+| Parametre | Ne belirtir | Ne zaman ayarlanır |
+|---|---|---|
+| `data_directory` | Verilerin saklandığı dizin | Yalnızca sunucu başlarken |
+| `config_file` | Ana ayar dosyası (genellikle `postgresql.conf`) | **Yalnızca `postgres` komut satırında** |
+| `hba_file` | İstemci kimlik doğrulama dosyası (`pg_hba.conf`) | Yalnızca sunucu başlarken |
+| `ident_file` | Kullanıcı adı eşleme dosyası (`pg_ident.conf`), bkz. 20.2 | Yalnızca sunucu başlarken |
+| `hosts_file` | Sunucu adına göre SSL ayarı dosyası (`pg_hosts.conf`) | Yalnızca sunucu başlarken |
+| `external_pid_file` | Yönetim programları için ek bir PID dosyası | Yalnızca sunucu başlarken |
+
+Çıktıda hepsinin bağlamı `postmaster`: değiştirmek yeniden başlatma ister.
+
+## Ayar dosyalarını veri dizininden ayırmak
+
+Doküman yolu şöyle tarif eder: `-D` (ya da `PGDATA`) **ayar dosyalarının bulunduğu dizini** göstermeli, `postgresql.conf`'taki `data_directory` de verilerin gerçekte nerede olduğunu:
+
+<Komut id="19.2/ayri-dizin" title="-D ayar dizinini, data_directory veriyi gösteriyor" />
+
+Doküman bunu tek cümleyle özetler: `data_directory`, veri dizininin yeri için `-D`'yi ve `PGDATA`'yı geçersiz kılar, **ama ayar dosyalarının yeri için kılmaz**.
+
+Dosyaları tek tek de yerleştirebilirsin: `hba_file`, `ident_file` ve `hosts_file` ana ayar dosyasının içinde verilebilir, `config_file` ise yalnızca `postgres` komut satırında. Beşi birden açıkça verilirse `-D` ya da `PGDATA` gerekmez. Bu parametrelerde göreli bir yol, `postgres`'in başlatıldığı dizine göre çözülür; pg_ctl sayfasındaki göreli yol tuzağı burada da geçerli, mutlak yol ver.
+
+## postgresql.conf'u parçalara bölmek
+
+Doküman, karmaşık bir `postgresql.conf`'u alt dosyalara bölmek için üç yönerge tanımlar (19.1.5):
+
+- `include 'dosya'`: o dosyayı, tam o noktaya yazılmış gibi okur. İç içe olabilir.
+- `include_if_exists 'dosya'`: aynısı, ama dosya yoksa ya da okunamıyorsa hata saymaz; bir mesaj yazıp devam eder.
+- `include_dir 'dizin'`: dizindeki dosyaları okur.
+
+Göreli yollar, **yönergeyi içeren dosyanın dizinine** göre çözülür.
+
+### include_dir
+
+Doküman `include_dir` için üç kural verir. Dizinde yalnızca adı **`.conf` ile biten**, dizin olmayan dosyalar okunur. **Nokta ile başlayan** dosyalar yok sayılır, çünkü bazı sistemlerde gizlidirler. Dosyalar **ad sırasıyla** (C locale kuralları: rakamlar harflerden, büyük harfler küçüklerden önce) okunur. Sıra önemli, çünkü sunucu bir ayar için **son gördüğü** değeri kullanır:
+
+<Komut id="19.2/include-dir" title="conf.d: 00ortak, 01bellek, 02sunucu" caption="Üç dosya okundu, yalnızca sonuncusu uygulandı (applied = true). .eski.conf ve notlar.txt hiç okunmadı." />
+
+Doküman tam bu düzeni önerir: `postgresql.conf`'un sonuna `include_dir 'conf.d'`, içine `00shared.conf`, `01memory.conf`, `02server.conf` gibi numaralı dosyalar. Böylece bütün sunucularda aynı olan ayarlar, belleğe göre değişenler ve sunucuya özgü olanlar ayrı dosyalarda durur ve hangi dosyanın hangisini ezeceği adından bellidir. Doküman, ayar dosyalarını sürüm kontrolünde saklamayı da iyi bir uygulama olarak önerir.
+
+### include ile include_if_exists
+
+<Komut id="19.2/include-yok" title="include 'sube.conf', dosya yok" caption="Hata: hiçbir değişiklik uygulanmadı. Aynı reload'daki work_mem = '128MB' de." />
+
+<Komut id="19.2/include-if-exists" title="include_if_exists 'sube.conf'" caption="Yalnızca bir LOG satırı; okuma sürdü ve 128MB uygulandı." />
+
+<Tuzak>
+**Bir include hatası, dosyadaki bütün değişiklikleri durdurur.** Yukarıda eksik dosya yüzünden yalnızca o satır değil, aynı reload'daki geçerli `work_mem` değişikliği de uygulanmadı; sunucu eski 64MB ile devam etti. Bir yapılandırma aracı her sunucuya isteğe bağlı bir dosya dağıtıyorsa (örneğin yalnızca bazı şubelerde olan `sube.conf`), `include` yerine `include_if_exists` kullan.
+
+Sunucu yeniden başlatılırken aynı hata daha pahalıdır: 19.1'de gördüğümüz gibi, hatalı bir ayar dosyası sunucunun açılmasını durdurur. Değişiklikten sonra, reload ya da restart'tan önce `pg_file_settings`'in `error` sütununa bak.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Varsayılan: dört ayar dosyası da veri dizininde; `-D` ya da `PGDATA` hem veriyi hem ayarları gösterir.
+- Ayırmak için: `-D` ayar dizinini, `data_directory` veriyi gösterir. `data_directory` ayar dosyalarının yerini değiştirmez.
+- `config_file` yalnızca komut satırında verilir; diğer dosya konumları `postgresql.conf`'ta. Hepsi yeniden başlatma ister.
+- `include_dir`: yalnızca `.conf` ile biten, nokta ile başlamayan dosyalar, ad sırasıyla; son okunan değer kazanır. Dosyalara `00`, `01`, `02` diye numara ver.
+- Göreli yollar yönergeyi içeren dosyaya göre çözülür.
+- Eksik bir `include` dosyası reload'daki bütün değişiklikleri durdurur; isteğe bağlı dosyalar için `include_if_exists`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Sunucunun hangi postgresql.conf dosyasını kullandığını nasıl bulursun?"**
+
+"Sunucuya bağlanıp SHOW config_file çalıştırırım; hba_file ve ident_file için de aynısı. Bunları tahmin etmem: paketle kurulan sistemlerde ayar dosyaları veri dizininin dışında olabilir, ve yanlış dosyayı düzenleyip reload etmek hiçbir şeyi değiştirmez. Varsayılan kurulumda hepsi veri dizinindedir, SHOW data_directory ile o dizini görürüm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Elli sunucuda ortak ayarlar ve sunucuya özgü ayarlar var. postgresql.conf'u nasıl düzenlersin?"**
+
+"postgresql.conf'un sonuna include_dir 'conf.d' eklerim ve içine numaralı dosyalar koyarım: 00 ortak ayarlar, 01 belleğe göre değişenler, 02 sunucuya özgü olanlar. include_dir dosyaları ad sırasıyla okur ve bir ayar için son okunan değer kullanılır, bu yüzden numaralar hangi dosyanın hangisini ezeceğini belirler. Yalnızca .conf ile biten dosyalar okunur, nokta ile başlayanlar yok sayılır; bir dosyayı geçici olarak devre dışı bırakmak için adını değiştirmek yeter. Dosyaları sürüm kontrolünde tutarım. Değişiklikten sonra pg_file_settings'te applied ve error sütunlarına bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Debian'daki gibi ayar dosyalarını /etc altında, veriyi ayrı bir diskte tutmak istiyorsun. Neyi nasıl ayarlarsın, nerede yanılabilirsin?"**
+
+"postgres'i, ya da pg_ctl'i, -D ile ayar dizinine yönlendiririm; postgresql.conf'ta data_directory'yi verinin gerçek yerine ayarlarım. Doküman, data_directory'nin veri dizininin yeri için -D'yi geçersiz kıldığını ama ayar dosyalarının yeri için kılmadığını söyler; karışıklığın kaynağı genelde budur. İsterseniz config_file'ı komut satırında, hba_file ve ident_file'ı ana dosyada ayrı ayrı veririm. Yanılma noktaları: göreli yollar postgres'in başlatıldığı dizine göre çözülür, bu yüzden hep mutlak yol kullanırım; hepsi yeniden başlatma ister; postgresql.auto.conf ise veri dizininde kalır, yani ALTER SYSTEM ile yapılan değişiklikler /etc'deki sürüm kontrollü dosyalarda görünmez. Onu da izlerim, ya da yönetim tamamen dosyalardan yapılacaksa allow_alter_system'ı kapatırım."
+</Mulakat>
+
+<Kaynak page="runtime-config-file-locations.html" label="19.2 File Locations" />
+
+<Gezinti id="19.2" />

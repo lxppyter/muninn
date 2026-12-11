@@ -1,0 +1,101 @@
+export const metadata = {
+  title: "66.2 TOAST",
+  description: "PostgreSQL'in büyük değerleri nasıl sakladığı: 2 kB eşiği, sıkıştırma ve satır dışı saklama, TOAST tablosundaki yaklaşık 2000 baytlık parçalar, PLAIN/EXTENDED/EXTERNAL/MAIN stratejileri, büyük sütuna dokunmayan UPDATE'in TOAST maliyeti olmaması; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="66.2"
+  lead="Bir sayfa 8 kB ve bir satır birden fazla sayfaya bölünemez. Peki 100 kB'lık bir makale metni nereye sığar? Cevap TOAST: büyük değerleri sıkıştıran ve gerekirse satırın dışına, ayrı bir tabloya taşıyan mekanizma. Adı The Oversized-Attribute Storage Technique'in kısaltması."
+/>
+
+<Senaryo>
+**Dergi** makale metinlerini veritabanında saklıyor. DBA, büyük metinlerin nerede ve nasıl durduğunu görmek istiyor.
+</Senaryo>
+
+<Komut id="66.2/kur" title="makale tablosu ve TOAST tablosu" caption="Büyük değerler alabilen her tablonun bir TOAST tablosu var." />
+
+Doküman: olası büyük değerler içeren bir tablonun ilişkili bir **TOAST tablosu** vardır; OID'i `pg_class.reltoastrelid`'de durur.
+
+## Ne zaman devreye girer?
+
+Doküman: TOAST kodu, tabloya yazılacak bir satır **`TOAST_TUPLE_THRESHOLD` baytından** (normalde 2 kB) genişse çalışır. Satır `TOAST_TUPLE_TARGET` baytından (o da normalde 2 kB, ayarlanabilir) kısa olana kadar alan değerlerini sıkıştırır ve/veya satır dışına taşır.
+
+<Komut id="66.2/uc-deger" title="Kısa, tekrar eden ve rastgele metin" caption="Tekrar eden 102.000 karakter 423 bayta sıkıştı. Rastgele metin sıkışmadı." />
+
+Üç farklı sonuç:
+
+- **Kısa metin** eşiğin altında: olduğu gibi satırın içinde.
+- **Tekrar eden metin** çok iyi sıkıştı (lz4, bu sunucunun `default_toast_compression` değeri): 423 bayt satırın içine sığdı.
+- **Rastgele metin** sıkışmadı: 100.000 bayt satırın dışına, TOAST tablosuna gitti.
+
+## Parçalar
+
+Doküman, satır dışına taşınan değerlerin en fazla `TOAST_MAX_CHUNK_SIZE` baytlık **parçalara** bölündüğünü söyler; bu değer bir sayfaya dört parça satırı sığacak şekilde seçilir, yaklaşık 2000 bayt. TOAST tablosunun üç sütunu var: `chunk_id` (değerin kimliği), `chunk_seq` (parçanın sırası) ve `chunk_data` (verinin kendisi).
+
+<Komut id="66.2/parca" title="TOAST tablosunun içi" caption="Bir değer, 51 parça, en büyüğü 1996 bayt. Ana tablo 1 sayfa." />
+
+Ana tabloda değerin yerine doküman deyişiyle boyutu ne olursa olsun **18 baytlık** bir TOAST işaretçisi durur. Bu yüzden ana tablo küçük kalır: doküman, böylece tablonun satırlarının daha çoğunun paylaşılan önbelleğe sığdığını söyler. Değerin tamamı, sütun SELECT'te istendiğinde parçalardan birleştirilir.
+
+## UPDATE ve TOAST
+
+Doküman: UPDATE sırasında değişmeyen alanların değerleri normalde **olduğu gibi korunur**; satır dışı değerlerden hiçbiri değişmiyorsa UPDATE'in TOAST maliyeti yoktur.
+
+<Komut id="66.2/update" title="Okunma sayısını, sonra metni güncellemek" caption="okunma değişince TOAST 13 sayfada kaldı; metin değişince 26 sayfaya çıktı." />
+
+Metin değişince yeni değer baştan yazıldı; eski sürüm, diğer satır sürümleri gibi VACUUM'a kadar yerinde kalır.
+
+## Stratejiler
+
+Her sütunun bir saklama stratejisi vardır. Doküman dördünü şöyle tanımlar:
+
+| Strateji | `attstorage` | Ne yapar |
+|---|---|---|
+| PLAIN | `p` | Ne sıkıştırma ne satır dışı. TOAST'lanamayan tiplerin (örneğin `int`) tek seçeneği. |
+| EXTENDED | `x` | Hem sıkıştırma hem satır dışı; önce sıkıştırmayı dener. TOAST'lanabilen tiplerin çoğunun varsayılanı. |
+| EXTERNAL | `e` | Satır dışı evet, sıkıştırma hayır. |
+| MAIN | `m` | Sıkıştırma evet, satır dışı yalnızca son çare olarak. |
+
+Strateji `ALTER TABLE ... ALTER COLUMN ... SET STORAGE` ile değişir:
+
+<Komut id="66.2/storage" title="EXTENDED ve EXTERNAL" caption="Aynı metin: EXTENDED ile 423 bayt, EXTERNAL ile 102.000 bayt." />
+
+Doküman, EXTERNAL'ın ne için olduğunu söyler: geniş `text` ve `bytea` sütunlarında **substring işlemlerini hızlandırır**, çünkü değerin yalnızca gereken parçaları okunur; bedeli daha fazla disk alanıdır.
+
+<Tuzak>
+**Zaten sıkıştırılmış veriyi bir daha sıkıştırmaya çalışmak boşa iştir.** JPEG, PDF, gzip gibi verileri `bytea` olarak saklıyorsan EXTENDED her değeri sıkıştırmayı dener ve büyük olasılıkla başarısız olur: rastgele metin örneğimizde olduğu gibi. Böyle sütunlarda EXTERNAL daha uygundur; parçalardan okumayı da hızlandırır. Bir de unutma: `SELECT *` bütün büyük sütunları TOAST'tan okuyup birleştirir. Liste ekranlarında yalnızca gereken sütunları seç.
+</Tuzak>
+
+Sınırlar: doküman, TOAST'lanabilen bir değerin mantıksal boyutunun **1 GB** ile sınırlı olduğunu söyler. Sıkıştırma yöntemi sütun başına `COMPRESSION` seçeneğiyle verilebilir; verilmezse ekleme anındaki `default_toast_compression` kullanılır.
+
+## Akılda kalsın
+
+<Ozet>
+- Satır yaklaşık 2 kB'ı aşınca TOAST devreye girer: önce sıkıştırma, sonra satır dışına taşıma.
+- Satır dışı değerler TOAST tablosunda yaklaşık 2000 baytlık parçalar hâlinde; ana tabloda 18 baytlık işaretçi.
+- Büyük sütuna dokunmayan UPDATE'in TOAST maliyeti yok; dokunan UPDATE değeri baştan yazar.
+- EXTENDED varsayılan; zaten sıkıştırılmış veri ve sık substring için EXTERNAL.
+- `pg_column_size` saklanan boyutu, `pg_column_compression` yöntemi gösterir.
+- Bir değer en fazla 1 GB.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL 8 kB'lık sayfaya 1 MB'lık bir metni nasıl sığdırır?"**
+
+"TOAST ile. Satır yaklaşık 2 kB'ı aşınca büyük değer önce sıkıştırılır; hâlâ büyükse satırın dışına, tablonun TOAST tablosuna yaklaşık 2000 baytlık parçalar hâlinde yazılır. Ana tabloda yalnızca küçük bir işaretçi kalır. Sorgu sütunu istediğinde parçalar birleştirilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Tabloyu pg_relation_size ile ölçtüm, küçük; ama disk dolu. Neden?"**
+
+"pg_relation_size yalnızca ana tablonun ana dosyasını ölçer. Büyük değerler TOAST tablosunda durur, indeksler de ayrı dosyalardır. pg_total_relation_size hepsini toplar; TOAST'u ayrıca görmek için pg_class.reltoastrelid ile TOAST tablosunun boyutuna bakarım. Büyük metin ya da bytea tutan tablolarda verinin çoğu TOAST'tadır; şişme de orada olabilir, çünkü büyük değerleri değiştiren UPDATE'ler TOAST'ta da ölü satırlar bırakır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir tablo her satırda bir JSON belgesi ve bir sayaç tutuyor; sayaç saniyede yüzlerce kez güncelleniyor. Tasarımı nasıl değerlendirirsin?"**
+
+"Doküman, satır dışı değerler değişmiyorsa UPDATE'in TOAST maliyeti olmadığını söylüyor; yani belge TOAST'taysa sayaç güncellemesi onu kopyalamaz. Ama ana satır yine de her UPDATE'te yeni bir sürüm olarak yazılır; belge sıkıştırılıp satırın içinde kaldıysa, örneğin 1,5 kB'sa, her sayaç güncellemesi o 1,5 kB'ı da kopyalar ve WAL üretir. Böyle bir durumda sayacı ayrı, dar bir tabloya taşırım. Belgeye sık substring ya da kısmi erişim varsa ve iyi sıkışmıyorsa EXTERNAL'ı düşünürüm. Değişikliği pg_column_size, TOAST tablosunun boyutu ve WAL üretimiyle ölçerim."
+</Mulakat>
+
+<Kaynak page="storage-toast.html" label="TOAST" />
+
+<Gezinti id="66.2" />

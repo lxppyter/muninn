@@ -1,0 +1,106 @@
+export const metadata = {
+  title: "pg_ctl",
+  description: "pg_ctl'in 18.3 ve 18.5'te anlatılmayan modları gerçek bir sunucuda: status ve çıkış kodları 3 ve 4, -o ile postgres'e seçenek vermek ve postmaster.opts, restart, reload ve SIGHUP, göreli yolla başlatılan sunucuda başka dizinden restart hatası, bir bekleme sunucusunu promote etmek; -w, -W ve -t.",
+};
+
+<Baslik
+  id="pg_ctl"
+  lead="pg_ctl sunucuyu başlatır, durdurur, yeniden başlatır, ayarları yeniden yükletir ve bir bekleme sunucusunu birincil yapar. Başlatmayı 18.3'te, üç kapatma modunu (smart, fast, immediate) 18.5'te gördük. Bu sayfa diğer modlara ve günlük işte karşına çıkacak ayrıntılara bakıyor."
+/>
+
+<Senaryo>
+**Kitapçı**'nın küçük bir sunucusu var; servis yöneticisi yok, DBA sunucuyu pg_ctl ile elle yönetiyor. Sunucu 5433 portunda çalışacak; yanına bir de bekleme sunucusu kurulacak.
+</Senaryo>
+
+<Komut id="pg_ctl/kur" title="pg_ctl initdb" caption="Çıktı yok. -o'daki seçenekler initdb'ye gitti: trust yerine peer ve scram-sha-256." />
+
+## status
+
+`status`, verilen veri dizininde bir sunucunun çalışıp çalışmadığını kontrol eder. Doküman iki çıkış kodu tanımlar: sunucu çalışmıyorsa **3**, erişilebilir bir veri dizini verilmediyse **4**:
+
+<Komut id="pg_ctl/durum-kapali" title="Sunucu kapalı" />
+
+<Komut id="pg_ctl/durum-yok" title="Veri dizini yok" />
+
+Bu iki kod, izleme betiklerinde "sunucu durdu" ile "yanlış yolu kontrol ediyorum" durumlarını ayırır.
+
+## -o: postgres'e seçenek vermek
+
+`-o`, seçenekleri **doğrudan `postgres` komutuna** geçirir. Burada `-p` portu, `-N` en fazla istemci bağlantı sayısını veriyor. Sunucu çalışırken `status`, doküman deyişiyle PID'i ve sunucunun hangi komut satırı seçenekleriyle çalıştırıldığını gösterir:
+
+<Komut id="pg_ctl/baslat-o" title="-o ile başlatmak" caption="Çalışan sunucuda status 0 döndü. Aynı komut satırı postmaster.opts dosyasında." />
+
+### restart bu seçenekleri hatırlar
+
+`restart` bir `stop` ardından bir `start` çalıştırır. Doküman, `-o` verilmezse `postmaster.opts` içeriğinin seçenek olarak kullanıldığını söyler:
+
+<Komut id="pg_ctl/restart" title="-o olmadan restart" caption="Port yine 5433, max_connections yine 20." />
+
+## reload
+
+`reload` sunucuya bir SIGHUP sinyali gönderir; sunucu ayar dosyalarını yeniden okur. Yeniden başlatma gerektirmeyen ayarlar için sunucuyu durdurmaya gerek kalmaz:
+
+<Komut id="pg_ctl/reload" title="work_mem'i değiştirip reload" caption="Log'da önce SIGHUP, sonra değişen parametre." />
+
+Hangi ayarın yeniden başlatma, hangisinin yalnızca reload gerektirdiğini 19. bölümde gördük; `pg_settings.context` bunu söyler.
+
+<Tuzak>
+**Göreli yolla başlatılan sunucu başka bir dizinden yeniden başlatılamayabilir.** Doküman uyarır: sunucu başlatılırken komut satırında göreli yollar kullanıldıysa, pg_ctl aynı dizinden çalıştırılmadıkça `restart` başarısız olabilir. Nedeni `postmaster.opts`: göreli yol olduğu gibi orada saklanır.
+
+<Komut id="pg_ctl/goreli" title="-D data ile başlat, /tmp'den restart" caption="Sunucu durdu ama başlamadı: /tmp/data diye bir dizin yok." />
+
+En kötü sonuç bu: `restart` ilk yarısını, yani durdurmayı başardı, ikinci yarısında kaldı. Bir bakım penceresinde beklenmedik bir kesinti demek. Betiklerde ve elle çalışırken `-D`'ye her zaman mutlak yol ver.
+</Tuzak>
+
+## promote
+
+`promote`, doküman deyişiyle veri dizinindeki bekleme sunucusuna bekleme modunu bitirip okuma-yazma işlemlerine başlamasını söyler. Önce bir bekleme sunucusu kuralım; `pg_basebackup -R` bağlantı ayarını ve `standby.signal` dosyasını yazar:
+
+<Komut id="pg_ctl/promote" title="Bekleme sunucusunu birincil yapmak" caption="Önce t (kurtarmada), promote'tan sonra f. standby.signal silindi; yeni birincil 2. zaman çizgisinde, eski birincil 1'de." />
+
+Promote edilen sunucu yeni bir zaman çizgisine (timeline) geçer; iki sunucu artık ayrı yollarda. Eski birincili yeniden bekleme sunucusu yapmak `pg_rewind` sayfasının konusu.
+
+## Beklemek: -w, -W, -t
+
+Doküman, `-w`'nun (`--wait`) `start`, `stop`, `restart`, `promote` ve `register` için **varsayılan** olduğunu söyler. Başlatma, PID dosyası sunucunun bağlantı kabul etmeye hazır olduğunu gösterince; kapatma, sunucu PID dosyasını silince tamamlanmış sayılır. `-W` (`--no-wait`) beklemez; doküman bunun eski sürümlerde `stop` dışında varsayılan olduğunu da not eder.
+
+`-t` en fazla kaç saniye bekleneceği. Varsayılan `PGCTLTIMEOUT` ortam değişkeni, o da yoksa **60 saniye**. Süre dolarsa pg_ctl sıfır olmayan bir kodla çıkar; ama doküman, **işlemin arka planda sürüp sonunda başarabileceğini** hatırlatır. Uzun bir kurtarmadan sonra açılan bir sunucuda "pg_ctl start başarısız oldu" demek, sunucunun açılmayacağı anlamına gelmez; log'a bak.
+
+## Diğer modlar
+
+- `logrotate` sunucunun log dosyasını döndürür; harici log döndürme araçlarıyla kullanımı 24.3'te.
+- `kill` bir sürece sinyal gönderir; doküman bunun asıl olarak Microsoft Windows'ta değerli olduğunu söyler.
+- `-l` log'u verilen dosyanın sonuna ekler; dosya yoksa oluşturur ve varsayılan olarak yalnızca küme sahibi okuyabilir. Doküman, `start`'ta `-l` ya da çıktı yönlendirmesi kullanmayı önerir.
+
+## Akılda kalsın
+
+<Ozet>
+- `status` 3: sunucu çalışmıyor; 4: erişilebilir veri dizini yok.
+- `-o` seçenekleri doğrudan postgres'e verir; `postmaster.opts`'ta saklanır ve `restart` onları yeniden kullanır.
+- `reload` SIGHUP gönderir; yeniden başlatma gerektirmeyen ayarlar için yeter.
+- `-D`'ye mutlak yol ver: göreli yolla başlatılan sunucu başka dizinden `restart` edilince durur ve açılmaz.
+- `-w` varsayılan; `-t` varsayılan 60 saniye. Zaman aşımı, işlemin başarısız olduğu anlamına gelmez; log'a bak.
+- `promote` bekleme sunucusunu okuma-yazma yapar; standby.signal silinir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"postgresql.conf'ta bir ayar değiştirdin. Sunucuyu yeniden başlatman gerekir mi?"**
+
+"Ayara bağlı. Önce pg_settings'te context'e bakarım: postmaster ise yeniden başlatma gerekir, sighup ise pg_ctl reload yeter. reload sunucuya SIGHUP gönderir ve ayar dosyaları yeniden okunur; log'da değişen parametreyi görürüm. Gereksiz yere restart yapmam, çünkü bağlantılar kesilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_ctl restart başarısız oldu ve sunucu kapalı kaldı. Nereye bakarsın?"**
+
+"Önce sunucunun log'una: neden açılmadığını orada yazar. Sık bir neden, sunucunun göreli bir veri dizini yoluyla başlatılmış olması: restart, postmaster.opts'taki seçenekleri yeniden kullanır ve göreli yol, pg_ctl'i çalıştırdığım dizine göre çözülür; doküman bu durumda restart'ın başarısız olabileceğini söyler. Bu durumda sunucuyu mutlak yolla start ederim. Ayrıca restart'tan önce yaptığım ayar değişikliğini kontrol ederim; geçersiz bir değer de açılışı durdurur. pg_ctl status'un 3 dönmesi sunucunun kapalı olduğunu, 4 dönmesi yanlış dizine baktığımı gösterir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir failover sırasında pg_ctl promote kullanacaksın. Öncesinde ve sonrasında neye dikkat edersin?"**
+
+"Öncesinde eski birincilin gerçekten durduğundan ya da trafiğinin kesildiğinden emin olurum; iki sunucu birlikte yazmaya başlarsa split-brain olur. Bekleme sunucusunun ne kadar geride olduğuna bakarım, kaybedilecek veriyi bilmek için. promote varsayılan olarak tamamlanmasını bekler; sonra pg_is_in_recovery()'nin false döndüğünü doğrularım. Sonrasında uygulamaları yeni birincile yönlendiririm, diğer replikaları ona bağlarım ve eski birincili doğrudan başlatmam: ayrı bir zaman çizgisine geçti, onu yeniden bekleme sunucusu yapmak için pg_rewind ya da yeni bir pg_basebackup gerekir. Uzun bir kurtarma varsa pg_ctl'in zaman aşımına düşmesinin işlemin başarısız olduğu anlamına gelmediğini de bilirim; doküman işlemin arka planda sürebileceğini söylüyor."
+</Mulakat>
+
+<Kaynak page="app-pg-ctl.html" label="pg_ctl" />
+
+<Gezinti id="pg_ctl" />

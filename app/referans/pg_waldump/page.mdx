@@ -1,0 +1,96 @@
+export const metadata = {
+  title: "pg_waldump",
+  description: "WAL'ı okunur hâle getirmek: bir INSERT ve bir UPDATE'in WAL'a bıraktığı kayıtlar, -R ile tek bir tabloya, -x ile tek bir işleme süzmek, CHECKPOINT'ten sonraki tam sayfa görüntüsü (FPI) ve -z özetiyle WAL'ın nereden büyüdüğünü görmek; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_waldump"
+  lead="WAL'ın ne olduğunu ve neden önce WAL'ın yazıldığını 28.3'te gördük. pg_waldump o kayıtları okunur hâle getirir. Doküman aracı en çok hata ayıklama ve öğrenme için yararlı bulur; WAL'ın neden beklenenden hızlı büyüdüğünü anlamak için de bir DBA'nın elindeki en doğrudan araçtır."
+/>
+
+<Senaryo>
+**Kütüphane**'nin DBA'sı, küçük bir tablodaki birkaç değişikliğin WAL'a tam olarak ne yazdığını görmek istiyor: bir INSERT, bir UPDATE ve bir COMMIT neye benziyor?
+</Senaryo>
+
+<Komut id="pg_waldump/kur" title="Tablo, iki INSERT ve bir UPDATE" caption="Başlangıç ve bitiş LSN'leri dosyalarda; tablonun dosyası base/5/16384." />
+
+pg_waldump veri dizinini okur; doküman, bu yüzden yalnızca sunucuyu kuran kullanıcının çalıştırabileceğini söyler. Okunacak yer `-p` ile verilir (bir dizin ya da bir tar arşivi), aralık `-s` (başlangıç) ve `-e` (bitiş) LSN'leriyle.
+
+## Bir tablonun kayıtları
+
+`-R`, yalnızca verilen ilişkinin bloklarını değiştiren kayıtları gösterir. İlişki, eğik çizgiyle ayrılmış üç sayıyla verilir: tablespace OID'i, veritabanı OID'i ve relfilenode. `base/5/16384` yolu bunu verir: çıktının son satırları gösteriyor: 1663 `pg_default` tablespace'i, 5 `postgres` veritabanı, 16384 dosya:
+
+<Komut id="pg_waldump/tablo" title="-R 1663/5/16384" caption="Okunabilsin diye uzunluk ve LSN sütunlarını sed ile kaldırdık." />
+
+Her satırda kaydı üreten **kaynak yöneticisi** (`rmgr`), işlem numarası (`tx`) ve açıklama var. Okuyalım:
+
+- `INSERT+INIT off: 1`: yeni bir sayfa başlatıldı ve ilk satır 1. konuma yazıldı.
+- `INSERT off: 2`: ikinci satır aynı sayfada 2. konuma. İkisi de 663 numaralı işlemde.
+- `HOT_UPDATE ... old_off: 2 ... new_off: 3`: UPDATE eski satırı silmedi, yeni sürümü 3. konuma yazdı. HOT güncellemede indekse yeni bir kayıt eklenmez.
+
+Bu, 13. bölümde anlattığımız MVCC'nin WAL'daki izi: UPDATE yeni bir satır sürümü yazar.
+
+## Bir işlemin kayıtları
+
+`-x`, yalnızca verilen işlem numarasıyla işaretlenmiş kayıtları gösterir:
+
+<Komut id="pg_waldump/islem" title="-x 664" caption="UPDATE ve COMMIT. COMMIT kaydı zamanı taşır; değişmesin diye maskeledik." />
+
+Bir işlemin COMMIT kaydı WAL'a yazılıp diske ulaştığında işlem kalıcıdır; kurtarma ve replikasyon bu kayda dayanır.
+
+## Tam sayfa görüntüleri
+
+`full_page_writes` açıkken, bir CHECKPOINT'ten sonra bir sayfaya ilk dokunuşta o sayfanın tamamı WAL'a yazılır; yarım yazılmış bir sayfa kurtarmada böyle onarılır (19.5, 28.3). `-w` yalnızca tam sayfa görüntüsü (FPI) içeren kayıtları, `-b` yedek blok ayrıntılarını gösterir:
+
+<Komut id="pg_waldump/fpw" title="CHECKPOINT, UPDATE, -w -b" caption="Sayfanın tam görüntüsü (FPW). 8 kB'lık sayfanın boş kısmı (hole) yazılmadı; kayıt 237 bayt." />
+
+Tam görüntüyü UPDATE kaydının kendisi değil, ondan önce yazılan `FPI_FOR_HINT` kaydı taşıyor. Bu kümede data checksums açık ve 28.2'de gördüğümüz gibi checksum açıkken ipucu bitlerinin (hint bits) değişimi de WAL'a yazılır. UPDATE satırları okurken ipucu bitlerini güncelledi; sayfanın CHECKPOINT'ten sonraki ilk değişikliği bu oldu.
+
+## WAL nereden büyüyor?
+
+`-z` kayıtları tek tek göstermek yerine özet verir: kayıt sayısı, kayıt boyutu ve tam sayfa görüntülerinin boyutu:
+
+<Komut id="pg_waldump/istatistik" title="-z" caption="Tek bir UPDATE: kayıt 90 bayt, ama tam sayfa görüntüsü 188 bayt; toplamın %57'si." />
+
+Gerçek bir sunucuda aynı özet, örneğin bir saatlik WAL üzerinde çalıştırıldığında, WAL'ın çoğunun hangi kaynaktan ve ne kadarının tam sayfa görüntülerinden geldiğini söyler. Tam sayfa görüntüleri ağır basıyorsa checkpoint'lerin çok sık olduğunu düşün (19.5, `checkpoint_timeout` ve `max_wal_size`). `--stats=record` özeti kaynak yöneticisi yerine kayıt türüne göre verir; `-r` belirli kaynak yöneticilerine süzer, `-r list` geçerli adları listeler.
+
+<Tuzak>
+**pg_waldump'ın gördüğü, sunucunun gördüğüyle her zaman aynı değildir.** Doküman üç sınır sayar:
+
+- Sunucu çalışırken **yanlış sonuç verebilir**. Burada zaten yazılmış bir aralığı okuduk; bir olay incelemesinde arşivdeki ya da kopyalanmış segmentleri okumak daha güvenlidir.
+- Yalnızca verilen zaman çizgisi gösterilir (verilmezse varsayılan); diğer zaman çizgilerindeki kayıtlar **yok sayılır**. pg_ctl sayfasındaki promote'tan sonra WAL'ı okurken `-t` ile doğru zaman çizgisini ver.
+- `.partial` uzantılı dosyaları okuyamaz; pg_receivewal'ın yarım bıraktığı segmenti okumak için uzantıyı kaldırmak gerekir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- pg_waldump WAL'ı okunur hâle getirir: her satırda kaynak yöneticisi, işlem numarası ve açıklama.
+- Aralığı `-s` ve `-e` LSN'leriyle, kaynağı `-p` ile ver.
+- `-R tablespace/veritabanı/relfilenode` tek bir ilişki; `pg_relation_filepath()` bu sayıları verir. `-x` tek bir işlem.
+- UPDATE, WAL'da da yeni bir satır sürümüdür; HOT ise indeks için kayıt yazılmaz.
+- CHECKPOINT'ten sonraki ilk dokunuş sayfanın tamamını yazar; `-w` bunları, `-z` bunların payını gösterir.
+- Sunucu çalışırken yanlış sonuç verebilir; tek zaman çizgisi okur; `.partial` dosyaları okumaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_waldump ne işe yarar?"**
+
+"WAL dosyalarındaki kayıtları okunabilir hâlde gösterir: hangi kaynak yöneticisinin (Heap, Btree, Transaction gibi) hangi işlemde ne yaptığını. Bir aralığı LSN'lerle verip bir tabloya ya da bir işleme süzebilirim. Hata ayıklamak ve WAL'ın nasıl çalıştığını öğrenmek için kullanılır; veriyi değiştirmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WAL üretimi bir anda iki katına çıktı. pg_waldump ile nasıl bakarsın?"**
+
+"O zaman aralığına ait segmentleri, tercihen arşivden, pg_waldump -z ile özetlerim. Önce hangi kaynak yöneticisinin baskın olduğuna, sonra tam sayfa görüntülerinin payına bakarım. FPI payı yüksekse checkpoint'ler sıklaşmış olabilir; max_wal_size'a ulaşıldığı için zorlanan checkpoint'lere log'da bakarım. Heap veya Btree baskınsa --stats=record ile kayıt türüne inerim, sonra -R ile hangi tablonun ya da indeksin yazdığını bulurum; relfilenode'u pg_class'ta tabloya çeviririm. Böylece 'WAL arttı' gözleminden 'şu tabloya şu tür yazma arttı' bilgisine gelirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir failover'dan sonra replika ile eski birincil arasındaki farkı WAL'dan incelemen gerekiyor. pg_waldump'ın sınırları neler?"**
+
+"Doküman, yalnızca verilen zaman çizgisinin gösterildiğini, diğerlerindeki kayıtların yok sayıldığını söyler; promote yeni bir zaman çizgisi başlattığı için iki tarafı ayrı ayrı, doğru -t değerleriyle okurum ve ayrılma noktasını timeline history dosyasından alırım. Çalışan bir sunucuda yanlış sonuç verebileceği için segmentlerin kopyaları ya da arşiv üzerinde çalışırım. .partial dosyaları okumaz; pg_receivewal'ın bıraktığı yarım segment varsa bir kopyasında uzantıyı kaldırırım. Sonra -x ile ayrılma noktasından sonra eski birincilde COMMIT edilen işlemleri listeler, -R ile hangi tabloları etkilediklerini çıkarırım. Bu, pg_rewind'ın geri saracağı, yani kaybolacak değişikliklerin listesidir; iş birimine bunu veririm."
+</Mulakat>
+
+<Kaynak page="pgwaldump.html" label="pg_waldump" />
+
+<Gezinti id="pg_waldump" />

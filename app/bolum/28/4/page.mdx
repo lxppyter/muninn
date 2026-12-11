@@ -1,0 +1,82 @@
+export const metadata = {
+  title: "28.4 Asenkron Commit",
+  description: "synchronous_commit = off ile COMMIT'in WAL diske yazılmadan dönmesi: immediate kapanışta kaybolan bir COMMIT, kaybolmayan senkron COMMIT, ayar kapalıyken bile senkron kalan DROP TABLE, SET LOCAL ile işlem başına seçim; veri kaybı ile veri bozulmasının farkı; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="28.4"
+  lead="14.5'te synchronous_commit = off'u hız için dayanıklılıktan vazgeçmenin bir yolu olarak gördük. Bu bölüm riskin kendisini gösteriyor: başarıyla dönmüş bir COMMIT gerçekten kaybolabilir mi? Evet. Ama neyin kaybolduğu, neyin hiç kaybolmadığı kadar önemli."
+/>
+
+<Senaryo>
+**Oyun** stüdyosu oyuncuların skor olaylarını `synchronous_commit = off` ile yazıyor. Geliştirici soruyor: "Sunucu çökerse ne kaybederiz?"
+</Senaryo>
+
+Doküman tanımı: asenkron commit, işlemlerin daha hızlı tamamlanmasını sağlayan bir seçenektir; bedeli, veritabanı çökerse **en son işlemlerin kaybolabilmesidir**. Sunucu, işlemin ürettiği WAL kayıtları diske ulaşmadan başarı döndürür.
+
+<Komut id="28.4/kur" title="Pencereyi büyütmek" caption="Örnek için wal_writer_delay 10 saniye; normalde çok daha kısa." />
+
+## Kaybolan COMMIT
+
+Doküman, istemciye "tamamlandı" denmesi ile işlemin gerçekten kalıcı olması arasında **kısa bir zaman penceresi** olduğunu söyler. WAL yazıcı, yazılmamış WAL'ı her `wal_writer_delay` aralığında diske yazar; doküman, risk penceresinin en fazla **`wal_writer_delay`'in üç katı** olduğunu söyler. Pencereyi büyüttük ve COMMIT'ten hemen sonra sunucuyu immediate kapattık:
+
+<Komut id="28.4/kayip" title="synchronous_commit = off, sonra immediate kapanış" caption="INSERT 0 1 döndü, ama kurtarmadan sonra satır yok." />
+
+Doküman bunu bir uyarı kutusunda açıkça söyler: immediate kapanış bir çökmeyle eşdeğerdir ve diske yazılmamış asenkron commit'leri kaybettirir. Aynı şey varsayılan ayarla:
+
+<Komut id="28.4/senkron" title="synchronous_commit = on, aynı kapanış" caption="COMMIT WAL diske yazılınca döndüğü için satır kurtarmadan sonra yerinde." />
+
+## Kayıp, bozulma değil
+
+Doküman farkı vurgular: asenkron commit'in riski **veri kaybıdır, veri bozulması değil**. Çökmeden sonra kurtarma, diske yazılmış son WAL kaydına kadar ilerler; veritabanı tutarlı bir duruma gelir, yalnızca son birkaç işlem orada değildir. Bu, `fsync = off`'tan çok farklıdır: doküman, onda bir sistem çökmesinin **keyfi derecede kötü bozulmaya** yol açabileceğini söyler. Asenkron commit, performans kazancının çoğunu bu bozulma riski olmadan verir.
+
+Bazı komutlar ayardan bağımsız olarak senkron COMMIT edilir. Doküman örnek olarak `DROP TABLE`'ı ve `PREPARE TRANSACTION` gibi iki aşamalı COMMIT komutlarını verir:
+
+<Komut id="28.4/drop" title="synchronous_commit = off ile DROP TABLE" caption="Aynı immediate kapanış; DROP kalıcı." />
+
+## İşlem başına seçim
+
+Doküman, her işlemin COMMIT modunun **COMMIT başladığı andaki** `synchronous_commit` değerine göre belirlendiğini söyler; ayar her yolla değiştirilebilir. En dar kapsam `SET LOCAL`:
+
+<Komut id="28.4/islem" title="SET LOCAL" caption="Yalnızca bu işlem asenkron; oturum on'a döndü." />
+
+Böylece aynı uygulama, ödemeleri senkron, skor ve tıklama olaylarını asenkron yazabilir. Doküman örneğini de verir: bir banka, bir ATM'nin para verdiğini kaydeden işlemde asenkron commit kullanmaz.
+
+<Tuzak>
+**"Asenkron" iki farklı şey için kullanılır.** Buradaki asenkron commit, yerel diske yazmayı beklememek demektir. 26.2.8'deki asenkron replikasyon ise bekleme sunucusunu beklememek. `synchronous_commit` ikisini de yönetir: `off` yerel diski bile beklemez; `local` yerel diski bekler ama bekleme sunucusunu beklemez; `on`, `remote_write`, `remote_apply` senkron bekleme sunucusu tanımlıysa onu da bekler.
+
+`commit_delay` adı benzese de bambaşkadır: doküman, onun aslında **senkron** bir commit yöntemi olduğunu ve asenkron commit sırasında yok sayıldığını söyler (28.5).
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- `synchronous_commit = off`: COMMIT, WAL diske yazılmadan döner. Çökmede son işlemler kaybolabilir.
+- Risk penceresi en fazla `wal_writer_delay`'in üç katı.
+- Kayıptır, bozulma değil: kurtarma tutarlı bir duruma gelir. `fsync = off` ise bozulma riskidir.
+- immediate kapanış bir çökmedir: diske yazılmamış asenkron commit'ler gider.
+- `DROP TABLE` ve `PREPARE TRANSACTION` her zaman senkron.
+- `SET LOCAL synchronous_commit = off` ile yalnızca kaybı kabul edilebilir işlemleri asenkron yap.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"synchronous_commit = off ne yapar, riski nedir?"**
+
+"COMMIT'in, işlemin WAL kaydı diske yazılmadan başarı döndürmesini sağlar; COMMIT daha hızlı olur. Riski, sunucu çökerse son birkaç işlemin kaybolması: istemci 'tamamlandı' cevabını almış olsa bile. Veritabanı bozulmaz, kurtarma tutarlı bir duruma gelir; yalnızca son işlemler orada olmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"synchronous_commit = off ile fsync = off arasındaki fark nedir?"**
+
+"synchronous_commit = off yalnızca COMMIT'in diske yazılmayı beklemesini kaldırır; WAL sırası ve diske yazma garantisi korunur, bu yüzden çökmede en fazla son birkaç işlem kaybolur ama veritabanı tutarlı kalır. fsync = off ise PostgreSQL'in verinin diske gerçekten yazıldığından emin olmasını tamamen kapatır; işletim sistemi çökerse doküman deyişiyle keyfi derecede kötü bozulma olabilir ve yedekten dönmek gerekebilir. Birincisi işlem başına seçilebilir ve üretimde makul bir araçtır; ikincisini üretimde hiç kullanmam."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yoğun bir olay kayıt sistemi COMMIT'lerde bekliyor. Asenkron commit'i nasıl devreye alırsın?"**
+
+"Önce iş tarafıyla kaybın sınırını netleştiririm: çökmede birkaç yüz milisaniyelik olay kaybı kabul edilebilir mi? Kabul edilebilirse sunucu genelinde değil, ilgili rol ya da işlemler için açarım: ALTER ROLE olay_yazici SET synchronous_commit = off ya da uygulamada SET LOCAL. Ödeme gibi kritik işlemler varsayılan on'da kalır. Risk penceresini wal_writer_delay belirler; doküman en fazla üç katı diyor. Ayrıca immediate kapanışın bir çökme gibi bu işlemleri kaybettirdiğini operasyon ekibine anlatırım; bakımlarda fast kapanış kullanırız. Alternatif olarak, kayıp kabul edilemiyorsa commit_delay ile grup commit'e ya da daha hızlı bir WAL diskine bakarım."
+</Mulakat>
+
+<Kaynak page="wal-async-commit.html" label="Asynchronous Commit" />
+
+<Gezinti id="28.4" />

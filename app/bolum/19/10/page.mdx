@@ -1,0 +1,86 @@
+export const metadata = {
+  title: "19.10 Vacuum Ayarları",
+  description: "Vacuum ayarlarının haritası: autovacuum eşikleri, puan ağırlıkları, maliyet temelli gecikme, dondurma yaşları ve hangisinin yeniden başlatma istediği; tablo başına autovacuum_enabled ile bir tabloyu dışarıda bırakmak ve vacuum_truncate'in geri verdiği sayfalar; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="19.10"
+  lead="Vacuum'un neden gerektiğini, autovacuum'un ne zaman devreye girdiğini ve dondurmayı 24. bölümde gördük. Bu sayfa ayarların kendisine bakıyor: hangileri var, nerede değiştirilir, hangileri tablo başına verilebilir."
+/>
+
+<Senaryo>
+**Hastane**nin DBA'i bir milyon satırlık tahlil tablosu ve küçük tablolar için vacuum ayarlarını gözden geçiriyor.
+</Senaryo>
+
+<Komut id="19.10/kur" title="Hastane kümesi" caption="Örnekte autovacuum başta kapalı; adım adım açacağız." />
+
+## Dört grup
+
+<Komut id="19.10/baglam" title="Vacuum ayarları ve bağlamları" caption="autovacuum burada off, çünkü kurulumda kapattık; varsayılanı on." />
+
+| Grup | Ne yapar | Ayrıntısı |
+|---|---|---|
+| Otomatik vacuum | Autovacuum'un açık olması, işçi sayısı, uyku süresi, eşikler ve ölçek çarpanları, puan ağırlıkları | 24.1.6 |
+| Maliyet temelli gecikme | `vacuum_cost_*`: vacuum'un G/Ç'yi ne kadar yavaşlatarak yapacağı | 24.1.6 |
+| Varsayılan davranış | `vacuum_truncate` | aşağıda |
+| Dondurma | `vacuum_freeze_*`, `vacuum_failsafe_age`, multixact karşılıkları | 24.1.5 |
+
+Bağlam sütunu okunmalı: `autovacuum_freeze_max_age` ve `autovacuum_worker_slots` yeniden başlatma ister; autovacuum ayarlarının geri kalanı reload ile değişir; `vacuum_*` ayarları oturumda bile değiştirilebilir, yani elle çalıştırılan bir VACUUM için `SET vacuum_cost_delay` yapılabilir.
+
+Birkaç ayrıntı:
+
+- Doküman, autovacuum'un çalışması için `track_counts`'un da açık olması gerektiğini söyler (19.9).
+- `autovacuum_max_workers` (varsayılan 3) reload ile değişir ama `autovacuum_worker_slots`'tan büyük bir değer doküman deyişiyle **etkisizdir**; slot sayısı yeniden başlatma ister.
+- `vacuum_cost_delay` varsayılan `0`: doküman, maliyet temelli gecikmenin **elle çalıştırılan VACUUM için kapalı** olduğunu söyler. Autovacuum ise `autovacuum_vacuum_cost_delay` (2 ms) ile yavaşlatılır.
+- `autovacuum_vacuum_cost_limit` varsayılan `-1`, yani `vacuum_cost_limit` (200) kullanılır; doküman, bu değerin çalışan autovacuum işçileri arasında **orantılı olarak paylaştırıldığını** söyler. İşçi sayısını artırmak toplam hızı artırmaz.
+- Doküman `vacuum_freeze_table_age`'in etkili değerinin `autovacuum_freeze_max_age`'in %95'iyle, `vacuum_freeze_min_age`'in yarısıyla sınırlandığını, `vacuum_failsafe_age`'in ise en az %105'ine ayarlandığını söyler: bu ayarlar birbirinden bağımsız değil.
+
+## Tablo başına ayarlar
+
+Doküman, bu ayarların birçoğunun **tablo başına** depolama parametreleriyle geçersiz kılınabileceğini söyler. Ölçek çarpanını tablo başına küçültmeyi 24.1.6'da gördük. `autovacuum_enabled = false` bir tabloyu tamamen dışarıda bırakır:
+
+<Komut id="19.10/kapali" title="randevu'da autovacuum kapalı, tahlil'de açık" caption="İki tabloda da eşik aşıldı; autovacuum yalnızca tahlil'e geldi." />
+
+## vacuum_truncate
+
+VACUUM, tablonun **sonundaki** tamamen boş sayfaları işletim sistemine geri verebilir. Doküman, bunun tabloda `ACCESS EXCLUSIVE` kilit gerektirdiğini söyler; varsayılan `true`. Tablo başına kapatılabilir:
+
+<Komut id="19.10/truncate" title="Aynı silme, iki tablo" caption="kayit 173 sayfaya indi; vacuum_truncate = false olan kayit2 863 sayfada kaldı." />
+
+<Tuzak>
+**Kısa bir kilit bile yoğun bir tabloda sorun olabilir.** Sonu boşalan bir tabloda VACUUM kesme için `ACCESS EXCLUSIVE` kilit ister; bu kilit o tabloya gelen bütün sorguları kısa süre bekletir ve bekleme sunucularında da sorgu iptallerine yol açabilir (26.4'te gördük). Böyle bir tabloda `vacuum_truncate = false` bu kilidi kaldırır; bedeli, sondaki boş sayfaların diske geri verilmemesidir. Sayfalar kaybolmaz: tablo yeni satırlarla onları yeniden kullanır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Autovacuum için `autovacuum` ve `track_counts` açık olmalı.
+- `autovacuum_freeze_max_age` ve `autovacuum_worker_slots` yeniden başlatma, diğer autovacuum ayarları reload ister.
+- `autovacuum_max_workers`, `autovacuum_worker_slots`'tan büyükse etkisizdir.
+- Elle VACUUM'da maliyet gecikmesi varsayılan olarak yok; autovacuum'da 2 ms.
+- Maliyet sınırı işçiler arasında paylaştırılır: daha çok işçi daha hızlı vacuum demek değil.
+- Eşikler, `autovacuum_enabled` ve `vacuum_truncate` tablo başına verilebilir.
+- `vacuum_truncate` boş sayfaları geri verir ama `ACCESS EXCLUSIVE` kilit ister.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tablo için autovacuum'u nasıl kapatırsın, kapatmalı mısın?"**
+
+"ALTER TABLE tablo SET (autovacuum_enabled = false) ile; ayar pg_class.reloptions'ta görünür. Ama genellikle kapatmam: ölü satırlar birikir, tablo şişer, istatistikler eskir. Kapatıyorsam, örneğin büyük bir yükleme sırasında, işi bitince tekrar açar ve elle VACUUM ANALYZE çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Autovacuum yetişemiyor; autovacuum_max_workers'ı 3'ten 10'a çıkaralım mı?"**
+
+"Tek başına yetmez. autovacuum_vacuum_cost_limit varsayılan olarak vacuum_cost_limit'i, yani 200'ü kullanır ve doküman bu sınırın çalışan işçiler arasında paylaştırıldığını söylüyor: 10 işçi aynı toplam bütçeyi paylaşır, her biri daha yavaş çalışır. Asıl ayar autovacuum_vacuum_cost_limit'i artırmak ya da cost_delay'i düşürmek. İşçi sayısını artırmak, çok sayıda tablo aynı anda bekliyorsa anlamlı; o zaman autovacuum_worker_slots'un yeterli olduğunu da kontrol ederim, çünkü onu değiştirmek yeniden başlatma ister."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gece VACUUM sırasında yoğun bir tabloda sorguların kısa süreliğine kilitlendiğini görüyorsun. Neden olabilir?"**
+
+"Büyük olasılıkla VACUUM'un sondaki boş sayfaları geri vermek için aldığı ACCESS EXCLUSIVE kilit; tablonun sonunda toplu silme varsa olur. pg_locks ve log_lock_waits ile doğrularım. Çözüm tablo için vacuum_truncate = false: kilit kalkar, boş sayfalar tabloda kalır ve yeniden kullanılır. Bekleme sunucuları varsa bu kilit WAL ile onlara da gider ve sorgu iptallerine yol açabilir; bu da ayarı kapatmak için ayrı bir neden. Diski gerçekten geri almam gerekirse bunu planlı bir bakım penceresinde yaparım."
+</Mulakat>
+
+<Kaynak page="runtime-config-vacuum.html" label="Vacuuming" />
+
+<Gezinti id="19.10" />

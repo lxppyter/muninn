@@ -1,0 +1,106 @@
+export const metadata = {
+  title: "pg_rewind",
+  description: "Failover'dan sonra eski birincili yeni birincilin bekleme sunucusu yapmak: iki sunucunun zaman çizgilerinin ayrılması, eski birincilin doğrudan bağlanamaması, pg_rewind -n, eksik WAL hatası ve -c ile arşivden almak, -R ile bekleme ayarları; eski birincildeki satışın kaybolması, gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_rewind"
+  lead="Bir failover'dan sonra eski birincil, yeni birincilden ayrı bir yola girmiş olabilir. pg_rewind onu, doküman deyişiyle zaman çizgileri ayrıldıktan sonra aynı kümenin başka bir kopyasıyla eşitler. Tipik kullanımı: eski birincili, yeni birincili izleyen bir bekleme sunucusu olarak yeniden devreye almak."
+/>
+
+<Senaryo>
+**Tiyatro**'nun bilet satışı bir gece bekleme sunucusuna geçirildi. Ama eski birincil tam kapanmamıştı ve o arada bir bilet daha sattı. DBA eski birincili yeni birincilin bekleme sunucusu yapmak istiyor; 2 TB'lık veriyi baştan kopyalamadan.
+</Senaryo>
+
+<Komut id="pg_rewind/kur" title="a birincil, b bekleme sunucusu" caption="İkisi de WAL arşivliyor; a'nın restore_command'ı arşivden okuyor." />
+
+## Ayrılma
+
+<Komut id="pg_rewind/ayrilma" title="b promote edilir, a yazmaya devam eder" caption="İkisinde de A1 ve A2. Sonrası farklı: a'da C9, b'de B1." />
+
+b promote edildiğinde 2. zaman çizgisine geçti (pg_ctl sayfası). a ise 1. zaman çizgisinde yazmaya devam etti. İki küme artık aynı noktadan ayrılmış iki farklı geçmişe sahip.
+
+## Doğrudan bağlanamaz
+
+a'yı olduğu gibi b'nin bekleme sunucusu yapmayı deneyelim:
+
+<Komut id="pg_rewind/dogrudan" title="standby.signal + primary_conninfo" caption="a açılmadı: kendi geçmişi, b'nin 2. zaman çizgisinin ayrıldığı noktayı geçmiş." />
+
+a'nın son checkpoint'i, b'nin ayrıldığı noktadan sonra; a'nın o noktadan sonra yazdıklarını geri almadan b'nin geçmişine katılamaz.
+
+## pg_rewind ne yapar?
+
+Doküman, pg_rewind'ın yeni bir temel yedekten ya da rsync'ten farkını şöyle anlatır: değişmemiş blokları karşılaştırmaz ve kopyalamaz.
+
+- Var olan ilişki dosyalarından **yalnızca değişen bloklar** kopyalanır. Değişen blokları bulmak için hedefin WAL'ını, iki zaman çizgisinin ayrıldığı noktadan önceki son checkpoint'ten başlayarak tarar.
+- Ayrılma noktasından önceki WAL segmentleri kopyalanmaz; sonrakiler tamamen kopyalanır.
+- Yeni ilişki dosyaları, `pg_xact` ve **ayar dosyaları** dahil diğer her şey tamamen kopyalanır.
+
+Sonuç, kaynak veri dizininin bir temel yedeğine benzer. Doküman, veritabanı büyük ve blokların yalnızca küçük bir kısmı farklıysa bunun çok daha hızlı olduğunu söyler.
+
+### Gereksinimler
+
+- Hedef sunucuda `wal_log_hints` açık olmalı **ya da** küme initdb'de data checksums ile oluşturulmuş olmalı (varsayılan). `full_page_writes` de açık olmalı (varsayılan).
+- Hedef, pg_rewind'dan önce **temiz kapatılmalı**. Temiz kapanmamışsa pg_rewind varsayılan olarak onu tek kullanıcı modunda başlatıp kurtarmayı tamamlatır; `--no-ensure-shutdown` bunun yerine hata verir.
+- Kaynak: `--source-server` ile çalışıyor ve bağlantı kabul ediyor olmalı; `--source-pgdata` ile temiz kapatılmış olmalı.
+
+## Önce -n
+
+`-n` (`--dry-run`) hedef dizini değiştirmek dışında her şeyi yapar:
+
+<Komut id="pg_rewind/kuru" title="-n" caption="Ayrılma noktası bulundu, ama hedefin pg_wal'ında o noktanın gerisindeki WAL yok." />
+
+<Tuzak>
+**pg_rewind, hedefin kendi WAL'ına ayrılma noktasına kadar geriye ihtiyaç duyar.** Doküman, hedef kümenin `pg_wal` dizininde ayrılma noktasına kadar uzanan WAL bulmayı beklediğini söyler. Hedef ayrıldıktan sonra uzun süre çalıştıysa eski WAL dosyaları silinmiş, geri dönüştürülmüş olabilir. Burada a ayrıldıktan sonra yalnızca kısa bir süre çalıştı; yine de gereken dosya `pg_wal`'da yoktu.
+
+Doküman iki yol verir: eksik dosyaları arşivden elle kopyalamak ya da `-c` (`--restore-target-wal`) ile hedefin ayarlarındaki `restore_command`'ı kullanmak. Bu yüzden failover yapılan her kümede WAL arşivi ve hedefte çalışan bir `restore_command` tutmak pg_rewind'ı mümkün kılar.
+</Tuzak>
+
+## Geri sarmak
+
+<Komut id="pg_rewind/geri-sar" title="-c -R" caption="a artık b'yi izleyen bir bekleme sunucusu: B1 var, C9 yok." />
+
+`-R` (`--write-recovery-conf`), `standby.signal` oluşturur ve bağlantı ayarlarını `postgresql.auto.conf`'a ekler; `--source-server` ile birlikte kullanılır. a açıldığında doküman deyişiyle arşiv kurtarmasına girdi ve kaynakta, ayrılmadan önceki son checkpoint'ten itibaren üretilen bütün WAL'ı yeniden oynattı.
+
+**C9 gitti.** Eski birincilin ayrılmadan sonra yazdığı her şey geri sarıldı ve pg_rewind bunun için bir uyarı vermedi: çıktıda yalnızca `Done!` var. Kaybı önlemek isteniyorsa o değişiklikleri geri sarmadan **önce**, örneğin pg_waldump sayfasındaki gibi `-x` ile işlemleri bularak ya da a'dan bir dump alarak çıkarmak gerekir.
+
+### Diğer dikkat edilecekler
+
+- **Ayar dosyaları kaynaktan gelir.** pg_rewind onları tamamen kopyaladığı için, doküman hedefi yeniden başlatmadan önce kurtarma ayarlarının düzeltilmesi gerekebileceğini söyler. Geri sardıktan sonra kurtarma yapılandırılmadan başlatılırsa hedef **yeniden ayrılabilir**. `-R` bu yüzden önemli.
+- **Yarıda kalırsa.** Doküman, pg_rewind işlem sırasında başarısız olursa hedefin veri dizininin büyük olasılıkla kurtarılamaz durumda olacağını ve yeni bir temel yedek alınmasını önerir.
+- **Yazılamayan dosyalar.** pg_rewind doğrudan yazamadığı bir dosya bulursa hemen başarısız olur; örneğin iki sunucu salt okunur SSL anahtarlarını aynı yerden kullanıyorsa.
+- Bazı dizinler ve dosyalar kopyalanmaz: `pg_replslot/`, `pg_stat_tmp/`, `pg_subtrans/`, `postmaster.pid`, `postmaster.opts` ve diğerleri.
+- `--source-server` için süper kullanıcı gerekmez: doküman, `pg_ls_dir`, `pg_stat_file` ve `pg_read_binary_file` fonksiyonlarında EXECUTE yetkisi verilmiş bir rolün yeteceğini söyler.
+
+## Akılda kalsın
+
+<Ozet>
+- Failover'dan sonra eski birincil doğrudan bekleme sunucusu olamaz: ayrıldığı noktadan sonra yazdıkları var.
+- pg_rewind yalnızca değişen blokları kopyalar; büyük bir kümede yeni temel yedekten çok daha hızlıdır.
+- Gerekenler: hedefte data checksums ya da `wal_log_hints`, `full_page_writes`, hedef temiz kapatılmış.
+- Hedefin WAL'ı ayrılma noktasına kadar gerekli; yoksa `-c` ile arşivden. Arşiv ve `restore_command` tut.
+- Önce `-n`; sonra `-R` ile bekleme ayarları. Ayar dosyaları kaynaktan gelir.
+- Eski birincilin ayrılmadan sonra yazdıkları kaybolur; gerekiyorsa önce çıkar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_rewind ne için kullanılır?"**
+
+"Failover'dan sonra eski birincili yeni birincilin bekleme sunucusu yapmak için. Eski birincil, yeni birincil promote edildikten sonra da yazmış olabilir; iki sunucunun geçmişi ayrılır ve eski birincil doğrudan bağlanamaz. pg_rewind ayrılmadan sonra değişen blokları kaynaktan kopyalayarak onu kaynağın bir kopyasına çevirir. Hepsini baştan kopyalamaktan çok daha hızlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_rewind 'could not open file ... pg_wal/...' hatası verdi. Ne yaparsın?"**
+
+"pg_rewind, hedefin pg_wal dizininde ayrılma noktasına kadar uzanan WAL'ı bulmayı bekliyor; bu dosyalar silinmiş ya da geri dönüştürülmüş. Arşiv varsa hedefin ayarlarında restore_command'ın doğru olduğunu kontrol eder ve pg_rewind'ı -c ile çalıştırırım; arşivden eksik dosyaları kendisi alır. Ya da dosyaları arşivden hedefin pg_wal'ına elle kopyalarım. Arşiv yoksa geri sarma mümkün değildir, yeni bir pg_basebackup alırım. Her durumda önce -n ile denerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir failover sonrası eski birincili pg_rewind ile geri alacaksın. Süreci nasıl yönetirsin?"**
+
+"Önce eski birincilin tamamen durduğundan ve trafiğinin kesildiğinden emin olurum. Ayrılmadan sonra eski birincilde COMMIT edilen işlemleri, geri sarmadan önce pg_waldump ile ya da bir dump ile çıkarırım; pg_rewind onları uyarı vermeden geri alır, iş birimi o satışları bilmeli. Eski birincili temiz kapatırım, pg_rewind'ı -n ile denerim, WAL eksikse -c ile arşivden aldırırım. Gerçek çalıştırmada -R kullanırım; ayar dosyaları kaynaktan kopyalandığı için açmadan önce postgresql.conf, pg_hba.conf ve bekleme ayarlarını kontrol ederim, yoksa sunucu yeniden ayrılabilir. Açıldıktan sonra pg_is_in_recovery() ve pg_stat_replication ile izlediğini doğrularım. pg_rewind yarıda kalırsa o dizine güvenmem, yeni bir temel yedek alırım. Bunların hepsini olaydan önce prova ederim: wal_log_hints ya da checksums ve arşiv, failover gecesi açılamaz."
+</Mulakat>
+
+<Kaynak page="app-pgrewind.html" label="pg_rewind" />
+
+<Gezinti id="pg_rewind" />

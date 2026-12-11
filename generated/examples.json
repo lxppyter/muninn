@@ -1,6 +1,6 @@
 {
   "version": "19.0 (Debian 19.0-2.pgdg13+1)",
-  "generatedAt": "2026-12-11T00:57:29.070Z",
+  "generatedAt": "2026-12-11T14:51:43.600Z",
   "examples": {
     "10.1/kurulum": {
       "sql": "CREATE TABLE gonderiler (\n  id         bigint PRIMARY KEY,\n  takip      text NOT NULL,\n  posta_kodu text NOT NULL,\n  kg         numeric(6,2) NOT NULL\n);\nINSERT INTO gonderiler\nSELECT g, 'HK-' || g, lpad((g % 81 + 1)::text, 2, '0') || '100', (g % 30) + 0.5\nFROM generate_series(1, 10000) AS g;\nANALYZE gonderiler;\nSELECT * FROM gonderiler WHERE id IN (5, 4242) ORDER BY id;",
@@ -11003,6 +11003,42 @@
       "error": null,
       "notices": []
     },
+    "18.4/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/banka > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/banka/postgresql.conf\necho \"kuruldu\"",
+      "output": "kuruldu",
+      "exitCode": 0
+    },
+    "18.4/hesap": {
+      "kind": "shell",
+      "command": "#? Çalışma zamanında hesaplanan parametreler: sunucuyu başlatmadan, -C ile okunur.\necho \"shared_memory_size (MB): $(postgres -D /srv/banka -C shared_memory_size)\"\necho \"shared_memory_size_in_huge_pages: $(postgres -D /srv/banka -C shared_memory_size_in_huge_pages)\"\necho \"num_os_semaphores: $(postgres -D /srv/banka -C num_os_semaphores)\"\n#? shared_buffers büyüyünce gereken bellek ve huge page sayısı da büyür.\necho \"shared_buffers=1GB ile shared_memory_size (MB): $(postgres -D /srv/banka -C shared_memory_size -c shared_buffers=1GB)\"\necho \"shared_buffers=1GB ile huge page: $(postgres -D /srv/banka -C shared_memory_size_in_huge_pages -c shared_buffers=1GB)\"\n#? Bu makinenin huge page boyutu ve ayrılmış huge page sayısı.\ngrep -E '^(Hugepagesize|HugePages_Total)' /proc/meminfo",
+      "output": "shared_memory_size (MB): 153\nshared_memory_size_in_huge_pages: 77\nnum_os_semaphores: 174\nshared_buffers=1GB ile shared_memory_size (MB): 1089\nshared_buffers=1GB ile huge page: 545\nHugePages_Total:       0\nHugepagesize:       2048 kB",
+      "exitCode": 0
+    },
+    "18.4/bellek-turu": {
+      "kind": "shell",
+      "command": "#? Varsayılanlar, bu sunucunun kendi değerleri.\npg_ctl -D /srv/banka -l /srv/banka.log -w start > /dev/null\npsql -Atc \"SELECT name || ' = ' || setting FROM pg_settings WHERE name IN ('shared_memory_type', 'dynamic_shared_memory_type', 'huge_pages', 'huge_pages_status', 'max_files_per_process', 'restart_after_crash') ORDER BY name\"",
+      "output": "dynamic_shared_memory_type = posix\nhuge_pages = try\nhuge_pages_status = off\nmax_files_per_process = 1000\nrestart_after_crash = on\nshared_memory_type = mmap",
+      "exitCode": 0
+    },
+    "18.4/huge-on": {
+      "kind": "shell",
+      "command": "#? huge_pages = on: yeterli huge page yoksa sunucu başlamaz.\npg_ctl -D /srv/banka -w stop > /dev/null\necho \"huge_pages = on\" >> /srv/banka/postgresql.conf\n: > /srv/banka.log\npg_ctl -D /srv/banka -l /srv/banka.log -w start > /dev/null 2>&1\nst=$?\ngrep -E '^(FATAL|HINT)' /srv/banka.log | sed -E 's/[0-9]+ bytes/N bytes/'\nsed -i '/^huge_pages = on/d' /srv/banka/postgresql.conf\nexit $st",
+      "output": "FATAL:  could not map anonymous shared memory: Cannot allocate memory\nHINT:  This error usually means that PostgreSQL's request for a shared memory segment exceeded available memory, swap space, or huge pages. To reduce the request size (currently N bytes), reduce PostgreSQL's shared memory usage, perhaps by reducing \"shared_buffers\" or \"max_connections\".",
+      "exitCode": 1
+    },
+    "18.4/limit": {
+      "kind": "shell",
+      "command": "#? Süreç başına açık dosya sınırı ve çekirdeğin toplam sınırı.\necho \"ulimit -n: $(ulimit -n)\"\n[ -r /proc/sys/fs/file-max ] && echo \"fs.file-max okunabiliyor\"",
+      "output": "ulimit -n: 1048576\nfs.file-max okunabiliyor",
+      "exitCode": 0
+    },
+    "18.4/oom": {
+      "kind": "shell",
+      "command": "#? OOM killer'ın bir backend'i öldürdüğünü taklit ediyoruz: kill -9.\npg_ctl -D /srv/banka -l /srv/banka.log -w start > /dev/null\npsql -Atc \"SELECT pg_sleep(60)\" > /dev/null 2>&1 &\nsleep 1\nkurban=$(psql -Atc \"SELECT pid FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep%' AND pid <> pg_backend_pid()\")\n: > /srv/banka.log\nkill -9 $kurban\nsleep 3\ngrep -oE '^(LOG|WARNING|DETAIL):  (client backend|terminating any other|all server processes terminated|database system is ready).*' /srv/banka.log | sed -E 's/PID [0-9]+/PID N/'\npsql -Atc \"SELECT 'sunucu yeniden hazır'\"\n#? Postmaster'ın OOM skoru ayarı ve çocuk süreçlerinki.\npm=$(head -1 /srv/banka/postmaster.pid)\necho \"postmaster oom_score_adj: $(cat /proc/$pm/oom_score_adj)\"",
+      "output": "LOG:  client backend (PID N) was terminated by signal 9: Killed\nLOG:  terminating any other active server processes\nLOG:  all server processes terminated; reinitializing\nLOG:  database system is ready to accept connections\nsunucu yeniden hazır\npostmaster oom_score_adj: 0",
+      "exitCode": 0
+    },
     "18.5/kur": {
       "kind": "shell",
       "command": "#? Yeni bir veritabanı kümesi oluşturur: yerel (Unix soketi) bağlantılar için peer, TCP/IP bağlantıları için scram-sha-256 yöntemini pg_hba.conf'a yazar. Çıktısı gizlenir.\ninitdb -D /srv/kargo/data --auth-local=peer --auth-host=scram-sha-256 > /dev/null\n#? AYAR satırına kadar olan iki ayarı postgresql.conf'un sonuna ekler: log önekini kapatır ve sunucunun yalnızca 127.0.0.1 adresini dinlemesini sağlar.\ncat >> /srv/kargo/data/postgresql.conf <<'AYAR'\nlog_line_prefix = ''\nlisten_addresses = '127.0.0.1'\nAYAR\n#? Sunucuyu başlatır; log çıktısı sunucu.log dosyasına yazılır.\npg_ctl -D /srv/kargo/data -l /srv/kargo/sunucu.log start > /dev/null",
@@ -11494,6 +11530,30 @@
       "error": null,
       "notices": []
     },
+    "19.10/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/hastane > /dev/null 2>&1\ncat >> /srv/hastane/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/hastane -l /srv/hastane.log -w start > /dev/null\npsql -qc \"CREATE TABLE tahlil (id int PRIMARY KEY, hasta int, sonuc text)\" -c \"INSERT INTO tahlil SELECT g, g % 9000, 'normal' FROM generate_series(1, 1000000) g\" -c \"CREATE TABLE randevu (id int, gun date)\" -c \"INSERT INTO randevu SELECT g, date '2026-01-01' + g % 30 FROM generate_series(1, 2000) g\" -c \"VACUUM ANALYZE\"\npsql -Atc \"SELECT relname || ': ' || reltuples::bigint || ' satır' FROM pg_class WHERE relname IN ('tahlil', 'randevu') ORDER BY 1\"",
+      "output": "randevu: 2000 satır\ntahlil: 1000000 satır",
+      "exitCode": 0
+    },
+    "19.10/baglam": {
+      "kind": "shell",
+      "command": "#? Vacuum ayarlarının değerleri ve nerede değiştirilebildikleri. Puan ağırlıkları ve maliyet ayarları dahil.\npsql -c \"SELECT name, setting, unit, context FROM pg_settings WHERE category LIKE 'Vacuuming%' ORDER BY category, name\"",
+      "output": "                   name                   |  setting   | unit |  context   \n------------------------------------------+------------+------+------------\n autovacuum                               | off        |      | sighup\n autovacuum_analyze_scale_factor          | 0.1        |      | sighup\n autovacuum_analyze_score_weight          | 1          |      | sighup\n autovacuum_analyze_threshold             | 50         |      | sighup\n autovacuum_freeze_max_age                | 200000000  |      | postmaster\n autovacuum_freeze_score_weight           | 1          |      | sighup\n autovacuum_max_parallel_workers          | 0          |      | sighup\n autovacuum_max_workers                   | 3          |      | sighup\n autovacuum_multixact_freeze_max_age      | 400000000  |      | postmaster\n autovacuum_multixact_freeze_score_weight | 1          |      | sighup\n autovacuum_naptime                       | 60         | s    | sighup\n autovacuum_vacuum_cost_delay             | 2          | ms   | sighup\n autovacuum_vacuum_cost_limit             | -1         |      | sighup\n autovacuum_vacuum_insert_scale_factor    | 0.2        |      | sighup\n autovacuum_vacuum_insert_score_weight    | 1          |      | sighup\n autovacuum_vacuum_insert_threshold       | 1000       |      | sighup\n autovacuum_vacuum_max_threshold          | 100000000  |      | sighup\n autovacuum_vacuum_scale_factor           | 0.2        |      | sighup\n autovacuum_vacuum_score_weight           | 1          |      | sighup\n autovacuum_vacuum_threshold              | 50         |      | sighup\n autovacuum_worker_slots                  | 16         |      | postmaster\n vacuum_cost_delay                        | 0          | ms   | user\n vacuum_cost_limit                        | 200        |      | user\n vacuum_cost_page_dirty                   | 20         |      | user\n vacuum_cost_page_hit                     | 1          |      | user\n vacuum_cost_page_miss                    | 2          |      | user\n vacuum_truncate                          | on         |      | user\n vacuum_failsafe_age                      | 1600000000 |      | user\n vacuum_freeze_min_age                    | 50000000   |      | user\n vacuum_freeze_table_age                  | 150000000  |      | user\n vacuum_max_eager_freeze_failure_rate     | 0.03       |      | user\n vacuum_multixact_failsafe_age            | 1600000000 |      | user\n vacuum_multixact_freeze_min_age          | 5000000    |      | user\n vacuum_multixact_freeze_table_age        | 150000000  |      | user\n(34 rows)",
+      "exitCode": 0
+    },
+    "19.10/kapali": {
+      "kind": "shell",
+      "command": "#? autovacuum_enabled = false yalnızca o tabloyu dışarıda bırakır. Autovacuum'u açıp 3000 satır siliyoruz.\npsql -qc \"ALTER TABLE randevu SET (autovacuum_enabled = false, autovacuum_vacuum_threshold = 10, autovacuum_vacuum_scale_factor = 0)\" -c \"ALTER TABLE tahlil SET (autovacuum_vacuum_threshold = 10, autovacuum_vacuum_scale_factor = 0)\"\npsql -qc \"ALTER SYSTEM SET autovacuum = on\" -c \"ALTER SYSTEM SET autovacuum_naptime = 1\" -c \"SELECT pg_reload_conf()\" > /dev/null\npsql -qc \"DELETE FROM randevu WHERE id <= 1000\" -c \"DELETE FROM tahlil WHERE id <= 2000\"\nfor i in $(seq 1 30); do\n  n=$(psql -Atc \"SELECT autovacuum_count FROM pg_stat_user_tables WHERE relname = 'tahlil'\")\n  [ \"$n\" -gt 0 ] && break; sleep 1\ndone\npsql -c \"SELECT relname, autovacuum_count FROM pg_stat_user_tables WHERE relname IN ('tahlil', 'randevu') ORDER BY 1\"\npsql -qc \"ALTER SYSTEM RESET autovacuum\" -c \"ALTER SYSTEM RESET autovacuum_naptime\" -c \"SELECT pg_reload_conf()\" > /dev/null",
+      "output": " relname | autovacuum_count \n---------+------------------\n randevu |                0\n tahlil  |                1\n(2 rows)",
+      "exitCode": 0
+    },
+    "19.10/truncate": {
+      "kind": "shell",
+      "command": "#? vacuum_truncate: tablonun sonundaki boş sayfaları geri vermek ACCESS EXCLUSIVE kilit ister. Tabloya özel kapatılabilir.\npsql -qc \"CREATE TABLE kayit (id int, not_ text)\" -c \"INSERT INTO kayit SELECT g, repeat('x', 100) FROM generate_series(1, 50000) g\" -c \"CREATE TABLE kayit2 (LIKE kayit) WITH (vacuum_truncate = false)\" -c \"INSERT INTO kayit2 SELECT * FROM kayit\"\npsql -qc \"DELETE FROM kayit WHERE id > 10000\" -c \"DELETE FROM kayit2 WHERE id > 10000\" -c \"VACUUM kayit\" -c \"VACUUM kayit2\"\npsql -c \"SELECT relname, pg_relation_size(oid) / 8192 AS sayfa FROM pg_class WHERE relname IN ('kayit', 'kayit2') ORDER BY 1\"",
+      "output": " relname | sayfa \n---------+-------\n kayit   |   173\n kayit2  |   863\n(2 rows)",
+      "exitCode": 0
+    },
     "19.11/kur": {
       "kind": "shell",
       "command": "#? Yeni bir veritabanı kümesi oluşturur: yerel (Unix soketi) bağlantılar için trust, yani parolasız giriş; TCP/IP bağlantıları için scram-sha-256. Çıktısı ve hataları gizlenir.\ninitdb -D /srv/sayfa/data --auth-local=trust --auth-host=scram-sha-256 > /dev/null 2>&1\n#? postgresql.conf'un sonuna log_line_prefix = '' ekler; log satırları önek (tarih, süreç numarası) olmadan yazılır, örnek çıktıları sade kalır.\necho \"log_line_prefix = ''\" >> /srv/sayfa/data/postgresql.conf\n#? Sunucuyu bu veri diziniyle başlatır; sunucunun kendi log çıktısı -l ile verilen dosyaya yazılır.\npg_ctl -D /srv/sayfa/data -l /srv/sayfa/sunucu.log start > /dev/null\n#? kitaplar tablosunu oluşturur ve bir satır ekler.\npsql -q -c \"CREATE TABLE kitaplar (id int PRIMARY KEY, stok int NOT NULL)\" -c \"INSERT INTO kitaplar VALUES (1, 12)\"\n#? Kurulumun bittiğini gösteren bir mesaj yazar.\necho ok",
@@ -11950,6 +12010,42 @@
       ],
       "error": null,
       "notices": []
+    },
+    "19.2/kur": {
+      "kind": "shell",
+      "command": "#? Deneme kümesi.\ninitdb -D /srv/eczane/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/eczane/data/postgresql.conf\npg_ctl -D /srv/eczane/data -l /srv/eczane/sunucu.log -w start > /dev/null",
+      "output": "",
+      "exitCode": 0
+    },
+    "19.2/konumlar": {
+      "kind": "shell",
+      "command": "#? Varsayılan kurulumda bütün ayar dosyaları veri dizininde.\npsql -Atc \"SELECT name || ' = ' || setting || '  (' || context || ')' FROM pg_settings WHERE category = 'File Locations' ORDER BY name\"",
+      "output": "config_file = /srv/eczane/data/postgresql.conf  (postmaster)\ndata_directory = /srv/eczane/data  (postmaster)\nexternal_pid_file =   (postmaster)\nhba_file = /srv/eczane/data/pg_hba.conf  (postmaster)\nhosts_file = /srv/eczane/data/pg_hosts.conf  (postmaster)\nident_file = /srv/eczane/data/pg_ident.conf  (postmaster)",
+      "exitCode": 0
+    },
+    "19.2/ayri-dizin": {
+      "kind": "shell",
+      "command": "#? Ayar dosyalarını veri dizininin dışına, /srv/eczane/conf'a taşır.\npg_ctl -D /srv/eczane/data -w stop > /dev/null\nmkdir /srv/eczane/conf\nmv /srv/eczane/data/postgresql.conf /srv/eczane/data/pg_hba.conf /srv/eczane/data/pg_ident.conf /srv/eczane/data/pg_hosts.conf /srv/eczane/conf/\n#? Asıl veri dizinini postgresql.conf'a yazar; -D artık ayar dizinini gösterir.\necho \"data_directory = '/srv/eczane/data'\" >> /srv/eczane/conf/postgresql.conf\npg_ctl -D /srv/eczane/conf -l /srv/eczane/sunucu.log -w start > /dev/null\npsql -Atc \"SELECT name || ' = ' || setting FROM pg_settings WHERE name IN ('config_file', 'data_directory', 'hba_file') ORDER BY name\"",
+      "output": "config_file = /srv/eczane/conf/postgresql.conf\ndata_directory = /srv/eczane/data\nhba_file = /srv/eczane/conf/pg_hba.conf",
+      "exitCode": 0
+    },
+    "19.2/include-dir": {
+      "kind": "shell",
+      "command": "#? conf.d dizini: üç dosya, gizli bir dosya ve .conf ile bitmeyen bir not.\nmkdir /srv/eczane/conf/conf.d\necho \"work_mem = '8MB'\"        > /srv/eczane/conf/conf.d/00ortak.conf\necho \"work_mem = '32MB'\"       > /srv/eczane/conf/conf.d/01bellek.conf\necho \"work_mem = '64MB'\"       > /srv/eczane/conf/conf.d/02sunucu.conf\necho \"work_mem = '1GB'\"        > /srv/eczane/conf/conf.d/.eski.conf\necho \"work_mem = '2GB'\"        > /srv/eczane/conf/conf.d/notlar.txt\n#? postgresql.conf'un sonuna ekler; göreli yol postgresql.conf'un dizinine göre.\necho \"include_dir 'conf.d'\" >> /srv/eczane/conf/postgresql.conf\npsql -qAtc \"SELECT pg_reload_conf()\" > /dev/null\nsleep 1\npsql -Atc \"SELECT replace(sourcefile, '/srv/eczane/conf/', '') || ' | ' || setting || ' | ' || applied FROM pg_file_settings WHERE name = 'work_mem' ORDER BY seqno\"\npsql -Atc \"SHOW work_mem\"",
+      "output": "conf.d/00ortak.conf | 8MB | false\nconf.d/01bellek.conf | 32MB | false\nconf.d/02sunucu.conf | 64MB | true\n64MB",
+      "exitCode": 0
+    },
+    "19.2/include-yok": {
+      "kind": "shell",
+      "command": "#? Olmayan bir dosyayı include ile ekler ve yeniden yükletir.\necho \"work_mem = '128MB'\" >> /srv/eczane/conf/postgresql.conf\necho \"include 'sube.conf'\" >> /srv/eczane/conf/postgresql.conf\npsql -qAtc \"SELECT pg_reload_conf()\" > /dev/null\nsleep 1\ngrep -E 'sube.conf|not applied|no changes' /srv/eczane/sunucu.log | tail -2\npsql -Atc \"SHOW work_mem\"",
+      "output": "LOG:  could not open configuration file \"/srv/eczane/conf/sube.conf\": No such file or directory\nLOG:  configuration file \"/srv/eczane/conf/postgresql.conf\" contains errors; no changes were applied\n64MB",
+      "exitCode": 0
+    },
+    "19.2/include-if-exists": {
+      "kind": "shell",
+      "command": "#? Aynı satır include_if_exists ile: dosya yoksa yalnızca log'a yazılır, okuma sürer.\nsed -i \"s/^include 'sube.conf'/include_if_exists 'sube.conf'/\" /srv/eczane/conf/postgresql.conf\npsql -qAtc \"SELECT pg_reload_conf()\" > /dev/null\nsleep 1\ngrep -E 'sube.conf' /srv/eczane/sunucu.log | tail -1\npsql -Atc \"SHOW work_mem\"",
+      "output": "LOG:  skipping missing configuration file \"/srv/eczane/conf/sube.conf\"\n128MB",
+      "exitCode": 0
     },
     "19.3/kur": {
       "kind": "shell",
@@ -12563,6 +12659,36 @@
       "error": null,
       "notices": []
     },
+    "19.6/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/hava/birincil > /dev/null 2>&1\nsed -i \"1i host replication all 127.0.0.1/32 trust\" /srv/hava/birincil/pg_hba.conf\necho \"log_line_prefix = ''\" >> /srv/hava/birincil/postgresql.conf\npg_ctl -D /srv/hava/birincil -l /srv/hava/birincil.log -o \"-p 5433\" -w start > /dev/null\npg_basebackup -h 127.0.0.1 -p 5433 -D /srv/hava/yedek -R\npg_ctl -D /srv/hava/yedek -l /srv/hava/yedek.log -o \"-p 5434\" -w start > /dev/null\nsleep 1\npsql -p 5433 -Atc \"SELECT 'bekleme sunucusu bağlı: ' || count(*) FROM pg_stat_replication\"",
+      "output": "bekleme sunucusu bağlı: 1",
+      "exitCode": 0
+    },
+    "19.6/baglam": {
+      "kind": "shell",
+      "command": "#? Hangisi yeniden başlatma ister (postmaster), hangisi reload ile değişir (sighup)?\npsql -p 5433 -c \"SELECT name, setting, context FROM pg_settings WHERE category LIKE 'Replication%' ORDER BY context, name\"",
+      "output": "                    name                     |         setting         |  context   \n---------------------------------------------+-------------------------+------------\n hot_standby                                 | on                      | postmaster\n max_active_replication_origins              | 10                      | postmaster\n max_logical_replication_workers             | 4                       | postmaster\n max_repack_replication_slots                | 5                       | postmaster\n max_replication_slots                       | 10                      | postmaster\n max_wal_senders                             | 10                      | postmaster\n track_commit_timestamp                      | off                     | postmaster\n hot_standby_feedback                        | off                     | sighup\n idle_replication_slot_timeout               | 0                       | sighup\n max_parallel_apply_workers_per_subscription | 2                       | sighup\n max_slot_wal_keep_size                      | -1                      | sighup\n max_standby_archive_delay                   | 30000                   | sighup\n max_standby_streaming_delay                 | 30000                   | sighup\n max_sync_workers_per_subscription           | 2                       | sighup\n primary_conninfo                            |                         | sighup\n primary_slot_name                           |                         | sighup\n recovery_min_apply_delay                    | 0                       | sighup\n sync_replication_slots                      | off                     | sighup\n synchronized_standby_slots                  |                         | sighup\n synchronous_standby_names                   |                         | sighup\n wal_keep_size                               | 0                       | sighup\n wal_receiver_create_temp_slot               | off                     | sighup\n wal_receiver_status_interval                | 10                      | sighup\n wal_retrieve_retry_interval                 | 5000                    | sighup\n output_plugin_libraries                     | pgoutput, test_decoding | superuser\n wal_receiver_timeout                        | 60000                   | user\n wal_sender_shutdown_timeout                 | -1                      | user\n wal_sender_timeout                          | 60000                   | user\n(28 rows)",
+      "exitCode": 0
+    },
+    "19.6/reload": {
+      "kind": "shell",
+      "command": "#? primary_conninfo reload ile değişir: WAL alıcı süreci kapanıp yeni ayarla yeniden başlar.\neski=$(psql -p 5434 -Atc \"SELECT pid FROM pg_stat_wal_receiver\")\necho \"primary_conninfo = 'host=127.0.0.1 port=5433 application_name=yedek_istanbul'\" >> /srv/hava/yedek/postgresql.auto.conf\npsql -p 5434 -qc \"SELECT pg_reload_conf()\" > /dev/null\nsleep 3\nyeni=$(psql -p 5434 -Atc \"SELECT pid FROM pg_stat_wal_receiver\")\n[ \"$eski\" != \"$yeni\" ] && echo \"WAL alıcı yeni bir süreçle yeniden bağlandı\"\npsql -p 5433 -Atc \"SELECT 'birincilin gördüğü ad: ' || application_name FROM pg_stat_replication\"",
+      "output": "WAL alıcı yeni bir süreçle yeniden bağlandı\nbirincilin gördüğü ad: yedek_istanbul",
+      "exitCode": 0
+    },
+    "19.6/sender": {
+      "kind": "shell",
+      "command": "#? max_wal_senders dolarsa yeni bir replikasyon bağlantısı reddedilir.\npg_ctl -D /srv/hava/birincil -w stop > /dev/null\necho \"max_wal_senders = 1\" >> /srv/hava/birincil/postgresql.conf\npg_ctl -D /srv/hava/birincil -l /srv/hava/birincil.log -o \"-p 5433\" -w start > /dev/null\nsleep 2\npg_basebackup -h 127.0.0.1 -p 5433 -D /srv/hava/ikinci 2>&1\nst=$?\nsed -i '/^max_wal_senders = 1/d' /srv/hava/birincil/postgresql.conf\nexit $st",
+      "output": "pg_basebackup: error: connection to server at \"127.0.0.1\", port 5433 failed: FATAL:  number of requested standby connections exceeds \"max_wal_senders\" (currently 1)\npg_basebackup: removing data directory \"/srv/hava/ikinci\"",
+      "exitCode": 1
+    },
+    "19.6/slot": {
+      "kind": "shell",
+      "command": "#? max_replication_slots, var olan slot sayısının altına inerse sunucu başlamaz.\npsql -p 5433 -qc \"SELECT pg_create_physical_replication_slot('s' || g) FROM generate_series(1, 3) g\" > /dev/null\npg_ctl -D /srv/hava/birincil -w stop > /dev/null\necho \"max_replication_slots = 2\" >> /srv/hava/birincil/postgresql.conf\n: > /srv/hava/birincil.log\npg_ctl -D /srv/hava/birincil -l /srv/hava/birincil.log -o \"-p 5433\" -w start > /dev/null 2>&1\nst=$?\ngrep -E '^(FATAL|HINT)' /srv/hava/birincil.log\nexit $st",
+      "output": "FATAL:  too many replication slots active before shutdown\nHINT:  Increase \"max_replication_slots\" and try again.",
+      "exitCode": 1
+    },
     "19.7/ayarlar": {
       "sql": "SELECT name, setting, unit\nFROM pg_settings\nWHERE name IN ('seq_page_cost', 'random_page_cost', 'cpu_tuple_cost', 'cpu_index_tuple_cost',\n               'cpu_operator_cost', 'effective_cache_size', 'default_statistics_target',\n               'plan_cache_mode', 'jit', 'join_collapse_limit')\nORDER BY name;",
       "results": [
@@ -12999,6 +13125,42 @@
       ],
       "error": null,
       "notices": []
+    },
+    "19.9/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/sinema > /dev/null 2>&1\ncat >> /srv/sinema/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\ntrack_activity_query_size = 100\nCONF\npg_ctl -D /srv/sinema -l /srv/sinema.log -w start > /dev/null\npsql -qc \"CREATE TABLE bilet (id int PRIMARY KEY, seans int, koltuk text, fiyat numeric)\" -c \"INSERT INTO bilet SELECT g, g % 300, 'K' || g % 120, 150 + g % 50 FROM generate_series(1, 200000) g\"\npsql -Atc \"SELECT name || ' = ' || setting FROM pg_settings WHERE name IN ('track_activities', 'track_counts', 'track_io_timing', 'track_wal_io_timing', 'track_functions', 'track_cost_delay_timing', 'stats_fetch_consistency', 'compute_query_id') ORDER BY name\"",
+      "output": "compute_query_id = auto\nstats_fetch_consistency = cache\ntrack_activities = on\ntrack_cost_delay_timing = off\ntrack_counts = on\ntrack_functions = none\ntrack_io_timing = off\ntrack_wal_io_timing = off",
+      "exitCode": 0
+    },
+    "19.9/sorgu-boyu": {
+      "kind": "shell",
+      "command": "#? track_activity_query_size = 100: pg_stat_activity'deki sorgu metni 100 bayttan sonra kesilir.\npsql -Atc \"SELECT pg_sleep(2) /* $(printf 'uzun bir yorum %.0s' $(seq 1 20)) */\" > /dev/null &\nsleep 1\npsql -Atc \"SELECT 'görünen uzunluk: ' || length(query) || ' bayt' FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(2)%'\"\nwait",
+      "output": "görünen uzunluk: 99 bayt",
+      "exitCode": 0
+    },
+    "19.9/io-timing": {
+      "kind": "shell",
+      "command": "#? track_io_timing açıkken EXPLAIN (ANALYZE, BUFFERS) okuma süresini de gösterir. Önbelleği boşaltmak için sunucuyu yeniden başlatıyoruz.\npg_ctl -D /srv/sinema -l /srv/sinema.log -w restart > /dev/null\npsql -At <<'SQL' | grep -E \"Buffers|I/O Timings\" | sed -E 's/read=[0-9]+\\.[0-9]+/read=N/; s/write=[0-9]+\\.[0-9]+/write=N/; s/=[0-9]+/=N/g' | head -2\nSET track_io_timing = on;\nSET max_parallel_workers_per_gather = 0;\nEXPLAIN (ANALYZE, BUFFERS, COSTS OFF) SELECT sum(fiyat) FROM bilet;\nSQL",
+      "output": "  Buffers: shared hit=N read=N dirtied=N written=N\n  I/O Timings: shared read=N write=N",
+      "exitCode": 0
+    },
+    "19.9/fonksiyon": {
+      "kind": "shell",
+      "command": "#? track_functions = none: fonksiyon istatistiği yok. pl: PL/pgSQL fonksiyonları sayılır.\npsql -qc \"CREATE FUNCTION seans_doluluk(s int) RETURNS bigint LANGUAGE plpgsql AS \\$\\$ BEGIN RETURN (SELECT count(*) FROM bilet WHERE seans = s); END \\$\\$\"\npsql -qc \"SELECT seans_doluluk(1)\" > /dev/null\npsql -Atc \"SELECT 'none ile satır: ' || count(*) FROM pg_stat_user_functions\"\npsql -q -c \"SET track_functions = pl\" -c \"SELECT seans_doluluk(g) FROM generate_series(1, 5) g\" > /dev/null\nsleep 1\npsql -Atc \"SELECT 'pl ile: ' || funcname || ', çağrı: ' || calls FROM pg_stat_user_functions\"",
+      "output": "none ile satır: 0\npl ile: seans_doluluk, çağrı: 5",
+      "exitCode": 0
+    },
+    "19.9/tutarlilik": {
+      "kind": "shell",
+      "command": "#? stats_fetch_consistency = cache (varsayılan): bir işlem içinde aynı sayaç ikinci kez okunduğunda önbellekteki değer gelir.\npsql -qc \"INSERT INTO bilet VALUES (200001, 1, 'A1', 200)\"\npsql -Atq <<'SQL'\nBEGIN;\nSELECT 'ilk okuma: ' || n_tup_ins FROM pg_stat_user_tables WHERE relname = 'bilet';\n\\! psql -qc \"INSERT INTO bilet VALUES (200002, 1, 'A2', 200)\"; sleep 1\nSELECT 'cache, ikinci okuma: ' || n_tup_ins FROM pg_stat_user_tables WHERE relname = 'bilet';\nSET stats_fetch_consistency = none;\nSELECT 'none, üçüncü okuma: ' || n_tup_ins FROM pg_stat_user_tables WHERE relname = 'bilet';\nCOMMIT;\nSQL",
+      "output": "ilk okuma: 200001\ncache, ikinci okuma: 200001\nnone, üçüncü okuma: 200002",
+      "exitCode": 0
+    },
+    "19.9/query-id": {
+      "kind": "shell",
+      "command": "#? compute_query_id auto: bir modül istemedikçe kapalı. on yapınca EXPLAIN VERBOSE sorgu kimliğini gösterir.\nfor v in on auto; do\n  n=$(psql -At -c \"SET compute_query_id = $v\" -c \"EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM bilet WHERE id = 5\" | grep -c \"Query Identifier\")\n  echo \"compute_query_id = $v: Query Identifier satırı $n\"\ndone",
+      "output": "compute_query_id = on: Query Identifier satırı 1\ncompute_query_id = auto: Query Identifier satırı 0",
+      "exitCode": 0
     },
     "20.1/kur": {
       "kind": "shell",
@@ -15455,6 +15617,54 @@
       "kind": "shell",
       "command": "#? Sunucuyu başlatır; açılışta WAL'dan kurtarma (redo) yapılır.\npg_ctl -D /srv/cuzdan/data -l /srv/cuzdan/sunucu.log start -w > /dev/null\n#? Logda düzgün kapanmadığının tespit edildiği, redo'nun başladığı ve bittiği ve sunucunun hazır olduğu satırları gösterir.\ngrep -E 'not properly shut down|redo starts|redo done|ready to accept' /srv/cuzdan/sunucu.log | tail -4 | sed 's/ system usage.*//'\n#? Bakiyeleri gösterir; commit edilen transferler yerinde, commit edilmeyen işlem yoktur.\npsql -d cuzdan -c \"SELECT ad, bakiye FROM hesaplar ORDER BY ad\"",
       "output": "LOG:  database system was not properly shut down; automatic recovery in progress\nLOG:  redo starts at 0/0175F280\nLOG:  redo done at 0/01BB2200\nLOG:  database system is ready to accept connections\n   ad   | bakiye \n--------+--------\n Ayşe   |    800\n Mehmet |    650\n(2 rows)",
+      "exitCode": 0
+    },
+    "28.4/kur": {
+      "kind": "shell",
+      "command": "#? wal_writer_delay'i 10 saniyeye çıkarıyoruz: risk penceresi büyüsün, görebilelim.\ninitdb -D /srv/oyun > /dev/null 2>&1\ncat >> /srv/oyun/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nwal_writer_delay = 10s\nautovacuum = off\nCONF\npg_ctl -D /srv/oyun -l /srv/oyun.log -w start > /dev/null\npsql -qc \"CREATE TABLE skor (oyuncu text, puan int)\" -c \"CREATE TABLE gecici (id int)\" -c \"CHECKPOINT\"\npsql -Atc \"SELECT 'wal_writer_delay = ' || current_setting('wal_writer_delay')\"",
+      "output": "wal_writer_delay = 10s",
+      "exitCode": 0
+    },
+    "28.4/kayip": {
+      "kind": "shell",
+      "command": "#? Asenkron COMMIT başarı döndü; WAL diske yazılmadan sunucu immediate kapandı.\npsql -c \"SET synchronous_commit = off\" -c \"INSERT INTO skor VALUES ('kartal', 900)\"\npg_ctl -D /srv/oyun -m immediate -w stop > /dev/null\npg_ctl -D /srv/oyun -l /srv/oyun.log -w start > /dev/null\npsql -Atc \"SELECT 'kurtarmadan sonra skor: ' || count(*) || ' satır' FROM skor\"",
+      "output": "SET\nINSERT 0 1\nkurtarmadan sonra skor: 0 satır",
+      "exitCode": 0
+    },
+    "28.4/senkron": {
+      "kind": "shell",
+      "command": "#? Aynı durum, varsayılan synchronous_commit = on: COMMIT WAL diske yazılınca döner.\npsql -c \"INSERT INTO skor VALUES ('kartal', 900)\"\npg_ctl -D /srv/oyun -m immediate -w stop > /dev/null\npg_ctl -D /srv/oyun -l /srv/oyun.log -w start > /dev/null\npsql -Atc \"SELECT 'kurtarmadan sonra skor: ' || count(*) || ' satır' FROM skor\"",
+      "output": "INSERT 0 1\nkurtarmadan sonra skor: 1 satır",
+      "exitCode": 0
+    },
+    "28.4/drop": {
+      "kind": "shell",
+      "command": "#? DROP TABLE, synchronous_commit = off olsa bile senkron COMMIT edilir.\npsql -c \"SET synchronous_commit = off\" -c \"DROP TABLE gecici\"\npg_ctl -D /srv/oyun -m immediate -w stop > /dev/null\npg_ctl -D /srv/oyun -l /srv/oyun.log -w start > /dev/null\npsql -Atc \"SELECT 'gecici tablosu: ' || coalesce(to_regclass('gecici')::text, 'yok')\"",
+      "output": "SET\nDROP TABLE\ngecici tablosu: yok",
+      "exitCode": 0
+    },
+    "28.4/islem": {
+      "kind": "shell",
+      "command": "#? İşlem başına: SET LOCAL yalnızca o işlemin COMMIT'ini asenkron yapar.\npsql -At <<'SQL'\nBEGIN;\nSET LOCAL synchronous_commit = off;\nINSERT INTO skor VALUES ('serce', 120);\nSELECT 'işlem içinde: ' || current_setting('synchronous_commit');\nCOMMIT;\nSELECT 'işlemden sonra: ' || current_setting('synchronous_commit');\nSQL",
+      "output": "BEGIN\nSET\nINSERT 0 1\nişlem içinde: off\nCOMMIT\nişlemden sonra: on",
+      "exitCode": 0
+    },
+    "28.5/kur": {
+      "kind": "shell",
+      "command": "#? max_wal_size bilerek küçük: 64 MB. min_wal_size 32 MB.\ninitdb -D /srv/lojistik > /dev/null 2>&1\nsed -i \"1i host replication all 127.0.0.1/32 trust\" /srv/lojistik/pg_hba.conf\ncat >> /srv/lojistik/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nmax_wal_size = 64MB\nmin_wal_size = 32MB\nautovacuum = off\nCONF\npg_ctl -D /srv/lojistik -l /srv/lojistik.log -o \"-p 5433\" -w start > /dev/null\npsql -p 5433 -qc \"CREATE TABLE sevkiyat (id int, rota text, agirlik numeric)\" -c \"CHECKPOINT\"\necho \"pg_wal'daki segment dosyası: $(ls /srv/lojistik/pg_wal | grep -c '^[0-9A-F]\\{24\\}$')\"",
+      "output": "pg_wal'daki segment dosyası: 1",
+      "exitCode": 0
+    },
+    "28.5/asim": {
+      "kind": "shell",
+      "command": "#? Tek bir büyük COPY: yük sırasında pg_wal, max_wal_size'ı aşar. Bitince checkpoint fazlayı siler.\npsql -p 5433 -qc \"INSERT INTO sevkiyat SELECT g, 'rota-' || g % 50, g % 900 FROM generate_series(1, 3000000) g\" &\nenbuyuk=0\nwhile kill -0 $! 2>/dev/null; do\n  n=$(du -sm /srv/lojistik/pg_wal | cut -f1); [ \"$n\" -gt \"$enbuyuk\" ] && enbuyuk=$n; sleep 0.2\ndone\n[ \"$enbuyuk\" -gt 64 ] && echo \"yük sırasında pg_wal 64 MB'ı aştı\"\npsql -p 5433 -qc \"CHECKPOINT\" -c \"CHECKPOINT\"\nn=$(du -sm /srv/lojistik/pg_wal | cut -f1)\n[ \"$n\" -le 80 ] && echo \"iki checkpoint'ten sonra pg_wal yeniden sınırın altında\"\ngrep -m1 -A1 \"checkpoints are occurring too frequently\" /srv/lojistik.log | sed -E 's/\\([0-9]+ seconds? apart\\)/(N seconds apart)/'",
+      "output": "yük sırasında pg_wal 64 MB'ı aştı\niki checkpoint'ten sonra pg_wal yeniden sınırın altında\nLOG:  checkpoints are occurring too frequently (N seconds apart)\nHINT:  Consider increasing the configuration parameter \"max_wal_size\".",
+      "exitCode": 0
+    },
+    "28.5/restartpoint": {
+      "kind": "shell",
+      "command": "#? Bekleme sunucusu checkpoint yapmaz, restartpoint yapar; yalnızca birincilin checkpoint kayıtlarında.\npg_basebackup -h 127.0.0.1 -p 5433 -D /srv/lojistik-yedek -R\npg_ctl -D /srv/lojistik-yedek -l /srv/lojistik-yedek.log -o \"-p 5434\" -w start > /dev/null\nsleep 1\npsql -p 5434 -Atc \"SELECT pg_stat_reset_shared('checkpointer')\" > /dev/null\npsql -p 5434 -qc \"CHECKPOINT\"\npsql -p 5434 -Atc \"SELECT 'birincilde yeni checkpoint yokken: done=' || restartpoints_done FROM pg_stat_checkpointer\"\npsql -p 5433 -qc \"INSERT INTO sevkiyat VALUES (0, 'x', 1)\" -c \"CHECKPOINT\"\nsleep 2\npsql -p 5434 -qc \"CHECKPOINT\"\npsql -p 5434 -Atc \"SELECT 'birincilde checkpoint''ten sonra: done=' || restartpoints_done FROM pg_stat_checkpointer\"",
+      "output": "birincilde yeni checkpoint yokken: done=0\nbirincilde checkpoint'ten sonra: done=1",
       "exitCode": 0
     },
     "28.6/kur": {
@@ -42639,6 +42849,162 @@
       "error": null,
       "notices": []
     },
+    "66.1/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/belediye > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/belediye/postgresql.conf\npg_ctl -D /srv/belediye -l /srv/belediye.log -w start > /dev/null\npsql -qc \"CREATE DATABASE imar\"\npsql -d imar -qc \"CREATE TABLE ruhsat (id int PRIMARY KEY, ada int, parsel int, aciklama text)\" -c \"INSERT INTO ruhsat SELECT g, g % 400, g % 90, 'ruhsat ' || g FROM generate_series(1, 100000) g\" -c \"VACUUM ruhsat\"\necho kuruldu",
+      "output": "kuruldu",
+      "exitCode": 0
+    },
+    "66.1/pgdata": {
+      "kind": "shell",
+      "command": "#? Veri dizininin içi. Yapılandırma dosyaları da burada.\nls /srv/belediye",
+      "output": "PG_VERSION\nbase\nglobal\npg_commit_ts\npg_dynshmem\npg_hba.conf\npg_hosts.conf\npg_ident.conf\npg_logical\npg_multixact\npg_notify\npg_replslot\npg_serial\npg_snapshots\npg_stat\npg_stat_tmp\npg_subtrans\npg_tblspc\npg_twophase\npg_wal\npg_xact\npostgresql.auto.conf\npostgresql.conf\npostmaster.opts\npostmaster.pid",
+      "exitCode": 0
+    },
+    "66.1/veritabani": {
+      "kind": "shell",
+      "command": "#? base altında her veritabanı için, veritabanının OID'iyle adlandırılmış bir dizin.\npsql -Atc \"SELECT datname || ' → base/' || oid FROM pg_database ORDER BY oid\"\nls /srv/belediye/base",
+      "output": "template1 → base/1\ntemplate0 → base/4\npostgres → base/5\nimar → base/16384\n1\n16384\n4\n5",
+      "exitCode": 0
+    },
+    "66.1/tablo": {
+      "kind": "shell",
+      "command": "#? Tablonun dosyası: pg_relation_filepath. OID ile relfilenode başta aynı.\npsql -d imar -Atc \"SELECT 'oid: ' || oid || ', relfilenode: ' || relfilenode FROM pg_class WHERE relname = 'ruhsat'\"\nyol=$(psql -d imar -Atc \"SELECT pg_relation_filepath('ruhsat')\")\necho \"dosya: $yol\"\n#? Ana dosya, boş alan haritası (_fsm) ve görünürlük haritası (_vm).\nls /srv/belediye/$yol* | sed 's|.*/||'",
+      "output": "oid: 16385, relfilenode: 16385\ndosya: base/16384/16385\n16385\n16385_fsm\n16385_vm",
+      "exitCode": 0
+    },
+    "66.1/truncate": {
+      "kind": "shell",
+      "command": "#? TRUNCATE yeni bir dosya oluşturur: OID aynı, relfilenode değişti.\npsql -d imar -qc \"TRUNCATE ruhsat\"\npsql -d imar -Atc \"SELECT 'oid: ' || oid || ', relfilenode: ' || relfilenode || ', aynı mı: ' || (oid = relfilenode) FROM pg_class WHERE relname = 'ruhsat'\"",
+      "output": "oid: 16385, relfilenode: 16393, aynı mı: false",
+      "exitCode": 0
+    },
+    "66.1/katalog": {
+      "kind": "shell",
+      "command": "#? Bazı katalog tablolarında relfilenode 0: gerçek dosya için pg_relation_filenode.\npsql -Atc \"SELECT relname || ': relfilenode=' || relfilenode || ', pg_relation_filenode=' || pg_relation_filenode(oid) FROM pg_class WHERE relname = 'pg_class'\" | sed -E 's/pg_relation_filenode=[0-9]+/pg_relation_filenode=N/'\npsql -Atc \"SELECT 'pg_database dosyası: ' || pg_relation_filepath('pg_database')\"",
+      "output": "pg_class: relfilenode=0, pg_relation_filenode=N\npg_database dosyası: global/1262",
+      "exitCode": 0
+    },
+    "66.1/segment": {
+      "kind": "shell",
+      "command": "#? 1 GB'ı aşan bir tablo segmentlere bölünür: dosya, dosya.1, ...\npsql -d imar -qc \"CREATE TABLE arsiv AS SELECT g AS id, repeat('x', 900) AS belge FROM generate_series(1, 1250000) g\"\nyol=$(psql -d imar -Atc \"SELECT pg_relation_filepath('arsiv')\")\nls /srv/belediye/$yol* | sed 's|.*/[0-9]*|<relfilenode>|'\npsql -d imar -Atc \"SELECT 'toplam: ' || pg_size_pretty(pg_relation_size('arsiv'))\"",
+      "output": "<relfilenode>\n<relfilenode>.1\ntoplam: 1221 MB",
+      "exitCode": 0
+    },
+    "66.2/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/dergi > /dev/null 2>&1\ncat >> /srv/dergi/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/dergi -l /srv/dergi.log -w start > /dev/null\npsql -qc \"CREATE TABLE makale (id int PRIMARY KEY, baslik text, metin text, okunma int DEFAULT 0)\"\n#? Sıkıştırılamayan rastgele metin üretmek için bir yardımcı.\npsql -qc \"CREATE FUNCTION rastgele(n int) RETURNS text LANGUAGE sql AS \\$\\$ SELECT string_agg(md5(g::text || n), '') FROM generate_series(1, n / 32) g \\$\\$\"\npsql -Atc \"SELECT 'TOAST tablosu: ' || reltoastrelid::regclass FROM pg_class WHERE relname = 'makale'\" | sed -E 's/pg_toast_[0-9]+/pg_toast_<oid>/'",
+      "output": "TOAST tablosu: pg_toast.pg_toast_<oid>",
+      "exitCode": 0
+    },
+    "66.2/uc-deger": {
+      "kind": "shell",
+      "command": "#? Üç makale: kısa metin, 100 kB tekrar eden (sıkışır) metin, 100 kB rastgele metin.\npsql -qc \"INSERT INTO makale (id, baslik, metin) VALUES (1, 'kısa', 'Kısa bir haber.'), (2, 'tekrar', repeat('dergi ', 17000)), (3, 'rastgele', rastgele(100000))\"\npsql -c \"SELECT id, baslik, length(metin) AS karakter, pg_column_size(metin) AS saklanan_bayt, pg_column_compression(metin) AS sikistirma FROM makale ORDER BY id\"\npsql -c \"SHOW default_toast_compression\"",
+      "output": " id |  baslik  | karakter | saklanan_bayt | sikistirma \n----+----------+----------+---------------+------------\n  1 | kısa     |       15 |            17 | \n  2 | tekrar   |   102000 |           423 | lz4\n  3 | rastgele |   100000 |        100000 | \n(3 rows)\n\n default_toast_compression \n---------------------------\n lz4\n(1 row)",
+      "exitCode": 0
+    },
+    "66.2/parca": {
+      "kind": "shell",
+      "command": "#? Rastgele metin satırın dışına, TOAST tablosuna parçalar hâlinde gitti.\nt=$(psql -Atc \"SELECT reltoastrelid::regclass FROM pg_class WHERE relname = 'makale'\")\npsql -c \"SELECT count(DISTINCT chunk_id) AS deger, count(*) AS parca, max(length(chunk_data)) AS en_buyuk_parca FROM $t\"\npsql -Atc \"SELECT 'ana tablo: ' || pg_relation_size('makale') / 8192 || ' sayfa, TOAST: ' || pg_relation_size(reltoastrelid) / 8192 || ' sayfa' FROM pg_class WHERE relname = 'makale'\"",
+      "output": " deger | parca | en_buyuk_parca \n-------+-------+----------------\n     1 |    51 |           1996\n(1 row)\n\nana tablo: 1 sayfa, TOAST: 13 sayfa",
+      "exitCode": 0
+    },
+    "66.2/update": {
+      "kind": "shell",
+      "command": "#? Okunma sayısını güncellemek: TOAST'taki büyük değer kopyalanmaz, TOAST tablosu büyümez.\nboyut() { psql -Atc \"SELECT pg_relation_size(reltoastrelid) / 8192 FROM pg_class WHERE relname = 'makale'\"; }\necho \"başta TOAST: $(boyut) sayfa\"\npsql -qc \"UPDATE makale SET okunma = okunma + 1 WHERE id = 3\"\necho \"okunma güncellenince: $(boyut) sayfa\"\n#? Metni değiştirmek değeri yeniden yazar: eski sürüm VACUUM'a kadar yerinde, yeni parçalar eklenir.\npsql -qc \"UPDATE makale SET metin = metin || '.' WHERE id = 3\"\necho \"metin güncellenince: $(boyut) sayfa\"",
+      "output": "başta TOAST: 13 sayfa\nokunma güncellenince: 13 sayfa\nmetin güncellenince: 26 sayfa",
+      "exitCode": 0
+    },
+    "66.2/storage": {
+      "kind": "shell",
+      "command": "#? SET STORAGE EXTERNAL: sıkıştırma yok, yalnızca satır dışına taşıma.\npsql -qc \"CREATE TABLE makale2 (id int, metin text)\" -c \"ALTER TABLE makale2 ALTER COLUMN metin SET STORAGE EXTERNAL\" -c \"INSERT INTO makale2 VALUES (2, repeat('dergi ', 17000))\"\npsql -c \"SELECT 'EXTENDED' AS strateji, pg_column_size(metin) AS saklanan_bayt FROM makale WHERE id = 2 UNION ALL SELECT 'EXTERNAL', pg_column_size(metin) FROM makale2\"\npsql -c \"SELECT attname, attstorage FROM pg_attribute WHERE attrelid = 'makale2'::regclass AND attnum > 0 ORDER BY attnum\"",
+      "output": " strateji | saklanan_bayt \n----------+---------------\n EXTENDED |           423\n EXTERNAL |        102000\n(2 rows)\n\n attname | attstorage \n---------+------------\n id      | p\n metin   | e\n(2 rows)",
+      "exitCode": 0
+    },
+    "66.3/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/depo > /dev/null 2>&1\ncat >> /srv/depo/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/depo -l /srv/depo.log -w start > /dev/null\npsql -qc \"CREATE EXTENSION pg_freespacemap\" -c \"CREATE TABLE stok (id int PRIMARY KEY, raf text, adet int)\" -c \"INSERT INTO stok SELECT g, 'R' || g % 40, g % 100 FROM generate_series(1, 2000) g\" -c \"VACUUM stok\"\npsql -Atc \"SELECT 'stok: ' || pg_relation_size('stok') / 8192 || ' sayfa'\"",
+      "output": "stok: 11 sayfa",
+      "exitCode": 0
+    },
+    "66.3/dolu": {
+      "kind": "shell",
+      "command": "#? pg_freespace: her sayfa için haritada kayıtlı boş alan. Dolu sayfalar.\npsql -c \"SELECT blkno, avail FROM pg_freespace('stok') ORDER BY blkno LIMIT 4\"",
+      "output": " blkno | avail \n-------+-------\n     0 |     0\n     1 |     0\n     2 |     0\n     3 |     0\n(4 rows)",
+      "exitCode": 0
+    },
+    "66.3/sil": {
+      "kind": "shell",
+      "command": "#? İlk 600 kaydı siliyoruz. Harita henüz bilmiyor: ölü satırlar hâlâ yer kaplıyor.\npsql -qc \"DELETE FROM stok WHERE id <= 600\"\npsql -c \"SELECT blkno, avail FROM pg_freespace('stok') ORDER BY blkno LIMIT 4\"\n#? VACUUM ölü satırları temizledi ve haritayı güncelledi.\npsql -qc \"VACUUM stok\"\npsql -c \"SELECT blkno, avail FROM pg_freespace('stok') ORDER BY blkno LIMIT 4\"",
+      "output": " blkno | avail \n-------+-------\n     0 |     0\n     1 |     0\n     2 |     0\n     3 |     0\n(4 rows)\n\n blkno | avail \n-------+-------\n     0 |  8160\n     1 |  8160\n     2 |  8160\n     3 |  1824\n(4 rows)",
+      "exitCode": 0
+    },
+    "66.3/yeniden": {
+      "kind": "shell",
+      "command": "#? Yeni kayıtlar boş yeri haritadan buldu: tablo büyümedi, ilk sayfalar doldu.\npsql -qc \"INSERT INTO stok SELECT g, 'R1', 1 FROM generate_series(3001, 3500) g\"\npsql -Atc \"SELECT 'stok: ' || pg_relation_size('stok') / 8192 || ' sayfa'\"\npsql -Atc \"SELECT 'yeni kayıtların sayfaları: ' || string_agg(DISTINCT (ctid::text::point)[0]::int::text, ', ') FROM stok WHERE id > 3000\"",
+      "output": "stok: 11 sayfa\nyeni kayıtların sayfaları: 0, 1, 2",
+      "exitCode": 0
+    },
+    "66.3/hash": {
+      "kind": "shell",
+      "command": "#? Tablonun ve B-tree indeksinin _fsm dosyası var; hash indeksin yok. Haritayı VACUUM oluşturur.\npsql -qc \"CREATE INDEX stok_id_hash ON stok USING hash (id)\" -c \"DELETE FROM stok WHERE id BETWEEN 601 AND 1800\" -c \"VACUUM stok\" -c \"VACUUM stok\"\nfor i in stok stok_pkey stok_id_hash; do\n  y=$(psql -Atc \"SELECT pg_relation_filepath('$i')\")\n  [ -e /srv/depo/${y}_fsm ] && echo \"$i: _fsm var\" || echo \"$i: _fsm yok\"\ndone",
+      "output": "stok: _fsm var\nstok_pkey: _fsm var\nstok_id_hash: _fsm yok",
+      "exitCode": 0
+    },
+    "66.6/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/uye > /dev/null 2>&1\ncat >> /srv/uye/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/uye -l /srv/uye.log -w start > /dev/null\npsql -qc \"CREATE EXTENSION pageinspect\" -c \"CREATE TABLE uye (id int, ad text, telefon text)\" -c \"INSERT INTO uye VALUES (1, 'Elif', '555 0101'), (2, 'Can', NULL), (3, 'Deniz', '555 0303')\"\npsql -Atc \"SHOW block_size\"",
+      "output": "8192",
+      "exitCode": 0
+    },
+    "66.6/baslik": {
+      "kind": "shell",
+      "command": "#? Sayfa başlığı (24 bayt). lower: satır işaretçilerinin sonu, upper: satırların başı. Aradaki boş alan.\npsql -c \"SELECT lower, upper, special, pagesize, version, upper - lower AS bos FROM page_header(get_raw_page('uye', 0))\"",
+      "output": " lower | upper | special | pagesize | version | bos  \n-------+-------+---------+----------+---------+------\n    36 |  8064 |    8192 |     8192 |       4 | 8028\n(1 row)",
+      "exitCode": 0
+    },
+    "66.6/isaretci": {
+      "kind": "shell",
+      "command": "#? Satır işaretçileri (4'er bayt): her satırın sayfadaki yeri ve uzunluğu. Satırlar sayfanın sonundan geriye doğru yazılır.\npsql -c \"SELECT lp, lp_off, lp_len, t_xmin::text::int > 0 AS xmin_var, t_xmax, t_ctid, t_hoff, t_bits FROM heap_page_items(get_raw_page('uye', 0))\"",
+      "output": " lp | lp_off | lp_len | xmin_var | t_xmax | t_ctid | t_hoff |  t_bits  \n----+--------+--------+----------+--------+--------+--------+----------\n  1 |   8144 |     42 | t        |      0 | (0,1)  |     24 | \n  2 |   8112 |     32 | t        |      0 | (0,2)  |     24 | 11000000\n  3 |   8064 |     43 | t        |      0 | (0,3)  |     24 | \n(3 rows)",
+      "exitCode": 0
+    },
+    "66.6/yeni-satir": {
+      "kind": "shell",
+      "command": "#? Bir satır daha: lower 4 bayt arttı, upper satırın boyu kadar azaldı.\npsql -qc \"INSERT INTO uye VALUES (4, 'Ayşe', '555 0404')\"\npsql -c \"SELECT lower, upper, upper - lower AS bos FROM page_header(get_raw_page('uye', 0))\"",
+      "output": " lower | upper | bos  \n-------+-------+------\n    40 |  8016 | 7976\n(1 row)",
+      "exitCode": 0
+    },
+    "66.7/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/sensor > /dev/null 2>&1\ncat >> /srv/sensor/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/sensor -l /srv/sensor.log -w start > /dev/null\npsql -qc \"CREATE EXTENSION pageinspect\" -c \"CREATE TABLE kat (id int PRIMARY KEY, ad text, bos_yer int, guncelleme timestamptz, notlar text) WITH (fillfactor = 70)\" -c \"ALTER TABLE kat ALTER COLUMN notlar SET STORAGE PLAIN\" -c \"INSERT INTO kat SELECT g, 'kat ' || g, 50, '2026-12-11 08:00', repeat('n', 600) FROM generate_series(1, 5) g\" -c \"CREATE INDEX kat_guncelleme_brin ON kat USING brin (guncelleme)\"\necho kuruldu",
+      "output": "kuruldu",
+      "exitCode": 0
+    },
+    "66.7/hot": {
+      "kind": "shell",
+      "command": "#? bos_yer hiçbir indekste yok: HOT. Yeni sürüm aynı sayfada; t_ctid eskiden yeniye işaret ediyor.\npsql -qc \"UPDATE kat SET bos_yer = 49 WHERE id = 1\"\npsql -c \"SELECT lp, lp_flags, t_ctid, (t_infomask2 & 16384) > 0 AS hot_guncellendi, (t_infomask2 & 32768) > 0 AS yalniz_heap FROM heap_page_items(get_raw_page('kat', 0)) ORDER BY lp\"\n#? İndekste yalnızca bir girdi var: yeni sürüm için indekse yazılmadı.\npsql -Atc \"SELECT 'indeks girdisi: ' || count(*) FROM bt_page_items('kat_pkey', 1)\"",
+      "output": " lp | lp_flags | t_ctid | hot_guncellendi | yalniz_heap \n----+----------+--------+-----------------+-------------\n  1 |        1 | (0,6)  | t               | f\n  2 |        1 | (0,2)  | f               | f\n  3 |        1 | (0,3)  | f               | f\n  4 |        1 | (0,4)  | f               | f\n  5 |        1 | (0,5)  | f               | f\n  6 |        1 | (0,6)  | f               | t\n(6 rows)\n\nindeks girdisi: 5",
+      "exitCode": 0
+    },
+    "66.7/indeksli": {
+      "kind": "shell",
+      "command": "#? id indekste: bu güncelleme HOT olamaz, indekse yeni girdi eklenir.\npsql -qc \"UPDATE kat SET id = 10 WHERE id = 2\"\npsql -Atc \"SELECT 'indeks girdisi: ' || count(*) FROM bt_page_items('kat_pkey', 1)\"",
+      "output": "indeks girdisi: 6",
+      "exitCode": 0
+    },
+    "66.7/brin": {
+      "kind": "shell",
+      "command": "#? BRIN özetleyen bir indekstir: indeksli sütunu değiştirmek HOT'u engellemez.\npsql -qc \"UPDATE kat SET guncelleme = '2026-12-11 09:00' WHERE id = 3\"\npsql -Atc \"SELECT 'id=3 yeni sürümü yalnız heap: ' || ((t_infomask2 & 32768) > 0) FROM heap_page_items(get_raw_page('kat', 0)) WHERE t_ctid = (SELECT ctid FROM kat WHERE id = 3) AND t_xmax = 0\"",
+      "output": "id=3 yeni sürümü yalnız heap: true",
+      "exitCode": 0
+    },
+    "66.7/budama": {
+      "kind": "shell",
+      "command": "#? Aynı satırı birkaç kez daha güncelleyip bir SELECT çalıştırıyoruz: VACUUM olmadan eski sürümler temizlenir, ilk işaretçi yönlendirmeye döner.\nfor i in 48 47 46 45 44 43 42 41 40 39 38 37 36 35 34 33 32 31 30 29; do psql -qc \"UPDATE kat SET bos_yer = $i WHERE id = 1\"; done\npsql -qc \"SELECT * FROM kat\" > /dev/null\npsql -c \"SELECT lp, CASE lp_flags WHEN 0 THEN 'kullanılmıyor' WHEN 1 THEN 'normal' WHEN 2 THEN 'yönlendirme' WHEN 3 THEN 'ölü' END AS durum, CASE WHEN lp_flags = 2 THEN lp_off END AS hedef FROM heap_page_items(get_raw_page('kat', 0)) WHERE lp = 1\"\npsql -Atc \"SELECT 'sayfadaki işaretçiler: ' || string_agg(d || ' ' || n, ', ' ORDER BY d) FROM (SELECT CASE lp_flags WHEN 0 THEN 'kullanılmıyor' WHEN 1 THEN 'normal' WHEN 2 THEN 'yönlendirme' WHEN 3 THEN 'ölü' END AS d, count(*) AS n FROM heap_page_items(get_raw_page('kat', 0)) GROUP BY 1) x\"\npsql -Atc \"SELECT 'sayfa sayısı: ' || pg_relation_size('kat') / 8192\"",
+      "output": " lp |    durum    | hedef \n----+-------------+-------\n  1 | yönlendirme |    11\n(1 row)\n\nsayfadaki işaretçiler: normal 8, yönlendirme 2, ölü 1\nsayfa sayısı: 1",
+      "exitCode": 0
+    },
     "7.1/kurulum": {
       "sql": "CREATE TABLE kitap (\n    isbn   text PRIMARY KEY,\n    ad     text NOT NULL,\n    yazar  text NOT NULL,\n    fiyat  numeric(8,2) NOT NULL,\n    stok   integer NOT NULL\n);\nINSERT INTO kitap VALUES\n    ('978-1', 'Kürk Mantolu Madonna', 'Sabahattin Ali', 180.00, 12),\n    ('978-2', 'İçimizdeki Şeytan', 'Sabahattin Ali', 210.00, 4),\n    ('978-3', 'Tutunamayanlar', 'Oğuz Atay', 420.00, 3),\n    ('978-4', 'Tehlikeli Oyunlar', 'Oğuz Atay', 390.00, 2),\n    ('978-5', 'İnce Memed', 'Yaşar Kemal', 260.00, 7),\n    ('978-6', 'Yer Demir Gök Bakır', 'Yaşar Kemal', 240.00, 1),\n    ('978-7', 'Saatleri Ayarlama Enstitüsü', 'Ahmet Hamdi Tanpınar', 450.00, 6),\n    ('978-8', 'Huzur', 'Ahmet Hamdi Tanpınar', 280.00, 1);",
       "results": [
@@ -54673,6 +55039,180 @@
       "output": "dropuser: error: removal of role \"sube_yonetici\" failed: ERROR:  role \"sube_yonetici\" cannot be dropped because some objects depend on it\nDETAIL:  owner of database besiktas",
       "exitCode": 1
     },
+    "F.25/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/ecza > /dev/null 2>&1\ncat >> /srv/ecza/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/ecza -l /srv/ecza.log -w start > /dev/null\npsql -qc \"CREATE EXTENSION pg_buffercache\" -c \"CREATE TABLE ilac (id int PRIMARY KEY, ad text, stok int)\" -c \"INSERT INTO ilac SELECT g, 'ilaç ' || g, g % 500 FROM generate_series(1, 100000) g\" -c \"CREATE TABLE recete (id int, ilac_id int, tarih date)\" -c \"INSERT INTO recete SELECT g, g % 100000, date '2026-01-01' + g % 300 FROM generate_series(1, 50000) g\" -c \"VACUUM ANALYZE\"\npsql -Atc \"SELECT 'shared_buffers: ' || current_setting('shared_buffers') || ' = ' || count(*) || ' tampon' FROM pg_buffercache\"",
+      "output": "shared_buffers: 128MB = 16384 tampon",
+      "exitCode": 0
+    },
+    "F.25/tablolar": {
+      "kind": "shell",
+      "command": "#? Yeniden başlatıp yalnızca ilac'ı okuyoruz. Hangi tablo kaç tampon kaplıyor? (Dokümandaki örnek sorgu.)\npg_ctl -D /srv/ecza -l /srv/ecza.log -w restart > /dev/null\npsql -qc \"SELECT count(*) FROM ilac\" > /dev/null\npsql -c \"SELECT c.relname, count(*) AS tampon, pg_relation_size(c.oid) / 8192 AS tablo_sayfasi FROM pg_buffercache b JOIN pg_class c ON b.relfilenode = pg_relation_filenode(c.oid) AND b.reldatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database())) WHERE c.relname IN ('ilac', 'recete', 'ilac_pkey') GROUP BY c.oid, c.relname ORDER BY 1\"",
+      "output": "  relname  | tampon | tablo_sayfasi \n-----------+--------+---------------\n ilac      |    637 |           637\n ilac_pkey |      1 |           276\n(2 rows)",
+      "exitCode": 0
+    },
+    "F.25/kirli": {
+      "kind": "shell",
+      "command": "#? Güncellenen sayfalar kirli: diske henüz yazılmadı. CHECKPOINT yazınca temizlenir.\npsql -qc \"UPDATE ilac SET stok = stok - 1 WHERE id <= 2000\"\npsql -Atc \"SELECT 'kirli ilac tamponu: ' || count(*) FROM pg_buffercache b WHERE b.relfilenode = pg_relation_filenode('ilac') AND isdirty\"\npsql -qc \"CHECKPOINT\"\npsql -Atc \"SELECT 'CHECKPOINT sonrası: ' || count(*) FROM pg_buffercache b WHERE b.relfilenode = pg_relation_filenode('ilac') AND isdirty\"",
+      "output": "kirli ilac tamponu: 31\nCHECKPOINT sonrası: 0",
+      "exitCode": 0
+    },
+    "F.25/ozet": {
+      "kind": "shell",
+      "command": "#? Bütün önbelleğin özeti. Kullanılan tampon sayısı katalog erişimine göre değişir: maskeli.\npsql -Atc \"SELECT 'kullanılan > 0: ' || (buffers_used > 0) || ', kullanılmayan > 0: ' || (buffers_unused > 0) || ', toplam: ' || (buffers_used + buffers_unused) FROM pg_buffercache_summary()\"",
+      "output": "kullanılan > 0: true, kullanılmayan > 0: true, toplam: 16384",
+      "exitCode": 0
+    },
+    "F.25/tahliye": {
+      "kind": "shell",
+      "command": "#? pg_buffercache_evict_relation: bir tablonun tamponlarını boşaltmak (yalnızca süper kullanıcı, test için).\npsql -c \"SELECT buffers_evicted > 0 AS bosaltildi FROM pg_buffercache_evict_relation('ilac')\"\npsql -Atc \"SELECT 'ilac tamponu: ' || count(*) FROM pg_buffercache WHERE relfilenode = pg_relation_filenode('ilac')\"",
+      "output": " bosaltildi \n------------\n t\n(1 row)\n\nilac tamponu: 0",
+      "exitCode": 0
+    },
+    "F.3/kur": {
+      "kind": "shell",
+      "command": "#? Sunucu log'u bir dosyaya yazılıyor; satır başında önek yok.\ninitdb -D /srv/foto > /dev/null 2>&1\ncat >> /srv/foto/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/foto -l /srv/foto.log -w start > /dev/null\npsql -qc \"CREATE TABLE cekim (id int PRIMARY KEY, musteri int, tarih date, ucret numeric)\" -c \"INSERT INTO cekim SELECT g, g % 5000, date '2026-01-01' + g % 365, 500 + g % 700 FROM generate_series(1, 300000) g\" -c \"ANALYZE cekim\"",
+      "output": "",
+      "exitCode": 0
+    },
+    "F.3/oturum": {
+      "kind": "shell",
+      "command": "#? Tek bir oturumda: LOAD (süper kullanıcı gerekir), sonra eşik. Plan istemciye değil log'a gider.\npsql -q <<'SQL'\nLOAD 'auto_explain';\nSET auto_explain.log_min_duration = '10ms';\nSELECT count(*) FROM cekim WHERE id = 42;\nSELECT musteri, sum(ucret) FROM cekim GROUP BY musteri ORDER BY 2 DESC, 1 LIMIT 3;\nSQL\n#? Log'da yalnızca eşiği aşan sorgunun planı var; süreler maskeli.\nsed -n '/plan:/,/^[A-Z]/p' /srv/foto.log | grep -v '^[A-Z]*:  \\(statement\\|checkpoint\\)' | sed -E 's/[0-9]+\\.[0-9]+ ms/N ms/; s/\\(cost=[^)]*\\)/(cost=…)/'",
+      "output": " count \n-------\n     1\n(1 row)\n\n musteri |  sum  \n---------+-------\n     399 | 54540\n    1099 | 54540\n    1799 | 54540\n(3 rows)\n\nLOG:  duration: N ms  plan:\n\tQuery Text: SELECT musteri, sum(ucret) FROM cekim GROUP BY musteri ORDER BY 2 DESC, 1 LIMIT 3;\n\tLimit  (cost=…)\n\t  ->  Sort  (cost=…)\n\t        Sort Key: (sum(ucret)) DESC, musteri\n\t        ->  HashAggregate  (cost=…)\n\t              Group Key: musteri\n\t              ->  Seq Scan on cekim  (cost=…)",
+      "exitCode": 0
+    },
+    "F.3/analyze": {
+      "kind": "shell",
+      "command": "#? log_analyze: tahminin yanında gerçek satır sayıları. log_timing kapalı: düğüm başına süre yok. Paralel plan kapalı, çıktı sabit kalsın diye.\n: > /srv/foto.log\npsql -q <<'SQL'\nLOAD 'auto_explain';\nSET auto_explain.log_min_duration = 0;\nSET auto_explain.log_analyze = on;\nSET auto_explain.log_timing = off;\nSET auto_explain.log_buffers = on;\nSET max_parallel_workers_per_gather = 0;\nSELECT count(*) FROM cekim WHERE tarih = '2026-03-01' AND ucret > 1000;\nSQL\nsed -n '/plan:/,$p' /srv/foto.log | sed -E 's/[0-9]+\\.[0-9]+ ms/N ms/; s/\\(cost=[^)]*\\)/(cost=…)/'",
+      "output": " count \n-------\n   233\n(1 row)\n\nLOG:  duration: N ms  plan:\n\tQuery Text: SELECT count(*) FROM cekim WHERE tarih = '2026-03-01' AND ucret > 1000;\n\tAggregate  (cost=…) (actual rows=1.00 loops=1)\n\t  Buffers: shared hit=1911\n\t  ->  Seq Scan on cekim  (cost=…) (actual rows=233.00 loops=1)\n\t        Filter: ((ucret > '1000'::numeric) AND (tarih = '2026-03-01'::date))\n\t        Rows Removed by Filter: 299767\n\t        Buffers: shared hit=1911",
+      "exitCode": 0
+    },
+    "F.3/ic-ice": {
+      "kind": "shell",
+      "command": "#? Fonksiyonun içindeki sorgu varsayılan olarak loglanmaz; log_nested_statements açılınca loglanır.\npsql -qc \"CREATE FUNCTION musteri_cekim(m int) RETURNS bigint LANGUAGE plpgsql AS \\$\\$ BEGIN RETURN (SELECT count(*) FROM cekim WHERE musteri = m); END \\$\\$\"\nfor ic in off on; do\n  : > /srv/foto.log\n  psql -q -c \"LOAD 'auto_explain'\" -c \"SET auto_explain.log_min_duration = 0\" -c \"SET auto_explain.log_nested_statements = $ic\" -c \"SELECT musteri_cekim(7)\" > /dev/null\n  echo \"log_nested_statements = $ic: $(grep -c 'plan:' /srv/foto.log) plan\"\n  grep -A1 'plan:' /srv/foto.log | grep 'Query Text' | sed 's/^[[:space:]]*/  /'\ndone",
+      "output": "log_nested_statements = off: 1 plan\n  Query Text: SELECT musteri_cekim(7)\nlog_nested_statements = on: 2 plan\n  Query Text: (SELECT count(*) FROM cekim WHERE musteri = m)\n  Query Text: SELECT musteri_cekim(7)",
+      "exitCode": 0
+    },
+    "F.31/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/takip > /dev/null 2>&1\ncat >> /srv/takip/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nshared_preload_libraries = 'pg_prewarm'\npg_prewarm.autoprewarm_interval = 0\nCONF\npg_ctl -D /srv/takip -l /srv/takip.log -w start > /dev/null\npsql -qc \"CREATE EXTENSION pg_prewarm\" -c \"CREATE EXTENSION pg_buffercache\" -c \"CREATE TABLE gonderi (id int PRIMARY KEY, durum text, sube int)\" -c \"INSERT INTO gonderi SELECT g, 'yolda', g % 80 FROM generate_series(1, 100000) g\" -c \"VACUUM ANALYZE gonderi\"\npsql -Atc \"SELECT 'gonderi: ' || pg_relation_size('gonderi') / 8192 || ' sayfa'\"",
+      "output": "gonderi: 541 sayfa",
+      "exitCode": 0
+    },
+    "F.31/soguk": {
+      "kind": "shell",
+      "command": "#? Yeniden başlatma sonrası soğuk önbellek: ilk sorgu bloklarını diskten okuyor (read).\npg_ctl -D /srv/takip -m fast -w stop > /dev/null\nrm -f /srv/takip/autoprewarm.blocks\npg_ctl -D /srv/takip -l /srv/takip.log -w start > /dev/null\npsql -At -c \"EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT count(*) FROM gonderi WHERE sube = 7\" | grep -m1 Buffers",
+      "output": "  Buffers: shared read=541",
+      "exitCode": 0
+    },
+    "F.31/isit": {
+      "kind": "shell",
+      "command": "#? pg_prewarm: tabloyu tampon önbelleğine yükler, okunan blok sayısını döndürür. Sonra aynı sorgu yalnızca hit.\npg_ctl -D /srv/takip -m fast -w stop > /dev/null\nrm -f /srv/takip/autoprewarm.blocks\npg_ctl -D /srv/takip -l /srv/takip.log -w start > /dev/null\npsql -Atc \"SELECT 'ısıtılan blok: ' || pg_prewarm('gonderi')\"\npsql -At -c \"EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT count(*) FROM gonderi WHERE sube = 7\" | grep -m1 Buffers",
+      "output": "ısıtılan blok: 541\n  Buffers: shared hit=541",
+      "exitCode": 0
+    },
+    "F.31/otomatik": {
+      "kind": "shell",
+      "command": "#? autoprewarm: kapanırken önbelleğin listesini autoprewarm.blocks'a yazar, açılışta aynı blokları yükler.\npsql -qc \"SELECT count(*) FROM gonderi\" > /dev/null\npg_ctl -D /srv/takip -m fast -w stop > /dev/null\nls /srv/takip | grep autoprewarm\npg_ctl -D /srv/takip -l /srv/takip.log -w start > /dev/null\nfor i in $(seq 1 20); do grep -q \"autoprewarm successfully prewarmed\" /srv/takip.log && break; sleep 0.5; done\ngrep -oE \"autoprewarm successfully prewarmed [0-9]+ of [0-9]+ previously-loaded blocks\" /srv/takip.log | tail -1 | sed -E 's/[0-9]+ of [0-9]+/N of N/'\npsql -Atc \"SELECT 'gonderi tamponu, hiç sorgu yokken: ' || count(*) FROM pg_buffercache WHERE relfilenode = pg_relation_filenode('gonderi')\"",
+      "output": "autoprewarm.blocks\nautoprewarm successfully prewarmed N of N previously-loaded blocks\ngonderi tamponu, hiç sorgu yokken: 541",
+      "exitCode": 0
+    },
+    "F.34/kur": {
+      "kind": "shell",
+      "command": "#? Modül paylaşılan belleğe ihtiyaç duyar: shared_preload_libraries ve yeniden başlatma.\ninitdb -D /srv/kafe > /dev/null 2>&1\ncat >> /srv/kafe/postgresql.conf <<'CONF'\nshared_preload_libraries = 'pg_stat_statements'\nautovacuum = off\nCONF\npg_ctl -D /srv/kafe -l /srv/kafe.log -w start > /dev/null\n#? Görünüm her veritabanında ayrıca CREATE EXTENSION ile açılır.\npsql -qc \"CREATE EXTENSION pg_stat_statements\"\npsql -qc \"CREATE TABLE siparis (id int PRIMARY KEY, sube int, urun text, tutar numeric)\" -c \"INSERT INTO siparis SELECT g, g % 40, 'latte', 60 + g % 30 FROM generate_series(1, 200000) g\"\npsql -Atc \"SHOW compute_query_id\"",
+      "output": "auto",
+      "exitCode": 0
+    },
+    "F.34/yuk": {
+      "kind": "shell",
+      "command": "#? Uygulamanın yaptığı: farklı sabitlerle aynı sorgular.\npsql -qc \"SELECT pg_stat_statements_reset()\" > /dev/null\nfor i in $(seq 1 300); do echo \"SELECT * FROM siparis WHERE id = $i;\"; done | psql -q > /dev/null\nfor i in 1 2 3 4 5; do echo \"SELECT sum(tutar) FROM siparis WHERE sube = $i;\"; done | psql -q > /dev/null\npsql -qc \"SELECT * FROM siparis WHERE id IN (1, 2, 3)\" -c \"SELECT * FROM siparis WHERE id IN (7, 8, 9, 10, 11)\" > /dev/null\n#? Sabitler $1, $2 olarak normalleştirilir; aynı yapıdaki sorgular tek satırda toplanır.\npsql -c \"SELECT calls, rows, query FROM pg_stat_statements WHERE query ~* 'siparis' AND query !~* 'CREATE|INSERT' ORDER BY calls DESC\"",
+      "output": " calls | rows |                       query                       \n-------+------+---------------------------------------------------\n   300 |  300 | SELECT * FROM siparis WHERE id = $1\n     5 |    5 | SELECT sum(tutar) FROM siparis WHERE sube = $1\n     2 |    8 | SELECT * FROM siparis WHERE id IN ($1 /*, ... */)\n(3 rows)",
+      "exitCode": 0
+    },
+    "F.34/pahali": {
+      "kind": "shell",
+      "command": "#? Hangi sorgu toplamda en çok zaman harcıyor? Süreler değişken: sıra önemli.\npsql -c \"SELECT calls, shared_blks_hit + shared_blks_read AS blok, left(query, 45) AS sorgu FROM pg_stat_statements WHERE query ~* 'siparis' AND query !~* 'CREATE|INSERT' ORDER BY total_exec_time DESC LIMIT 2\"\npsql -Atc \"SELECT 'sum sorgusu çağrı başına blok: ' || (shared_blks_hit + shared_blks_read) / calls FROM pg_stat_statements WHERE query LIKE 'SELECT sum%'\"",
+      "output": " calls | blok |                     sorgu                     \n-------+------+-----------------------------------------------\n     5 | 7642 | SELECT sum(tutar) FROM siparis WHERE sube = $\n   300 | 1203 | SELECT * FROM siparis WHERE id = $1\n(2 rows)\n\nsum sorgusu çağrı başına blok: 1528",
+      "exitCode": 0
+    },
+    "F.34/dolu": {
+      "kind": "shell",
+      "command": "#? max'tan fazla farklı sorgu görülürse en az çalıştırılanlar atılır.\npg_ctl -D /srv/kafe -w stop > /dev/null\necho \"pg_stat_statements.max = 100\" >> /srv/kafe/postgresql.conf\npg_ctl -D /srv/kafe -l /srv/kafe.log -w start > /dev/null\npsql -qc \"SELECT pg_stat_statements_reset()\" > /dev/null\n#? 300 farklı yapıda sorgu: her birinin sütun sayısı farklı.\nfor i in $(seq 1 300); do echo \"SELECT $(seq -s, 1 $i);\"; done | psql -q > /dev/null\npsql -Atc \"SELECT 'satır sayısı 100 veya altında: ' || (count(*) <= 100) FROM pg_stat_statements\" -c \"SELECT 'atma sayısı sıfırdan büyük: ' || (dealloc > 0) FROM pg_stat_statements_info\"",
+      "output": "satır sayısı 100 veya altında: true\natma sayısı sıfırdan büyük: true",
+      "exitCode": 0
+    },
+    "F.35/kur": {
+      "kind": "shell",
+      "command": "initdb -D /srv/kafeterya > /dev/null 2>&1\ncat >> /srv/kafeterya/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nautovacuum = off\nCONF\npg_ctl -D /srv/kafeterya -l /srv/kafeterya.log -w start > /dev/null\npsql -qc \"CREATE EXTENSION pgstattuple\" -c \"CREATE TABLE siparis (id int PRIMARY KEY, menu text, durum text)\" -c \"INSERT INTO siparis SELECT g, 'menü ' || g % 12, 'hazır' FROM generate_series(1, 100000) g\" -c \"VACUUM siparis\"\necho kuruldu",
+      "output": "kuruldu",
+      "exitCode": 0
+    },
+    "F.35/temiz": {
+      "kind": "shell",
+      "command": "#? Yeni tablo: ölü satır yok, az boş alan.\npsql -c \"SELECT table_len / 8192 AS sayfa, tuple_count, dead_tuple_count, round(tuple_percent) AS canli_yuzde, round(free_percent) AS bos_yuzde FROM pgstattuple('siparis')\"\n#? Birincil anahtar indeksi: yeni bir B-tree'de yaprak yoğunluğu.\npsql -c \"SELECT leaf_pages, round(avg_leaf_density) AS yogunluk FROM pgstatindex('siparis_pkey')\"",
+      "output": " sayfa | tuple_count | dead_tuple_count | canli_yuzde | bos_yuzde \n-------+-------------+------------------+-------------+-----------\n   637 |      100000 |                0 |          83 |         0\n(1 row)\n\n leaf_pages | yogunluk \n------------+----------\n        274 |       90\n(1 row)",
+      "exitCode": 0
+    },
+    "F.35/sisme": {
+      "kind": "shell",
+      "command": "#? Tablonun yarısı güncellendi, VACUUM yok: ölü satırlar.\npsql -qc \"UPDATE siparis SET durum = 'teslim' WHERE id % 2 = 0\"\npsql -c \"SELECT table_len / 8192 AS sayfa, tuple_count, dead_tuple_count, round(dead_tuple_percent) AS olu_yuzde, round(free_percent) AS bos_yuzde FROM pgstattuple('siparis')\"\n#? VACUUM ölüleri boş alana çevirir; dosya küçülmez.\npsql -qc \"VACUUM siparis\"\npsql -c \"SELECT table_len / 8192 AS sayfa, dead_tuple_count, round(free_percent) AS bos_yuzde FROM pgstattuple('siparis')\"",
+      "output": " sayfa | tuple_count | dead_tuple_count | olu_yuzde | bos_yuzde \n-------+-------------+------------------+-----------+-----------\n   956 |      100000 |            50000 |        28 |         0\n(1 row)\n\n sayfa | dead_tuple_count | bos_yuzde \n-------+------------------+-----------\n   956 |                0 |        31\n(1 row)",
+      "exitCode": 0
+    },
+    "F.35/yaklasik": {
+      "kind": "shell",
+      "command": "#? pgstattuple_approx: görünürlük haritasında all-visible olan sayfaları atlar. VACUUM'dan sonra hiç sayfa taranmadı.\npsql -c \"SELECT table_len / 8192 AS sayfa, round(scanned_percent) AS taranan_yuzde, dead_tuple_count, round(approx_free_percent) AS bos_yuzde FROM pgstattuple_approx('siparis')\"",
+      "output": " sayfa | taranan_yuzde | dead_tuple_count | bos_yuzde \n-------+---------------+------------------+-----------\n   956 |             0 |                0 |        31\n(1 row)",
+      "exitCode": 0
+    },
+    "F.35/indeks": {
+      "kind": "shell",
+      "command": "#? Güncellemeden sonra indeks: yaprak sayfaları arttı, yoğunluk düştü. Sonra satırların çoğunu silip VACUUM.\npsql -c \"SELECT leaf_pages, round(avg_leaf_density) AS yogunluk FROM pgstatindex('siparis_pkey')\"\npsql -qc \"DELETE FROM siparis WHERE id % 4 <> 0\" -c \"VACUUM siparis\"\npsql -c \"SELECT leaf_pages, round(avg_leaf_density) AS yogunluk FROM pgstatindex('siparis_pkey')\"",
+      "output": " leaf_pages | yogunluk \n------------+----------\n        547 |       45\n(1 row)\n\n leaf_pages | yogunluk \n------------+----------\n        547 |       11\n(1 row)",
+      "exitCode": 0
+    },
+    "initdb/waldir": {
+      "kind": "shell",
+      "command": "#? WAL'ı ayrı bir diske koyar: -X ile verilen dizin.\ninitdb -D /srv/firin/data -X /srv/firin/wal > /dev/null 2>&1\n#? Veri dizinindeki pg_wal artık o dizine bir sembolik bağ.\nls -l /srv/firin/data | grep pg_wal | awk '{print $1, $9, $10, $11}'",
+      "output": "lrwxrwxrwx pg_wal -> /srv/firin/wal",
+      "exitCode": 0
+    },
+    "initdb/segsize": {
+      "kind": "shell",
+      "command": "#? WAL segmentini 64 MB yapar; bu değer sonradan değiştirilemez.\ninitdb -D /srv/firin/buyuk --wal-segsize=64 > /dev/null 2>&1\npg_controldata /srv/firin/buyuk | grep \"Bytes per WAL segment\"\npg_controldata /srv/firin/data | grep \"Bytes per WAL segment\"",
+      "output": "Bytes per WAL segment:                67108864\nBytes per WAL segment:                16777216",
+      "exitCode": 0
+    },
+    "initdb/segsize-hata": {
+      "kind": "shell",
+      "command": "#? Değer 1 ile 1024 arasında 2'nin bir kuvveti olmalı.\ninitdb -D /srv/firin/hatali --wal-segsize=48",
+      "output": "initdb: error: argument of --wal-segsize must be a power of two between 1 and 1024",
+      "exitCode": 1
+    },
+    "initdb/set": {
+      "kind": "shell",
+      "command": "#? -c ile verilen ayarlar postgresql.conf'a yazılır; TZ küme saat dilimini belirler.\nTZ=Europe/Istanbul initdb -D /srv/firin/ayarli -c max_connections=50 -c shared_buffers=256MB > /dev/null 2>&1\ngrep -E \"^(max_connections|shared_buffers|timezone|log_timezone) \" /srv/firin/ayarli/postgresql.conf",
+      "output": "max_connections = 50                    # (change requires restart)\nshared_buffers = 256MB                  # min 128kB\nlog_timezone = 'Europe/Istanbul'\ntimezone = 'Europe/Istanbul'",
+      "exitCode": 0
+    },
+    "initdb/kullanici": {
+      "kind": "shell",
+      "command": "#? Kurucu süper kullanıcıya postgres dışında bir ad verir; parola dosyadan okunur.\necho 'firin-test-parola' > /srv/firin/parola.txt\ninitdb -D /srv/firin/kurucu -U firin_admin --pwfile=/srv/firin/parola.txt -A scram-sha-256 > /dev/null\nrm /srv/firin/parola.txt\npg_ctl -D /srv/firin/kurucu -l /srv/firin/kurucu.log -w start > /dev/null\n#? Parola sorulmadan bağlanmaya çalışır (-w: asla parola sorma).\npsql -w -U firin_admin -d postgres -c 'SELECT current_user' 2>&1\n#? postgres adlı bir rol hiç oluşturulmadı.\nPGPASSWORD=firin-test-parola psql -U firin_admin -d postgres -Atc \"SELECT rolname FROM pg_roles WHERE rolsuper\"\npg_ctl -D /srv/firin/kurucu -w stop > /dev/null",
+      "output": "psql: error: connection to server on socket \"/var/run/postgresql/.s.PGSQL.5432\" failed: fe_sendauth: no password supplied\nfirin_admin",
+      "exitCode": 0
+    },
+    "initdb/grup": {
+      "kind": "shell",
+      "command": "#? Varsayılan: yalnızca küme sahibi okuyabilir. -g: aynı gruptakiler de okuyabilir.\ninitdb -D /srv/firin/grup -g > /dev/null 2>&1\nstat -c '%A %n' /srv/firin/data /srv/firin/grup",
+      "output": "drwx------ /srv/firin/data\ndrwxr-x--- /srv/firin/grup",
+      "exitCode": 0
+    },
+    "initdb/no-clean": {
+      "kind": "shell",
+      "command": "#? Geçersiz bir ayar: initdb yarıda kalır ve oluşturduklarını siler.\ninitdb -D /srv/firin/yarim -c shared_buffers=cok > /dev/null 2> /srv/firin/hata.txt\necho \"çıkış kodu: $?\"\ngrep -oE 'invalid value for parameter.*|initdb: (removing|data directory).*' /srv/firin/hata.txt\nls /srv/firin/yarim 2>&1\n#? -n ile aynı hata: dosyalar inceleme için yerinde kalır.\ninitdb -D /srv/firin/yarim -n -c shared_buffers=cok > /dev/null 2> /srv/firin/hata.txt\necho \"çıkış kodu: $?\"\ngrep -oE 'initdb: (removing|data directory).*' /srv/firin/hata.txt\nls /srv/firin/yarim | wc -l",
+      "output": "çıkış kodu: 1\ninvalid value for parameter \"shared_buffers\": \"cok\"\ninitdb: removing data directory \"/srv/firin/yarim\"\nls: cannot access '/srv/firin/yarim': No such file or directory\nçıkış kodu: 1\ninitdb: data directory \"/srv/firin/yarim\" not removed at user's request\n23",
+      "exitCode": 0
+    },
     "pgbench/kur": {
       "kind": "shell",
       "command": "#? Yeni bir veritabanı kümesi oluşturur; çıktısı gizlenir.\ninitdb -D /srv/yuk/data > /dev/null\n#? Sunucuyu başlatır ve hazır olmasını bekler.\npg_ctl -D /srv/yuk/data -l /srv/yuk/sunucu.log -w start > /dev/null\n#? Test için ayrı bir veritabanı oluşturur.\ncreatedb yuktest",
@@ -54751,6 +55291,36 @@
       "output": "çıkış kodu: 2\nheap table \"siparis.public.siparisler\", block 2, offset 6:\n    line pointer redirection to item at offset 16971 exceeds maximum offset 185\nheap table \"siparis.public.siparisler\", block 2, offset 8:\n    line pointer redirection to item at offset 21850 exceeds maximum offset 185\nheap table \"siparis.public.siparisler\", block 2, offset 9:\n    line pointer redirection to item at offset 23119 exceeds maximum offset 185\nheap table \"siparis.public.siparisler\", block 2, offset 11:\n    line pointer redirection to item at offset 16971 exceeds maximum offset 185\ntoplam bulgu: 4",
       "exitCode": 0
     },
+    "pg_archivecleanup/kur": {
+      "kind": "shell",
+      "command": "#? Arşivleyen bir küme: her WAL dosyası /srv/spor/arsiv'e kopyalanır.\ninitdb -D /srv/spor/data > /dev/null 2>&1\nmkdir /srv/spor/arsiv\ncat >> /srv/spor/data/postgresql.conf <<'CONF'\narchive_mode = on\narchive_command = 'cp %p /srv/spor/arsiv/%f'\nCONF\npg_ctl -D /srv/spor/data -l /srv/spor/sunucu.log -w start > /dev/null\n#? Birkaç WAL dosyası üretir; arada iki temel yedek alır (WAL'sız: -X none).\npsql -qc \"CREATE TABLE uye (id int)\"\nfor i in 1 2; do psql -qc \"INSERT INTO uye SELECT generate_series(1, 1000)\" -c \"SELECT pg_switch_wal()\" > /dev/null; done\npg_basebackup -D /srv/spor/yedek1 -X none 2> /dev/null\nfor i in 1 2 3; do psql -qc \"INSERT INTO uye SELECT generate_series(1, 1000)\" -c \"SELECT pg_switch_wal()\" > /dev/null; done\npg_basebackup -D /srv/spor/yedek2 -X none 2> /dev/null\npsql -qc \"SELECT pg_switch_wal()\" > /dev/null\nsleep 2\nls /srv/spor/arsiv",
+      "output": "000000010000000000000001\n000000010000000000000002\n000000010000000000000003\n000000010000000000000003.00000028.backup\n000000010000000000000004\n000000010000000000000005\n000000010000000000000006\n000000010000000000000007\n000000010000000000000007.00000028.backup",
+      "exitCode": 0
+    },
+    "pg_archivecleanup/dry-run": {
+      "kind": "shell",
+      "command": "#? -n: hiçbir şey silmeden, silinecek dosyaların adlarını yazar.\npg_archivecleanup -n /srv/spor/arsiv 000000010000000000000004 | sed 's|/srv/spor/arsiv/||'",
+      "output": "pg_archivecleanup: executing in dry-run mode\npg_archivecleanup: detail: No files will be removed.\n000000010000000000000001\n000000010000000000000002\n000000010000000000000003",
+      "exitCode": 0
+    },
+    "pg_archivecleanup/backup": {
+      "kind": "shell",
+      "command": "#? Bir .backup dosyasının adı verilirse yalnızca öneki kullanılır: o yedekten önceki her şey silinir.\npg_archivecleanup /srv/spor/arsiv $(cd /srv/spor/arsiv && ls *.backup | tail -1)\nls /srv/spor/arsiv",
+      "output": "000000010000000000000003.00000028.backup\n000000010000000000000007\n000000010000000000000007.00000028.backup",
+      "exitCode": 0
+    },
+    "pg_archivecleanup/eski-yedek": {
+      "kind": "shell",
+      "command": "#? Arşiv uzun süreli bir arşivdi ve eski yedek hâlâ ona güveniyordu: ilk yedeğin WAL'ı gitti.\npg_verifybackup -w /srv/spor/arsiv /srv/spor/yedek1 2>&1 | sed 's|/srv/spor/||g' | head -3\necho \"çıkış kodu: ${PIPESTATUS[0]}\"\n#? İkinci yedek hâlâ doğrulanıyor.\npg_verifybackup -q -w /srv/spor/arsiv /srv/spor/yedek2\necho \"çıkış kodu: $?\"",
+      "output": "pg_waldump: error: could not find file \"000000010000000000000003\": No such file or directory\npg_verifybackup: error: WAL parsing failed for timeline 1\nçıkış kodu: 1\nçıkış kodu: 0",
+      "exitCode": 0
+    },
+    "pg_archivecleanup/b": {
+      "kind": "shell",
+      "command": "#? -b: yedek geçmişi (.backup) dosyalarını da siler.\npg_archivecleanup -b /srv/spor/arsiv 000000010000000000000007\nls /srv/spor/arsiv",
+      "output": "000000010000000000000007\n000000010000000000000007.00000028.backup",
+      "exitCode": 0
+    },
     "pg_basebackup/kur": {
       "kind": "shell",
       "command": "#? Yeni bir veritabanı kümesi oluşturur; çıktısı gizlenir.\ninitdb -D /srv/sifa/data > /dev/null\necho \"log_line_prefix = ''\" >> /srv/sifa/data/postgresql.conf\n#? Sunucuyu başlatır ve hazır olmasını bekler.\npg_ctl -D /srv/sifa/data -l /srv/sifa/sunucu.log -w start > /dev/null\n#? hasta veritabanını ve bir tablo oluşturur.\ncreatedb hasta\npsql -q -d hasta -c \"CREATE TABLE kayitlar AS SELECT i AS id, 'hasta ' || i AS ad FROM generate_series(1, 10000) i\"",
@@ -54809,6 +55379,168 @@
       "kind": "shell",
       "command": "#? WAL'sız yedek: -X none.\npg_basebackup -D /srv/sifa/walsiz -T /srv/sifa/ts=/srv/sifa/ts-walsiz -X none -c fast\nls /srv/sifa/walsiz/pg_wal\n#? Bu yedeği başka bir portta açmayı dener; WAL arşivi yok.\npg_ctl -D /srv/sifa/walsiz -o \"-p 5499\" -l /srv/sifa/walsiz.log -w start > /dev/null\ngrep -E 'FATAL|PANIC|LOG:  (could not|invalid)' /srv/sifa/walsiz.log",
       "output": "NOTICE:  WAL archiving is not enabled; you must ensure that all required WAL segments are copied through other means to complete the backup\narchive_status\nsummaries\npg_ctl: could not start server\nExamine the log output.\nLOG:  invalid checkpoint record\nFATAL:  could not locate required checkpoint record at 0/0A000080",
+      "exitCode": 0
+    },
+    "pg_checksums/kur": {
+      "kind": "shell",
+      "command": "#? Checksum'lı bir birincil ve ondan kurulan bekleme sunucusu.\ninitdb -D /srv/kirtasiye/birincil > /dev/null 2>&1\nsed -i \"1i host replication all 127.0.0.1/32 trust\" /srv/kirtasiye/birincil/pg_hba.conf\npg_ctl -D /srv/kirtasiye/birincil -l /srv/kirtasiye/birincil.log -o \"-p 5433\" -w start > /dev/null\npsql -p 5433 -qc \"CREATE TABLE urun (id int PRIMARY KEY, ad text)\" -c \"INSERT INTO urun SELECT g, 'kalem ' || g FROM generate_series(1, 20000) g\"\npsql -p 5433 -Atc \"SELECT 'urun: ' || pg_relation_filenode('urun')\"\npg_basebackup -h 127.0.0.1 -p 5433 -D /srv/kirtasiye/yedek -R\npg_ctl -D /srv/kirtasiye/birincil -w stop > /dev/null",
+      "output": "urun: 16384",
+      "exitCode": 0
+    },
+    "pg_checksums/tek-iliski": {
+      "kind": "shell",
+      "command": "#? -f: yalnızca bir ilişkinin dosyalarını kontrol eder.\npg_checksums -c -f 16384 -D /srv/kirtasiye/birincil",
+      "output": "Checksum operation completed\nFiles scanned:   2\nBlocks scanned:  112\nBad checksums:  0\nData checksum version: 1",
+      "exitCode": 0
+    },
+    "pg_checksums/kapat": {
+      "kind": "shell",
+      "command": "#? Kapatmak yalnızca pg_control'ü günceller: hiçbir dosya yeniden yazılmaz.\npg_checksums -d -D /srv/kirtasiye/birincil\npg_controldata /srv/kirtasiye/birincil | grep \"Data page checksum version\"",
+      "output": "pg_checksums: syncing data directory\npg_checksums: updating control file\nChecksums disabled in cluster\nData page checksum version:           0",
+      "exitCode": 0
+    },
+    "pg_checksums/replika": {
+      "kind": "shell",
+      "command": "#? Bekleme sunucusu hâlâ checksum'lı: iki düğüm artık aynı değil.\npg_controldata /srv/kirtasiye/yedek | grep \"Data page checksum version\"",
+      "output": "Data page checksum version:           1",
+      "exitCode": 0
+    },
+    "pg_checksums/kirli": {
+      "kind": "shell",
+      "command": "#? Temiz kapanmamış bir kümede çalışmaz.\npg_ctl -D /srv/kirtasiye/birincil -l /srv/kirtasiye/birincil.log -o \"-p 5433\" -w start > /dev/null\npg_ctl -D /srv/kirtasiye/birincil -m immediate -w stop > /dev/null\npg_checksums -e -D /srv/kirtasiye/birincil",
+      "output": "pg_checksums: error: cluster must be shut down",
+      "exitCode": 1
+    },
+    "pg_checksums/surum": {
+      "kind": "shell",
+      "command": "#? Farklı ana sürümün kümesinde çalışmaz.\n/usr/lib/postgresql/18/bin/initdb -D /srv/kirtasiye/eski > /dev/null 2>&1\npg_checksums -c -D /srv/kirtasiye/eski",
+      "output": "pg_checksums: error: data directory is of wrong version\npg_checksums: detail: File \"PG_VERSION\" contains \"18\", which is not compatible with this program's version \"19\".",
+      "exitCode": 1
+    },
+    "pg_controldata/kur": {
+      "kind": "shell",
+      "command": "#? Deneme kümesi ve bir tablo.\ninitdb -D /srv/sigorta/data > /dev/null 2>&1\necho \"log_line_prefix = ''\" >> /srv/sigorta/data/postgresql.conf\npg_ctl -D /srv/sigorta/data -l /srv/sigorta/sunucu.log -w start > /dev/null\npsql -qc \"CREATE TABLE police (id int PRIMARY KEY, musteri text)\" -c \"INSERT INTO police SELECT g, 'müşteri ' || g FROM generate_series(1, 1000) g\" -c \"CHECKPOINT\"",
+      "output": "",
+      "exitCode": 0
+    },
+    "pg_controldata/oku": {
+      "kind": "shell",
+      "command": "#? Kontrol dosyasındaki bilgilerin bir kısmı; bütün çıktı 60 satırdan uzun.\npg_controldata -D /srv/sigorta/data | grep -E \"^(Database cluster state|Latest checkpoint's REDO WAL file|Latest checkpoint's TimeLineID|wal_level setting|max_connections setting|Database block size|Bytes per WAL segment|Data page checksum version):\"",
+      "output": "Database cluster state:               in production\nLatest checkpoint's REDO WAL file:    000000010000000000000001\nLatest checkpoint's TimeLineID:       1\nwal_level setting:                    replica\nmax_connections setting:              100\nDatabase block size:                  8192\nBytes per WAL segment:                16777216\nData page checksum version:           1",
+      "exitCode": 0
+    },
+    "pg_controldata/sql": {
+      "kind": "shell",
+      "command": "#? Aynı bilgilerin bir kısmı SQL'den de okunur.\npsql -Atc \"SELECT 'timeline: ' || timeline_id || ', redo dosyası: ' || redo_wal_file FROM pg_control_checkpoint()\"\npsql -Atc \"SELECT 'WAL segmenti: ' || bytes_per_wal_segment / 1048576 || ' MB, checksum sürümü: ' || data_page_checksum_version FROM pg_control_init()\"",
+      "output": "timeline: 1, redo dosyası: 000000010000000000000001\nWAL segmenti: 16 MB, checksum sürümü: 1",
+      "exitCode": 0
+    },
+    "pg_controldata/durum": {
+      "kind": "shell",
+      "command": "#? Temiz kapanış ile çökme kontrol dosyasında farklı görünür.\npg_ctl -D /srv/sigorta/data -m fast -w stop > /dev/null\npg_controldata /srv/sigorta/data | grep \"Database cluster state\"\npg_ctl -D /srv/sigorta/data -l /srv/sigorta/sunucu.log -w start > /dev/null\npg_ctl -D /srv/sigorta/data -m immediate -w stop > /dev/null\npg_controldata /srv/sigorta/data | grep \"Database cluster state\"",
+      "output": "Database cluster state:               shut down\nDatabase cluster state:               in production",
+      "exitCode": 0
+    },
+    "pg_controldata/resetwal-calisan": {
+      "kind": "shell",
+      "command": "#? pg_resetwal çalışan bir sunucuda kullanılmaz; kilit dosyasını görünce reddeder.\npg_ctl -D /srv/sigorta/data -l /srv/sigorta/sunucu.log -w start > /dev/null\npg_resetwal -D /srv/sigorta/data\necho \"çıkış kodu: $?\"",
+      "output": "pg_resetwal: error: lock file \"postmaster.pid\" exists\npg_resetwal: hint: Is a server running?  If not, delete the lock file and try again.\nçıkış kodu: 1",
+      "exitCode": 0
+    },
+    "pg_controldata/resetwal-kirli": {
+      "kind": "shell",
+      "command": "#? Temiz kapanmamış bir kümede -f olmadan çalışmaz.\npg_ctl -D /srv/sigorta/data -m immediate -w stop > /dev/null\npg_resetwal -D /srv/sigorta/data\necho \"çıkış kodu: $?\"",
+      "output": "pg_resetwal: error: database server was not shut down cleanly\npg_resetwal: detail: Resetting the write-ahead log might cause data to be lost.\npg_resetwal: hint: If you want to proceed anyway, use -f to force reset.\nçıkış kodu: 1",
+      "exitCode": 0
+    },
+    "pg_controldata/resetwal-kayip": {
+      "kind": "shell",
+      "command": "#? Son checkpoint'ten sonra 500 satır daha COMMIT eder, sonra sunucu çöker.\npg_ctl -D /srv/sigorta/data -l /srv/sigorta/sunucu.log -w start > /dev/null\npsql -Atc \"SELECT count(*) || ' satır, son checkpoint''tan önce' FROM police\"\npsql -qc \"INSERT INTO police SELECT g, 'müşteri ' || g FROM generate_series(1001, 1500) g\"\npsql -Atc \"SELECT count(*) || ' satır, COMMIT edildi' FROM police\"\npg_ctl -D /srv/sigorta/data -m immediate -w stop > /dev/null\n#? WAL'ı -f ile sıfırlar: kurtarmanın ihtiyaç duyduğu kayıtlar gider.\npg_resetwal -f -D /srv/sigorta/data\npg_ctl -D /srv/sigorta/data -l /srv/sigorta/sunucu.log -w start > /dev/null\npsql -Atc \"SELECT count(*) || ' satır, pg_resetwal sonrası' FROM police\"",
+      "output": "1000 satır, son checkpoint'tan önce\n1500 satır, COMMIT edildi\nWrite-ahead log reset\n1000 satır, pg_resetwal sonrası",
+      "exitCode": 0
+    },
+    "pg_createsubscriber/kur": {
+      "kind": "shell",
+      "command": "#? Birincil (5433) ve ondan kurulan fiziksel bekleme sunucusu (5434).\ninitdb -D /srv/otopark/birincil > /dev/null 2>&1\nsed -i \"1i host replication all 127.0.0.1/32 trust\" /srv/otopark/birincil/pg_hba.conf\ncat >> /srv/otopark/birincil/postgresql.conf <<'CONF'\nlog_line_prefix = ''\nwal_level = logical\nmax_slot_wal_keep_size = -1\nCONF\npg_ctl -D /srv/otopark/birincil -l /srv/otopark/birincil.log -o \"-p 5433\" -w start > /dev/null\npsql -p 5433 -qc \"CREATE TABLE giris (id int PRIMARY KEY, plaka text)\" -c \"INSERT INTO giris SELECT g, '34 ABC ' || g FROM generate_series(1, 5000) g\"\npg_basebackup -h 127.0.0.1 -p 5433 -D /srv/otopark/rapor -R\npg_ctl -D /srv/otopark/rapor -l /srv/otopark/rapor.log -o \"-p 5434\" -w start > /dev/null\nsleep 1\npsql -p 5434 -Atc \"SELECT 'rapor: ' || count(*) || ' giriş, kurtarmada: ' || pg_is_in_recovery() FROM giris\"",
+      "output": "rapor: 5000 giriş, kurtarmada: true",
+      "exitCode": 0
+    },
+    "pg_createsubscriber/calisirken": {
+      "kind": "shell",
+      "command": "#? Hedef çalışırken başlamaz.\ncd /srv/otopark\npg_createsubscriber -D /srv/otopark/rapor -d postgres -P \"host=127.0.0.1 port=5433 dbname=postgres\"",
+      "output": "pg_createsubscriber: error: standby server is running\npg_createsubscriber: hint: Stop the standby server and try again.",
+      "exitCode": 1
+    },
+    "pg_createsubscriber/donustur": {
+      "kind": "shell",
+      "command": "#? Hedefi durdurur ve dönüştürür; -l sunucunun log'larını bir dizine yazar.\npg_ctl -D /srv/otopark/rapor -w stop > /dev/null\ncd /srv/otopark\npg_createsubscriber -D /srv/otopark/rapor -d postgres -P \"host=127.0.0.1 port=5433 dbname=postgres\" -l /srv/otopark/cslog\necho \"çıkış kodu: $?\"",
+      "output": "çıkış kodu: 0",
+      "exitCode": 0
+    },
+    "pg_createsubscriber/sonra": {
+      "kind": "shell",
+      "command": "#? Hedefi yeniden başlatır: artık bekleme sunucusu değil, bir abone.\npg_ctl -D /srv/otopark/rapor -l /srv/otopark/rapor.log -o \"-p 5434\" -w start > /dev/null\npsql -p 5434 -Atc \"SELECT 'kurtarmada: ' || pg_is_in_recovery()\"\npsql -p 5434 -Atc \"SELECT 'abonelik: ' || subname || ', etkin: ' || subenabled FROM pg_subscription\" | sed -E 's/pg_createsubscriber_[0-9a-f_]+/pg_createsubscriber_<oid>_<rastgele>/g'\npsql -p 5433 -Atc \"SELECT 'yayın: ' || pubname || ', bütün tablolar: ' || puballtables FROM pg_publication\" | sed -E 's/pg_createsubscriber_[0-9a-f_]+/pg_createsubscriber_<oid>_<rastgele>/g'\nls /srv/otopark/rapor | grep pg_createsubscriber\n#? Sistem tanımlayıcıları artık farklı.\n[ \"$(pg_controldata /srv/otopark/birincil | grep 'system identifier')\" != \"$(pg_controldata /srv/otopark/rapor | grep 'system identifier')\" ] && echo \"sistem tanımlayıcıları farklı\"",
+      "output": "kurtarmada: false\nabonelik: pg_createsubscriber_<oid>_<rastgele>, etkin: true\nyayın: pg_createsubscriber_<oid>_<rastgele>, bütün tablolar: true\npg_createsubscriber.conf.disabled\nsistem tanımlayıcıları farklı",
+      "exitCode": 0
+    },
+    "pg_createsubscriber/akis": {
+      "kind": "shell",
+      "command": "#? Birincile yeni bir giriş: mantıksal replikasyonla gelir.\npsql -p 5433 -qc \"INSERT INTO giris VALUES (5001, '06 XYZ 1')\"\nsleep 2\npsql -p 5434 -Atc \"SELECT 'rapor: ' || count(*) || ' giriş' FROM giris\"\n#? Rapor sunucusu artık yazılabilir: kendi tablosunu açar.\npsql -p 5434 -qc \"CREATE TABLE rapor_ozet (gun date, adet int)\" && echo \"rapor_ozet oluşturuldu\"",
+      "output": "rapor: 5001 giriş\nrapor_ozet oluşturuldu",
+      "exitCode": 0
+    },
+    "pg_createsubscriber/ddl": {
+      "kind": "shell",
+      "command": "#? Birincilde şema değişikliği: DDL mantıksal replikasyonla gelmez.\npsql -p 5433 -qc \"ALTER TABLE giris ADD COLUMN ucret numeric\" -c \"INSERT INTO giris VALUES (5002, '35 DEF 2', 40)\"\nsleep 3\npsql -p 5434 -Atc \"SELECT 'rapor: ' || count(*) || ' giriş' FROM giris\"\ngrep -m1 -oE 'logical replication target relation \"[^\"]+\" is missing replicated column: \"[^\"]+\"' /srv/otopark/rapor.log\n#? Aynı değişikliği abonede de yapınca bekleyen satır gelir.\npsql -p 5434 -qc \"ALTER TABLE giris ADD COLUMN ucret numeric\"\nsleep 6\npsql -p 5434 -Atc \"SELECT 'rapor: ' || count(*) || ' giriş' FROM giris\"",
+      "output": "rapor: 5001 giriş\nlogical replication target relation \"public.giris\" is missing replicated column: \"ucret\"\nrapor: 5002 giriş",
+      "exitCode": 0
+    },
+    "pg_ctl/kur": {
+      "kind": "shell",
+      "command": "#? pg_ctl initdb, initdb'yi çağırır; -o ile initdb seçenekleri verilir.\npg_ctl initdb -D /srv/kitapci/data -o \"--auth-local=peer --auth-host=scram-sha-256\" > /dev/null\necho \"log_line_prefix = ''\" >> /srv/kitapci/data/postgresql.conf",
+      "output": "",
+      "exitCode": 0
+    },
+    "pg_ctl/durum-kapali": {
+      "kind": "shell",
+      "command": "#? Sunucu çalışmıyor.\npg_ctl status -D /srv/kitapci/data\necho \"çıkış kodu: $?\"",
+      "output": "pg_ctl: no server running\nçıkış kodu: 3",
+      "exitCode": 0
+    },
+    "pg_ctl/durum-yok": {
+      "kind": "shell",
+      "command": "#? Erişilebilir bir veri dizini yok.\npg_ctl status -D /srv/kitapci/olmayan\necho \"çıkış kodu: $?\"",
+      "output": "pg_ctl: directory \"/srv/kitapci/olmayan\" does not exist\nçıkış kodu: 4",
+      "exitCode": 0
+    },
+    "pg_ctl/baslat-o": {
+      "kind": "shell",
+      "command": "#? -o seçenekleri doğrudan postgres'e gider: port 5433, en fazla 20 bağlantı.\npg_ctl -D /srv/kitapci/data -l /srv/kitapci/sunucu.log -o \"-p 5433 -N 20\" start > /dev/null\npg_ctl status -D /srv/kitapci/data > /srv/kitapci/durum.txt\necho \"çıkış kodu: $?\"\nsed -E 's/PID: [0-9]+/PID: N/' /srv/kitapci/durum.txt\n#? Seçenekler postmaster.opts dosyasında saklanır.\ncat /srv/kitapci/data/postmaster.opts",
+      "output": "çıkış kodu: 0\npg_ctl: server is running (PID: N)\n/usr/lib/postgresql/19/bin/postgres \"-D\" \"/srv/kitapci/data\" \"-p\" \"5433\" \"-N\" \"20\"\n/usr/lib/postgresql/19/bin/postgres \"-D\" \"/srv/kitapci/data\" \"-p\" \"5433\" \"-N\" \"20\"",
+      "exitCode": 0
+    },
+    "pg_ctl/restart": {
+      "kind": "shell",
+      "command": "#? restart, -o verilmezse postmaster.opts'taki seçenekleri yeniden kullanır.\npg_ctl -D /srv/kitapci/data -l /srv/kitapci/sunucu.log restart > /dev/null\npsql -p 5433 -Atc \"SELECT current_setting('port'), current_setting('max_connections')\"",
+      "output": "5433|20",
+      "exitCode": 0
+    },
+    "pg_ctl/reload": {
+      "kind": "shell",
+      "command": "#? Ayar dosyasını değiştirir ve yeniden yükletir: reload sunucuya SIGHUP gönderir.\necho \"work_mem = '16MB'\" >> /srv/kitapci/data/postgresql.conf\npg_ctl -D /srv/kitapci/data reload\nsleep 1\ngrep -E 'received SIGHUP|\"work_mem\" changed' /srv/kitapci/sunucu.log\npsql -p 5433 -Atc \"SHOW work_mem\"",
+      "output": "server signaled\nLOG:  received SIGHUP, reloading configuration files\nLOG:  parameter \"work_mem\" changed to \"16MB\"\n16MB",
+      "exitCode": 0
+    },
+    "pg_ctl/goreli": {
+      "kind": "shell",
+      "command": "#? Sunucuyu göreli bir yolla başlatır.\npg_ctl -D /srv/kitapci/data -w stop > /dev/null\ncd /srv/kitapci\npg_ctl -D data -l sunucu.log -o \"-p 5433\" start > /dev/null\n#? Başka bir dizinden restart: postmaster.opts'taki göreli yol artık başka bir yeri gösteriyor.\ncd /tmp\npg_ctl -D /srv/kitapci/data -l /srv/kitapci/sunucu.log restart 2>&1 | tail -3\necho \"çıkış kodu: ${PIPESTATUS[0]}\"\ncat /srv/kitapci/data/postmaster.opts\n#? Sunucunun log'u: /tmp altında \"data\" diye bir veri dizini yok.\ntail -2 /srv/kitapci/sunucu.log",
+      "output": "waiting for server to start.... stopped waiting\npg_ctl: could not start server\nExamine the log output.\nçıkış kodu: 1\n/usr/lib/postgresql/19/bin/postgres \"-D\" \"data\" \"-p\" \"5433\"\npostgres: could not access directory \"/tmp/data\": No such file or directory\nRun initdb or pg_basebackup to initialize a PostgreSQL data directory.",
+      "exitCode": 0
+    },
+    "pg_ctl/promote": {
+      "kind": "shell",
+      "command": "#? Sunucuyu mutlak yolla başlatır ve ondan bir bekleme sunucusu kurar (-R: standby.signal ve bağlantı ayarı).\npg_ctl -D /srv/kitapci/data -l /srv/kitapci/sunucu.log -o \"-p 5433\" start > /dev/null\nsed -i \"1i host replication all 127.0.0.1/32 trust\" /srv/kitapci/data/pg_hba.conf\npg_ctl -D /srv/kitapci/data reload > /dev/null\npg_basebackup -h 127.0.0.1 -p 5433 -D /srv/kitapci/yedek -R\npg_ctl -D /srv/kitapci/yedek -l /srv/kitapci/yedek.log -o \"-p 5434\" start > /dev/null\npsql -p 5434 -Atc \"SELECT pg_is_in_recovery()\"\n#? Bekleme sunucusunu birincil yapar; -w ile işlem bitene kadar bekler.\npg_ctl -D /srv/kitapci/yedek promote\npsql -p 5434 -Atc \"SELECT pg_is_in_recovery()\"\ntest -e /srv/kitapci/yedek/standby.signal || echo \"standby.signal silindi\"\n#? Promote yeni bir zaman çizgisi (timeline) başlattı; eski birincil hâlâ 1'de.\npsql -p 5434 -qAtc \"CHECKPOINT\" -c \"SELECT 'yeni birincil: ' || timeline_id FROM pg_control_checkpoint()\"\npsql -p 5433 -Atc \"SELECT 'eski birincil: ' || timeline_id FROM pg_control_checkpoint()\"",
+      "output": "t\nwaiting for server to promote.... done\nserver promoted\nf\nstandby.signal silindi\nyeni birincil: 2\neski birincil: 1",
       "exitCode": 0
     },
     "pg_dump/kur": {
@@ -54967,6 +55699,78 @@
       "output": "tutulan WAL dosyası: 5\n0",
       "exitCode": 0
     },
+    "pg_rewind/kur": {
+      "kind": "shell",
+      "command": "#? Birincil (5433) ve ondan kurulan bekleme sunucusu (5434).\ninitdb -D /srv/tiyatro/a > /dev/null 2>&1\nsed -i \"1i host replication all 127.0.0.1/32 trust\" /srv/tiyatro/a/pg_hba.conf\nmkdir /srv/tiyatro/arsiv\ncat >> /srv/tiyatro/a/postgresql.conf <<'CONF'\nlog_line_prefix = ''\narchive_mode = on\narchive_command = 'cp %p /srv/tiyatro/arsiv/%f'\nrestore_command = 'cp /srv/tiyatro/arsiv/%f %p'\nCONF\npg_ctl -D /srv/tiyatro/a -l /srv/tiyatro/a.log -o \"-p 5433\" -w start > /dev/null\npsql -p 5433 -qc \"CREATE TABLE bilet (id int PRIMARY KEY, koltuk text)\" -c \"INSERT INTO bilet VALUES (1, 'A1'), (2, 'A2')\"\npg_basebackup -h 127.0.0.1 -p 5433 -D /srv/tiyatro/b -R\npg_ctl -D /srv/tiyatro/b -l /srv/tiyatro/b.log -o \"-p 5434\" -w start > /dev/null\nsleep 1\npsql -p 5434 -Atc \"SELECT count(*) || ' bilet, bekleme sunucusunda' FROM bilet\"",
+      "output": "2 bilet, bekleme sunucusunda",
+      "exitCode": 0
+    },
+    "pg_rewind/ayrilma": {
+      "kind": "shell",
+      "command": "#? Failover: b birincil olur ve yeni satış alır.\npg_ctl -D /srv/tiyatro/b -w promote > /dev/null\npsql -p 5434 -qc \"INSERT INTO bilet VALUES (3, 'B1')\"\n#? Ama eski birincil a da hâlâ çalışıyordu ve bir satış daha aldı.\npsql -p 5433 -qc \"INSERT INTO bilet VALUES (4, 'C9')\"\npsql -p 5433 -Atc \"SELECT 'a: ' || string_agg(koltuk, ', ' ORDER BY id) FROM bilet\"\npsql -p 5434 -Atc \"SELECT 'b: ' || string_agg(koltuk, ', ' ORDER BY id) FROM bilet\"",
+      "output": "a: A1, A2, C9\nb: A1, A2, B1",
+      "exitCode": 0
+    },
+    "pg_rewind/dogrudan": {
+      "kind": "shell",
+      "command": "#? a'yı doğrudan b'nin bekleme sunucusu yapmaya çalışır.\npg_ctl -D /srv/tiyatro/a -m fast -w stop > /dev/null\ntouch /srv/tiyatro/a/standby.signal\necho \"primary_conninfo = 'host=127.0.0.1 port=5434'\" >> /srv/tiyatro/a/postgresql.auto.conf\npg_ctl -D /srv/tiyatro/a -l /srv/tiyatro/a.log -o \"-p 5433\" -w start > /dev/null 2>&1\necho \"pg_ctl çıkış kodu: $?\"\ngrep -E \"^(FATAL|DETAIL)\" /srv/tiyatro/a.log | sed -E 's/[0-9A-F]+\\/[0-9A-F]+/LSN/g'\npg_ctl -D /srv/tiyatro/a -m fast -w stop > /dev/null 2>&1\ntrue",
+      "output": "pg_ctl çıkış kodu: 1\nFATAL:  requested timeline 2 is not a child of this server's history\nDETAIL:  Latest checkpoint in file \"pg_control\" is at LSN on timeline 1, but in the history of the requested timeline, the server forked off from that timeline at LSN.",
+      "exitCode": 0
+    },
+    "pg_rewind/kuru": {
+      "kind": "shell",
+      "command": "#? -n: her şeyi yapar ama hedef dizini değiştirmez.\npg_rewind -n -D /srv/tiyatro/a --source-server=\"host=127.0.0.1 port=5434 dbname=postgres\" 2>&1 | sed -E 's/[0-9A-F]+\\/[0-9A-F]+/LSN/g'\nexit ${PIPESTATUS[0]}",
+      "output": "pg_rewind: executing in dry-run mode\npg_rewind: detail: The target directory will not be modified.\npg_rewind: servers diverged at WAL location LSN on timeline 1\npg_rewind: error: could not open file \"/srv/tiyatro/a/pg_wal/000000010000000000000003\": No such file or directory\npg_rewind: error: could not find previous WAL record at LSN",
+      "exitCode": 1
+    },
+    "pg_rewind/geri-sar": {
+      "kind": "shell",
+      "command": "#? Asıl çalıştırma: -c eksik WAL'ı a'nın restore_command'ıyla arşivden alır; -R bekleme ayarlarını yazar.\npg_rewind -D /srv/tiyatro/a --source-server=\"host=127.0.0.1 port=5434 dbname=postgres\" -c -R 2>&1 | sed -E 's/[0-9A-F]+\\/[0-9A-F]+/LSN/g'\npg_ctl -D /srv/tiyatro/a -l /srv/tiyatro/a.log -o \"-p 5433\" -w start > /dev/null\nsleep 2\npsql -p 5433 -Atc \"SELECT 'a: ' || string_agg(koltuk, ', ' ORDER BY id) || ', kurtarmada: ' || pg_is_in_recovery() FROM bilet\"",
+      "output": "pg_rewind: servers diverged at WAL location LSN on timeline 1\npg_rewind: rewinding from last common checkpoint at LSN on timeline 1\npg_rewind: Done!\na: A1, A2, B1, kurtarmada: true",
+      "exitCode": 0
+    },
+    "pg_test_fsync/fsync": {
+      "kind": "shell",
+      "command": "#? Test dosyası WAL'ın duracağı dosya sistemine yazılmalı; -s 1 her testi 1 saniye çalıştırır.\nmkdir -p /srv/kargo/pg_wal\npg_test_fsync -s 1 -f /srv/kargo/pg_wal/test.out | sed -E 's/ +[0-9]+(\\.[0-9]+)? ops\\/sec +[0-9]+ usecs\\/op/   N ops\\/sec   N usecs\\/op/'",
+      "output": "1 second per test\nO_DIRECT supported on this platform for open_datasync and open_sync.\n\nCompare file sync methods using one 8kB write:\n(in \"wal_sync_method\" preference order, except fdatasync is Linux's default)\n        open_datasync   N ops/sec   N usecs/op\n        fdatasync   N ops/sec   N usecs/op\n        fsync   N ops/sec   N usecs/op\n        fsync_writethrough                              n/a\n        open_sync   N ops/sec   N usecs/op\n\nCompare file sync methods using two 8kB writes:\n(in \"wal_sync_method\" preference order, except fdatasync is Linux's default)\n        open_datasync   N ops/sec   N usecs/op\n        fdatasync   N ops/sec   N usecs/op\n        fsync   N ops/sec   N usecs/op\n        fsync_writethrough                              n/a\n        open_sync   N ops/sec   N usecs/op\n\nCompare open_sync with different write sizes:\n(This is designed to compare the cost of writing 16kB in different write\nopen_sync sizes.)\n         1 * 16kB open_sync write   N ops/sec   N usecs/op\n         2 *  8kB open_sync writes   N ops/sec   N usecs/op\n         4 *  4kB open_sync writes   N ops/sec   N usecs/op\n         8 *  2kB open_sync writes   N ops/sec   N usecs/op\n        16 *  1kB open_sync writes   N ops/sec   N usecs/op\n\nTest if fsync on non-write file descriptor is honored:\n(If the times are similar, fsync() can sync data written on a different\ndescriptor.)\n        write, fsync, close   N ops/sec   N usecs/op\n        write, close, fsync   N ops/sec   N usecs/op\n\nNon-sync'ed 8kB writes:\n        write   N ops/sec   N usecs/op",
+      "exitCode": 0
+    },
+    "pg_test_fsync/timing": {
+      "kind": "shell",
+      "command": "#? Saati 1 saniye boyunca art arda okur. Histogramın kendisi her çalıştırmada değiştiği için yalnızca özet satırları.\npg_test_timing -d 1 | grep -E \"^(Testing|System clock|Average|TSC)\" | sed -E 's/[0-9]+\\.[0-9]+ ns/N ns/'",
+      "output": "Testing timing overhead for 1 second.\nSystem clock source: clock_gettime (CLOCK_MONOTONIC)\nAverage loop time including overhead: N ns\nTSC frequency source: x86, not invariant\nTSC frequency in use: 0 kHz\nTSC calibration did not converge\nTSC clock source is not usable. Likely unable to determine TSC frequency. Are you running in an unsupported virtualized environment?",
+      "exitCode": 0
+    },
+    "pg_upgrade/kur": {
+      "kind": "shell",
+      "command": "#? PostgreSQL 18 kümesi; bir tabloda regproc tipinde bir sütun var.\n/usr/lib/postgresql/18/bin/initdb -D /srv/muhasebe/18 > /dev/null 2>&1\n/usr/lib/postgresql/18/bin/pg_ctl -D /srv/muhasebe/18 -l /srv/muhasebe/18.log -w start > /dev/null\npsql -q <<'SQL'\nCREATE TABLE fatura (id int PRIMARY KEY, tutar numeric);\nINSERT INTO fatura SELECT g, g * 10 FROM generate_series(1, 10000) g;\nCREATE TABLE kural (ad text, kontrol regproc);\nINSERT INTO kural VALUES ('tutar pozitif', 'int4abs');\nSQL\npsql -Atc \"SELECT pg_relation_filepath('fatura')\" > /srv/muhasebe/fatura.yol\n/usr/lib/postgresql/18/bin/pg_ctl -D /srv/muhasebe/18 -w stop > /dev/null\n#? Yeni küme 19 ile.\ninitdb -D /srv/muhasebe/19 > /dev/null 2>&1\necho hazır",
+      "output": "hazır",
+      "exitCode": 0
+    },
+    "pg_upgrade/reg": {
+      "kind": "shell",
+      "command": "#? --check, desteklenmeyen reg* sütununu bulur.\ncd /srv/muhasebe\npg_upgrade -b /usr/lib/postgresql/18/bin -d /srv/muhasebe/18 -D /srv/muhasebe/19 --check --link 2>&1 | sed -n '/reg\\*/,$p' | sed -E 's|/srv/muhasebe/19/pg_upgrade_output.d/[0-9T.]+/|19/pg_upgrade_output.d/<zaman>/|'\nKOD=${PIPESTATUS[0]}\n#? Sorunlu sütunların listesi.\ncat /srv/muhasebe/19/pg_upgrade_output.d/*/tables_using_reg.txt\nexit $KOD",
+      "output": "Checking data type usage                                      failed check: Checking for reg* data types in user tables\n\nData type checks failed: \nYour installation contains one of the reg* data types in user tables.\nThese data types reference system OIDs that are not preserved by\npg_upgrade, so this cluster cannot currently be upgraded.  You can\ndrop the problem columns and restart the upgrade.\n\nA list of the problem columns is in the file:\n    19/pg_upgrade_output.d/<zaman>/tables_using_reg.txt\n\nFailure, exiting\nIn database: postgres\n  public.kural.kontrol",
+      "exitCode": 1
+    },
+    "pg_upgrade/duzelt": {
+      "kind": "shell",
+      "command": "#? Sütunu text'e çevirir ve yeniden kontrol eder; --link ile kipe özgü kontroller de yapılır.\n/usr/lib/postgresql/18/bin/pg_ctl -D /srv/muhasebe/18 -l /srv/muhasebe/18.log -w start > /dev/null\npsql -qc \"ALTER TABLE kural ALTER COLUMN kontrol TYPE text\"\n/usr/lib/postgresql/18/bin/pg_ctl -D /srv/muhasebe/18 -w stop > /dev/null\ncd /srv/muhasebe\npg_upgrade -b /usr/lib/postgresql/18/bin -d /srv/muhasebe/18 -D /srv/muhasebe/19 --check --link | tail -2",
+      "output": "\n*Clusters are compatible*",
+      "exitCode": 0
+    },
+    "pg_upgrade/link": {
+      "kind": "shell",
+      "command": "#? Asıl yükseltme, kopyalamadan: sert bağlarla (hard link).\ncd /srv/muhasebe\npg_upgrade -b /usr/lib/postgresql/18/bin -d /srv/muhasebe/18 -D /srv/muhasebe/19 --link > /dev/null\necho \"çıkış kodu: $?\"\n#? fatura tablosunun dosyası artık iki kümede ortak: bağ sayısı 2, inode aynı.\nF=$(cat /srv/muhasebe/fatura.yol)\nstat -c '%h bağ, inode %i: %n' /srv/muhasebe/18/$F /srv/muhasebe/19/$F | sed -E 's|/srv/muhasebe/||; s/inode [0-9]+/inode N/'\n[ $(stat -c %i /srv/muhasebe/18/$F) = $(stat -c %i /srv/muhasebe/19/$F) ] && echo \"aynı dosya\"\n#? Eski kümenin kontrol dosyasının sonuna .old eklendi.\nls /srv/muhasebe/18/global | grep pg_control\n#? Eski kümeyi silmek için oluşturulan betik.\ncat /srv/muhasebe/delete_old_cluster.sh",
+      "output": "çıkış kodu: 0\n2 bağ, inode N: 18/base/5/16384\n2 bağ, inode N: 19/base/5/16384\naynı dosya\npg_control.old\n#!/bin/sh\n\nrm -rf '/srv/muhasebe/18'",
+      "exitCode": 0
+    },
+    "pg_upgrade/geri-don": {
+      "kind": "shell",
+      "command": "#? Yeni küme hiç başlatılmadıysa: .old'u kaldırınca eski küme yeniden açılır.\nmv /srv/muhasebe/18/global/pg_control.old /srv/muhasebe/18/global/pg_control\n/usr/lib/postgresql/18/bin/pg_ctl -D /srv/muhasebe/18 -l /srv/muhasebe/18.log -w start > /dev/null\npsql -Atc \"SELECT current_setting('server_version_num') || ': ' || count(*) || ' fatura' FROM fatura\"\n/usr/lib/postgresql/18/bin/pg_ctl -D /srv/muhasebe/18 -w stop > /dev/null",
+      "output": "180007: 10000 fatura",
+      "exitCode": 0
+    },
     "pg_verifybackup/kur": {
       "kind": "shell",
       "command": "#? Yeni bir veritabanı kümesi oluşturur; artımlı yedek için WAL özetlemesi açılır.\ninitdb -D /srv/okul/data > /dev/null\necho \"summarize_wal = on\" >> /srv/okul/data/postgresql.conf\n#? Sunucuyu başlatır ve hazır olmasını bekler.\npg_ctl -D /srv/okul/data -l /srv/okul/sunucu.log -w start > /dev/null\n#? notlar veritabanını oluşturur ve tam bir yedek alır.\ncreatedb notlar\npsql -q -d notlar -c \"CREATE TABLE karne AS SELECT i AS ogrenci, i % 100 AS puan FROM generate_series(1, 20000) i\"\npg_basebackup -D /srv/okul/tam -c fast",
@@ -55013,6 +55817,36 @@
       "kind": "shell",
       "command": "#? --link kopyalamak yerine sabit bağlantı (hard link) oluşturur.\npg_combinebackup --link /srv/okul/tam /srv/okul/art1 /srv/okul/art2 -o /srv/okul/birlesik\npg_verifybackup -q /srv/okul/birlesik && echo \"birleşik yedek doğrulandı\"\n#? PG_VERSION dosyasının bağlantı sayısı: birleşik yedekteki dosya, zincirdeki bir yedeğin dosyasıyla aynı.\nstat -c '%h %n' /srv/okul/tam/PG_VERSION /srv/okul/art2/PG_VERSION /srv/okul/birlesik/PG_VERSION",
       "output": "pg_combinebackup: warning: --link mode was used; any modifications to the output directory might destructively modify input directories\nbirleşik yedek doğrulandı\n1 /srv/okul/tam/PG_VERSION\n2 /srv/okul/art2/PG_VERSION\n2 /srv/okul/birlesik/PG_VERSION",
+      "exitCode": 0
+    },
+    "pg_waldump/kur": {
+      "kind": "shell",
+      "command": "#? Deneme kümesi, bir tablo ve bir CHECKPOINT. Başlangıç LSN'i bir dosyaya yazılır.\ninitdb -D /srv/kutuphane/data > /dev/null 2>&1\npg_ctl -D /srv/kutuphane/data -l /srv/kutuphane/sunucu.log -w start > /dev/null\npsql -qc \"CREATE TABLE kitap (id int PRIMARY KEY, ad text)\" -c \"CHECKPOINT\"\npsql -Atc \"SELECT pg_current_wal_lsn()\" > /srv/kutuphane/bas.lsn\n#? İki satır ekler, birini günceller; bitiş LSN'i ve tablonun dosya yolu.\npsql -qc \"INSERT INTO kitap VALUES (1, 'Saatleri Ayarlama Enstitüsü'), (2, 'Tutunamayanlar')\"\npsql -qc \"UPDATE kitap SET ad = 'Huzur' WHERE id = 2\"\npsql -Atc \"SELECT pg_current_wal_lsn()\" > /srv/kutuphane/bit.lsn\npsql -Atc \"SELECT 'kitap: ' || pg_relation_filepath('kitap') || ', indeks: ' || pg_relation_filepath('kitap_pkey')\"\npsql -Atc \"SELECT spcname || ': ' || oid FROM pg_tablespace WHERE spcname = 'pg_default'\"\npsql -Atc \"SELECT datname || ': ' || oid FROM pg_database WHERE datname = 'postgres'\"",
+      "output": "kitap: base/5/16384, indeks: base/5/16390\npg_default: 1663\npostgres: 5",
+      "exitCode": 0
+    },
+    "pg_waldump/tablo": {
+      "kind": "shell",
+      "command": "#? Yalnızca kitap tablosunu değiştiren kayıtlar: -R tablespace/veritabanı/relfilenode.\npg_waldump -p /srv/kutuphane/data/pg_wal -s $(cat /srv/kutuphane/bas.lsn) -e $(cat /srv/kutuphane/bit.lsn) -R 1663/5/16384 \\\n  | sed -E 's/len \\(rec\\/tot\\): +[0-9]+\\/ +[0-9]+, //; s/lsn: [0-9A-F]+\\/[0-9A-F]+, prev [0-9A-F]+\\/[0-9A-F]+, //'",
+      "output": "rmgr: Heap        tx:        663, desc: INSERT+INIT off: 1, flags: 0x00, blkref #0: rel 1663/5/16384 blk 0\nrmgr: Heap        tx:        663, desc: INSERT off: 2, flags: 0x00, blkref #0: rel 1663/5/16384 blk 0\nrmgr: Heap        tx:        664, desc: HOT_UPDATE old_xmax: 664, old_off: 2, old_infobits: [], flags: 0x20, new_xmax: 0, new_off: 3, blkref #0: rel 1663/5/16384 blk 0",
+      "exitCode": 0
+    },
+    "pg_waldump/islem": {
+      "kind": "shell",
+      "command": "#? Yalnızca UPDATE'in işlemi: -x ile işlem numarası. COMMIT kaydı zamanı da taşır.\npg_waldump -p /srv/kutuphane/data/pg_wal -s $(cat /srv/kutuphane/bas.lsn) -e $(cat /srv/kutuphane/bit.lsn) -x 664 \\\n  | sed -E 's/len \\(rec\\/tot\\): +[0-9]+\\/ +[0-9]+, //; s/lsn: [0-9A-F]+\\/[0-9A-F]+, prev [0-9A-F]+\\/[0-9A-F]+, //; s/COMMIT [0-9-]+ [0-9:.]+ UTC/COMMIT <zaman>/'",
+      "output": "rmgr: Heap        tx:        664, desc: HOT_UPDATE old_xmax: 664, old_off: 2, old_infobits: [], flags: 0x20, new_xmax: 0, new_off: 3, blkref #0: rel 1663/5/16384 blk 0\nrmgr: Transaction tx:        664, desc: COMMIT <zaman>",
+      "exitCode": 0
+    },
+    "pg_waldump/fpw": {
+      "kind": "shell",
+      "command": "#? CHECKPOINT'ten sonra sayfaya ilk dokunuş: kayıt sayfanın tamamını (full page image) taşır.\npsql -qc \"CHECKPOINT\"\npsql -Atc \"SELECT pg_current_wal_lsn()\" > /srv/kutuphane/bas2.lsn\npsql -qc \"UPDATE kitap SET ad = 'Kürk Mantolu Madonna' WHERE id = 1\"\npsql -Atc \"SELECT pg_current_wal_lsn()\" > /srv/kutuphane/bit2.lsn\n#? -w: yalnızca tam sayfa görüntüsü içeren kayıtlar; -b: yedek blok ayrıntıları.\npg_waldump -p /srv/kutuphane/data/pg_wal -s $(cat /srv/kutuphane/bas2.lsn) -e $(cat /srv/kutuphane/bit2.lsn) -R 1663/5/16384 -w -b \\\n  | sed -E 's/lsn: [0-9A-F]+\\/[0-9A-F]+, prev [0-9A-F]+\\/[0-9A-F]+, //'",
+      "output": "rmgr: XLOG        len (rec/tot):     49/   237, tx:          0, desc: FPI_FOR_HINT \n\tblkref #0: rel 1663/5/16384 fork main blk 0 (FPW); hole: offset: 36, length: 8004",
+      "exitCode": 0
+    },
+    "pg_waldump/istatistik": {
+      "kind": "shell",
+      "command": "#? Aynı aralığın özeti: -z, kayıt sayısı ve boyutu, tam sayfa görüntülerinin boyutu.\npg_waldump -p /srv/kutuphane/data/pg_wal -s $(cat /srv/kutuphane/bas2.lsn) -e $(cat /srv/kutuphane/bit2.lsn) -R 1663/5/16384 -z \\\n  | grep -E \"^(Type|Heap |Total)\"",
+      "output": "Type                                           N      (%)          Record size      (%)             FPI size      (%)        Combined size      (%)\nHeap                                           1 ( 50.00)                   90 ( 64.75)                    0 (  0.00)                   90 ( 27.52)\nTotal                                          2                           139 [42.51%]                  188 [57.49%]                  327 [100%]",
       "exitCode": 0
     },
     "psql.1/kur": {

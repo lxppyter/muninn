@@ -1,0 +1,105 @@
+export const metadata = {
+  title: "F.34 pg_stat_statements",
+  description: "pg_stat_statements ile hangi sorgunun toplamda en çok kaynak harcadığını bulmak: kurulum, sabitlerin $1'e normalleştirilmesi, IN listelerinin tek öğeye indirgenmesi, toplam süre ve blok sayısına göre sıralama, max dolunca atılan girdiler ve dealloc; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="F.34"
+  lead="EXPLAIN tek bir sorguya bakar; ama hangi sorguya bakacağını nereden bileceksin? pg_stat_statements sunucunun çalıştırdığı bütün sorguların planlama ve çalışma istatistiklerini toplar. Bir DBA'in yavaş bir sistemde ilk açtığı görünüm genellikle budur."
+/>
+
+<Senaryo>
+**Kafe** zincirinin sipariş uygulaması yavaş. Kimse hangi sorgunun suçlu olduğunu bilmiyor; DBA tahmin etmek yerine ölçmek istiyor.
+</Senaryo>
+
+## Kurulum
+
+Doküman, modülün ek paylaşılan bellek istediği için `postgresql.conf`'ta `shared_preload_libraries`'e eklenerek yüklenmesi gerektiğini söyler; eklemek ya da çıkarmak sunucunun **yeniden başlatılmasını** gerektirir. Görünüm ise her veritabanında ayrıca `CREATE EXTENSION pg_stat_statements` ile açılır.
+
+<Komut id="F.34/kur" title="Modülü yüklemek" caption="compute_query_id auto: modül yüklü olduğu için sorgu kimliği hesaplanıyor." />
+
+Modül, sorguları `queryid` adlı bir özetle tanır. Doküman, bunun `compute_query_id` `auto` ya da `on` olduğunda otomatik olarak yapıldığını söyler; varsayılan `auto`.
+
+## Sabitler gider, yapı kalır
+
+Doküman: iki sorgu, sabit değerleri dışında anlamca aynıysa **aynı sorgu** sayılır. Sabitler `$1`, `$2` diye gösterilir ve aynı yapıdaki sorgular tek bir girdide toplanır:
+
+<Komut id="F.34/yuk" title="300 tek satır, 5 toplam, 2 IN listesi" caption="300 farklı id tek satır oldu. Üç ve beş öğeli IN listeleri de tek girdi." />
+
+IN listesi için doküman, listenin tek bir öğeye indirgendiğini ama yorum içindeki bir liste işaretiyle gösterildiğini söyler: `($1 /*, ... */)`. Böylece 3 ve 5 öğeli listeler aynı girdiye düşer.
+
+`query` sütunu, doküman deyişiyle **temsilci** bir sorgu metnidir: o `queryid`'yi ilk alan sorgunun metni.
+
+## En pahalı sorguyu bulmak
+
+Uygulama en çok tek satırlık `id` sorgusunu çağırıyor; ama asıl yük başka yerde olabilir. `total_exec_time`'a göre sırala:
+
+<Komut id="F.34/pahali" title="ORDER BY total_exec_time DESC" caption="5 çağrılık toplam sorgusu, 300 çağrılık sorgudan daha pahalı: çağrı başına 1528 blok." />
+
+Sık kullanılan sütunlar:
+
+| Sütun | Anlamı |
+|---|---|
+| `calls` | Kaç kez çalıştırıldı |
+| `total_exec_time`, `mean_exec_time` | Toplam ve ortalama çalışma süresi (ms) |
+| `rows` | Döndürülen ya da etkilenen toplam satır |
+| `shared_blks_hit`, `shared_blks_read` | Tampondan bulunan ve okunan bloklar |
+| `temp_blks_written` | Geçici dosyalara yazılan bloklar |
+| `wal_bytes` | Ürettiği WAL |
+| `plans`, `total_plan_time` | Planlama; yalnızca `track_planning` açıkken |
+| `stats_since` | Bu girdinin istatistik toplamaya başladığı an |
+
+Doküman, başka kullanıcıların sorgu metnini ve `queryid`'sini yalnızca süper kullanıcıların ve `pg_read_all_stats` yetkisine sahip rollerin görebileceğini söyler.
+
+<Tuzak>
+**pg_stat_statements her sorguyu sonsuza kadar tutmaz.** `pg_stat_statements.max` (varsayılan 5000) kadar farklı sorgu tutulur; daha fazlası görülürse doküman, **en az çalıştırılan** sorguların bilgisinin atıldığını söyler. Kaç kez atıldığı `pg_stat_statements_info.dealloc`'ta:
+
+<Komut id="F.34/dolu" title="max = 100, 300 farklı sorgu" />
+
+`dealloc` sürekli artıyorsa iki olasılık var: uygulama sabitleri sorguya gömmek yerine her seferinde farklı yapıda SQL üretiyor, ya da `max` gerçekten küçük. Nadir ama pahalı bir gece raporu atılmış olabilir; `max`'ı büyütmeden önce neden bu kadar çok farklı sorgu olduğuna bak.
+</Tuzak>
+
+## Ayarlar ve sıfırlamak
+
+- `pg_stat_statements.track`: `top` (varsayılan, yalnızca istemcinin doğrudan gönderdiği sorgular), `all` (fonksiyon içindekiler de), `none`.
+- `pg_stat_statements.track_utility`: SELECT/INSERT/UPDATE/DELETE/MERGE dışındaki komutlar; varsayılan `on`.
+- `pg_stat_statements.track_planning`: planlama istatistikleri; varsayılan `off`. Doküman, açmanın özellikle aynı yapıdaki sorgular çok sayıda eşzamanlı bağlantıdan çalıştırıldığında **belirgin bir performans kaybına** yol açabileceğini söyler.
+- `pg_stat_statements.save`: istatistikler sunucu kapanırken diske yazılsın mı; varsayılan `on`.
+
+`pg_stat_statements_reset()` bütün istatistikleri siler; `userid`, `dbid`, `queryid` verilirse yalnızca eşleşenleri. Son parametre `minmax_only` true ise yalnızca en küçük ve en büyük süreleri sıfırlar. Bir değişikliğin etkisini ölçmeden önce sıfırlamak, eski ölçümlerin yeni ölçümlere karışmasını önler.
+
+Doküman, `queryid`'nin ana sürümler arasında **sabit kalacağını varsaymanın güvenli olmadığını** söyler; aynı makine mimarisinde ara sürümler arasında sabit kabul edilebilir.
+
+## Akılda kalsın
+
+<Ozet>
+- `shared_preload_libraries` + yeniden başlatma, sonra her veritabanında `CREATE EXTENSION`.
+- Sabitler `$1` olur; aynı yapıdaki sorgular tek satırda toplanır. IN listeleri tek öğeye indirgenir.
+- Önce `total_exec_time`'a göre sırala: en çok çağrılan değil, toplamda en pahalı olan önemli.
+- Çağrı başına blok, sorgunun ne kadar veriye dokunduğunu gösterir.
+- `max` dolunca en az çalıştırılanlar atılır: `pg_stat_statements_info.dealloc`'u izle.
+- `track_planning` açmak performansa mal olabilir; varsayılanı kapalı.
+- Ölçmeden önce `pg_stat_statements_reset()`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_stat_statements ne işe yarar, nasıl kurulur?"**
+
+"Sunucunun çalıştırdığı sorguların istatistiklerini toplar: kaç kez çağrıldı, toplam ve ortalama süre, kaç satır, kaç blok. Sabitleri $1 gibi parametrelere çevirdiği için aynı sorgunun farklı değerlerle çağrılması tek satırda toplanır. Kurulum için shared_preload_libraries'e ekleyip sunucuyu yeniden başlatırım, sonra kullanacağım veritabanında CREATE EXTENSION pg_stat_statements çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Veritabanı yavaş deniyor. pg_stat_statements'ta neye bakarsın?"**
+
+"Önce total_exec_time'a göre sıralarım; toplamda en çok zamanı alan sorgular sistemin yükünü taşıyor. Bazen tek tek hızlı ama milyonlarca kez çağrılan bir sorgu, bazen günde beş kez çalışan bir rapor. Sonra mean_exec_time'a ve çağrı başına shared_blks_hit + shared_blks_read'e bakarım: çok blok dokunuyorsa muhtemelen bir indeks eksik ya da gereksiz bir tarama var. temp_blks_written varsa sıralama ya da hash work_mem'e sığmıyor. Aday sorguyu gerçek bir değerle EXPLAIN (ANALYZE, BUFFERS) ile incelerim. Değişiklikten sonra sıfırlayıp yeniden ölçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"pg_stat_statements_info'da dealloc sürekli artıyor. Ne yaparsın?"**
+
+"Bu, pg_stat_statements.max'tan fazla farklı sorgu görüldüğü ve en az çalıştırılanların atıldığı anlamına gelir; yani istatistikler eksik ve nadir ama pahalı sorgular kaybolabilir. Önce nedenine bakarım: sorgu metinlerine göre gruplayıp benzer kalıpları ararım. Sık rastlanan neden, uygulamanın sabitleri değil yapıyı değiştirmesi: farklı sayıda sütun, dinamik olarak eklenen koşullar, ya da her seferinde farklı adlı geçici tablolar. Bunu uygulama tarafında düzeltmek en iyisi. Gerçekten çok sayıda meşru sorgu varsa max'ı artırırım; ama bu daha fazla paylaşılan bellek ister ve yeniden başlatma gerekir. Ayrıca istatistikleri düzenli aralıklarla bir tabloya kopyalayıp zaman içindeki değişimi izlerim."
+</Mulakat>
+
+<Kaynak page="pgstatstatements.html" label="pg_stat_statements" />
+
+<Gezinti id="F.34" />

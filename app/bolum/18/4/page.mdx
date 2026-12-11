@@ -1,0 +1,114 @@
+export const metadata = {
+  title: "18.4 Çekirdek Kaynaklarını Yönetmek",
+  description: "PostgreSQL'in işletim sisteminden istediği kaynaklar: paylaşılan bellek ve semaforlar, postgres -C ile hesaplanan shared_memory_size ve huge page sayısı, huge_pages = on'un başlamayan sunucusu, açık dosya sınırları, systemd RemoveIPC, ve OOM killer bir backend'i öldürünce ne olduğu; gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="18.4"
+  lead="PostgreSQL bellek, semafor ve dosya tanımlayıcısı gibi kaynakları işletim sisteminden ister. Çoğu zaman varsayılanlar yeter; ama büyük bir sunucuda bu sınırlar sunucunun başlamamasına ya da bir gece çekirdeğin bir süreci öldürmesine yol açabilir. Bu bölüm, yeni bir Linux sunucusunu PostgreSQL için hazırlarken bakılacak yerleri anlatıyor."
+/>
+
+<Senaryo>
+**Banka** şubesinin DBA'i veritabanı için yeni bir Linux sunucusu hazırlıyor: ne kadar paylaşılan bellek gerekecek, huge page kullanılmalı mı, çekirdek bir süreci öldürürse ne olur?
+</Senaryo>
+
+<Komut id="18.4/kur" title="Banka kümesi" />
+
+## Paylaşılan bellek ve semaforlar
+
+Doküman, PostgreSQL'in varsayılan olarak **çok küçük** bir System V paylaşılan bellek ve çok daha büyük bir anonim `mmap` paylaşılan bellek ayırdığını söyler; Linux'ta POSIX semaforları kullanılır. Bu yüzden eski kılavuzlardaki `SHMMAX` gibi çekirdek ayarları bugün Linux'ta genellikle gerekmez; doküman da Linux'un varsayılan paylaşılan bellek ayarlarının, `shared_memory_type`'ı `sysv` yapmadıysan genellikle yeterli olduğunu söyler.
+
+Ne kadar bellek gerektiğini tahmin etmen gerekmez. Bazı parametreler **çalışma zamanında hesaplanır** ve doküman deyişiyle sunucuyu başlatmadan önce `postgres -C` ile görülebilir:
+
+<Komut id="18.4/hesap" title="postgres -C" caption="Varsayılanlarla 153 MB ve 77 huge page; shared_buffers=1GB ile 1089 MB ve 545. Bu makinede hiç huge page ayrılmamış." />
+
+`-c` ile verilen ayar, dosyadaki değeri yalnızca bu hesap için geçersiz kılar: `shared_buffers`'ı değiştirmeden önce ne kadar bellek isteyeceğini görürsün.
+
+<Komut id="18.4/bellek-turu" title="Bu sunucunun ayarları" caption="huge_pages try, ama huge_pages_status off: huge page bulunamadı, normal sayfalara düşüldü." />
+
+## Huge pages
+
+Huge page'ler, bu makinede 2 MB olan büyük bellek sayfalarıdır; kullanmak için çekirdeğin `CONFIG_HUGETLBFS` ve `CONFIG_HUGETLB_PAGE` ile derlenmiş olması gerekir. Doküman, PostgreSQL'in varsayılan davranışını şöyle anlatır: mümkünse sistemin varsayılan huge page boyutuyla kullanmak, **başarısız olursa normal sayfalara düşmek**. Yukarıdaki `huge_pages_status = off` bu düşüşün sonucu.
+
+Dokümandaki adımlar:
+
+```
+postgres -D $PGDATA -C shared_memory_size_in_huge_pages
+grep ^Hugepagesize /proc/meminfo
+sysctl -w vm.nr_hugepages=<hesaplanan sayı>
+```
+
+Doküman, ayarı yeniden başlatmalardan sonra da geçerli olsun diye `/etc/sysctl.conf`'a eklemeyi hatırlatır; çekirdek parçalanma yüzünden sayfaları hemen ayıramayabilir, komutu tekrarlamak ya da yeniden başlatmak gerekebilir.
+
+<Tuzak>
+**`huge_pages = on`, huge page yoksa sunucuyu başlatmaz.** Doküman: bu ayarla yeterli huge page yoksa PostgreSQL başlamaz.
+
+<Komut id="18.4/huge-on" title="huge_pages = on, ayrılmış huge page 0" />
+
+Varsayılan davranış sessizce normal sayfalara düşer; `on` ise eksik ayarı başlangıçta görünür kılar. Ama `on`'u ancak `vm.nr_hugepages` ayarlandıktan sonra kullan. `shared_buffers`'ı büyüttüğünde huge page sayısını da yeniden hesaplamayı unutma: yoksa bir sonraki yeniden başlatma başarısız olur.
+</Tuzak>
+
+## Kaynak sınırları
+
+Doküman, özellikle kullanıcı başına süreç sayısı, süreç başına açık dosya sayısı ve süreç başına bellek sınırlarının önemli olduğunu söyler. Linux'ta çekirdeğin toplam açık dosya sınırı `fs.file-max`'tir:
+
+<Komut id="18.4/limit" title="Açık dosya sınırları" />
+
+Her backend çok sayıda dosya açabilir; doküman, sistem sınırına takılınca `max_files_per_process` ile PostgreSQL'in açık dosya tüketiminin sınırlanabileceğini söyler (bu sunucuda 1000).
+
+## systemd RemoveIPC
+
+systemd'nin `logind.conf`'taki `RemoveIPC` ayarı, bir kullanıcı tamamen çıkış yaptığında IPC nesnelerini siler; sistem kullanıcıları muaftır. Doküman, belirtisinin şöyle bir uyarı olduğunu gösterir:
+
+```
+WARNING:  could not remove shared memory segment "/PostgreSQL.1450751626": No such file or directory
+```
+
+Çözüm: `postgres` kullanıcısını **sistem kullanıcısı** olarak oluşturmak (`useradd -r`, `adduser --system`) ya da `RemoveIPC=no` ayarlamak. Doküman açık: bu ikisinden en az biri sağlanmazsa sunucu çok güvenilmez olur.
+
+## Linux bellek aşımı (OOM)
+
+Doküman, Linux çekirdeğinin bellek aşımını (overcommit) uygulama biçimi yüzünden, bellek baskısı altında çekirdeğin (**OOM killer**) postmaster dahil bir PostgreSQL sürecini sonlandırabileceğini söyler. Bir backend'in öldürülmesini `kill -9` ile taklit edelim:
+
+<Komut id="18.4/oom" title="Bir backend'e SIGKILL" caption="Postmaster bütün bağlantıları kesti, belleği yeniden başlattı ve sunucu kurtarmadan sonra hazır." />
+
+Doküman: bir alt süreç öldürülürse PostgreSQL genellikle kalan bütün bağlantıları sonlandırır ve `restart_after_crash` açıksa otomatik olarak kurtarır, değilse kapanır. **Postmaster** öldürülürse bütün bağlantılar sonunda kesilir ve sunucuyu yeniden başlatmak gerekir. Yani tek bir sorgunun aşırı bellek kullanması bütün kullanıcıları etkiler.
+
+Dokümanın önerileri:
+
+- `vm.overcommit_memory = 2` (katı aşım): OOM killer'ı tamamen önlemez ama olasılığını belirgin biçimde azaltır.
+- Postmaster'ın OOM skorunu `-1000` yapmak, böylece çekirdek onu seçmesin. Bu, root olarak başlatma betiğinde yapılır.
+- Alt süreçler için `PG_OOM_ADJUST_FILE=/proc/self/oom_score_adj` ve `PG_OOM_ADJUST_VALUE=0`: backend'ler normal skora döner, bir şey öldürülecekse postmaster değil bir backend olur. Bu değişkenler verilmezse alt süreçler postmaster ile aynı skoru taşır.
+
+## Akılda kalsın
+
+<Ozet>
+- Linux'ta paylaşılan bellek büyük ölçüde `mmap`; eski `SHMMAX` ayarları genellikle gerekmez.
+- Bellek ihtiyacını tahmin etme: `postgres -C shared_memory_size` ve `shared_memory_size_in_huge_pages`.
+- Varsayılan `huge_pages` sessizce normal sayfalara düşer; `huge_pages_status`'a bak. `on` yetersizse sunucu başlamaz.
+- `shared_buffers` değişince huge page sayısını yeniden hesapla.
+- `postgres` sistem kullanıcısı olmalı ya da `RemoveIPC=no`; yoksa sunucu çok güvenilmez olur.
+- OOM bir backend'i öldürünce bütün bağlantılar kesilir; postmaster'ı koru (`-1000`), backend'leri normal bırak.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Sunucunun ne kadar paylaşılan bellek isteyeceğini nasıl öğrenirsin?"**
+
+"postgres -D veri_dizini -C shared_memory_size ile; bu, ayarlardan hesaplanan bir parametre ve sunucuyu başlatmadan okunabiliyor. Huge page kullanacaksam shared_memory_size_in_huge_pages bana kaç huge page ayırmam gerektiğini söyler. -c shared_buffers=... ekleyerek bir değişikliğin etkisini önceden görebilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yeni bir sunucuda huge pages'i nasıl ayarlarsın?"**
+
+"shared_buffers'ı belirledikten sonra postgres -C shared_memory_size_in_huge_pages ile gereken sayıyı alırım, /proc/meminfo'dan huge page boyutunu kontrol ederim, vm.nr_hugepages'i sysctl ile ayarlar ve sysctl.conf'a yazarım. Sonra huge_pages = on yaparım: varsayılan davranış sessizce normal sayfalara düşer ve fark etmeyebilirim; on ise eksik ayarda sunucuyu başlatmaz, hatayı hemen görürüm. Başladıktan sonra huge_pages_status'un on olduğunu doğrularım. shared_buffers her değiştiğinde sayıyı yeniden hesaplarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gece log'da 'terminated by signal 9: Killed' ve ardından 'all server processes terminated; reinitializing' görüyorsun. Ne oldu, ne yaparsın?"**
+
+"Bir backend SIGKILL ile öldürülmüş; Linux'ta bunun en olası nedeni OOM killer, dmesg ya da sistem günlüğünde 'Out of memory: Killed process' satırıyla doğrularım. Postmaster bütün bağlantıları kesip kurtarma yaptı; yani tek bir sorgu herkesi etkiledi. Kısa vadede o anda çalışan sorguyu (log'daki 'Failed process was running' satırı) ve bellek ayarlarını incelerim: work_mem çarpı eşzamanlı işlem ve bağlantı sayısı fiziksel belleği aşıyor olabilir. Kalıcı olarak vm.overcommit_memory = 2 ve uygun bir overcommit_ratio, postmaster için oom_score_adj = -1000 ve PG_OOM_ADJUST_FILE ile backend'lerin normal skoru; bağlantı sayısını da bir havuzlayıcıyla sınırlarım."
+</Mulakat>
+
+<Kaynak page="kernel-resources.html" label="Managing Kernel Resources" />
+
+<Gezinti id="18.4" />
