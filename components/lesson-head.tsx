@@ -14,8 +14,8 @@ export function Baslik({ id, lead }: { id: string; lead?: string }) {
       <h1 className="mt-5 font-serif text-5xl leading-[1.05] text-pale md:text-6xl">
         <span className="text-rose">{f.section.id}</span> {f.section.tr}
       </h1>
-      <div className="mt-3 font-serif text-xl text-muted italic">{f.section.title}</div>
-      {lead && <p className="mt-6 max-w-2xl text-[1.12rem] leading-relaxed text-[#d4d7dc]">{lead}</p>}
+      <div className="mt-3 font-accent text-2xl text-muted">{f.section.title}</div>
+      {lead && <p className="mt-6 max-w-2xl text-[1.12rem] leading-relaxed text-prose">{lead}</p>}
       <div className="mt-6 flex flex-wrap gap-3 font-mono text-[11px] tracking-[0.14em] uppercase">
         <a
           href={DOCS_BASE + f.section.docs}

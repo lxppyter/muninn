@@ -61,17 +61,21 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 | | 28 Reliability and the Write-Ahead Log | 3 / 3 (curated) |
 | | 29 Logical Replication | 7 / 7 (curated) |
 | | 30 Just-in-Time Compilation (JIT) | 4 / 4 |
+| V. Server Programming | 36 Extending SQL | 7 / 7 (curated) |
+| | 37 Triggers | 2 / 2 (curated) |
+| | 38 Event Triggers | 2 / 2 (curated) |
+| | 39 The Rule System | 3 / 3 (curated) |
+| | 41 PL/pgSQL | 11 / 11 (curated) |
 
 ## What's next
 
 The plan follows this order. Like every page on the site, new content is based on the official documentation, and every output is verified by running it on a real PostgreSQL 19 server.
 
-1. **SQL view in Part III:** `psql -c "..."` commands in the command boxes can also be shown as SQL with one click: the query at a `muninn=#` prompt, with psql's own output below.
-2. **What a database developer needs:** views and materialized views, writing functions and procedures, triggers and event triggers, PL/pgSQL (cursors, error handling, `RAISE`, dynamic SQL), `MERGE` and `INSERT ... ON CONFLICT`, prepared statements, `LISTEN`/`NOTIFY`.
-3. **psql:** meta-commands, `copy`, variables, `watch` and scripting.
-4. **The Reference part, in plain language:** common SQL commands and tools such as `pg_dump`, `pgbench`, `initdb` and `pg_ctl`. Each page covers what the command does, its most common form, key options and real examples, and links to the official docs for the full syntax.
-5. **Missing DBA topics:** pg_stat_statements and auto_explain, kernel resources (huge pages, shared memory), physical storage (page layout, FSM, TOAST) and the missing subsections of partly covered chapters.
-6. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL. Widely used PostgreSQL tools (PgBouncer, pgBackRest, Patroni) are under consideration.
+1. **What a database developer needs:** views and materialized views, writing functions and procedures, triggers and event triggers, PL/pgSQL (cursors, error handling, `RAISE`, dynamic SQL), `MERGE` and `INSERT ... ON CONFLICT`, prepared statements, `LISTEN`/`NOTIFY`.
+2. **psql:** meta-commands, `copy`, variables, `watch` and scripting.
+3. **The Reference part, in plain language:** common SQL commands and tools such as `pg_dump`, `pgbench`, `initdb` and `pg_ctl`. Each page covers what the command does, its most common form, key options and real examples, and links to the official docs for the full syntax.
+4. **Missing DBA topics:** pg_stat_statements and auto_explain, kernel resources (huge pages, shared memory), physical storage (page layout, FSM, TOAST) and the missing subsections of partly covered chapters.
+5. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL. Widely used PostgreSQL tools (PgBouncer, pgBackRest, Patroni) are under consideration.
 
 ## Tech stack
 

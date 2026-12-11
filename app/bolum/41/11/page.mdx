@@ -1,0 +1,105 @@
+export const metadata = {
+  title: "41.11 PL/pgSQL Perde Arkası",
+  description: "PL/pgSQL'in iki iç ayrıntısı: değişken yerleştirme (değişken ile kolon adı çakışınca 'column reference is ambiguous', adları nitelemek, #variable_conflict use_column'un sessiz tehlikesi, değişkenlerin yalnızca veri değeri taşıması) ve plan önbelleği (komutların ilk çalıştıklarında hazırlanması, 'now' sabitinin oturum boyunca donması); hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.11"
+  lead="Doküman bu bölümü, PL/pgSQL kullanıcılarının bilmesi çoğu zaman önemli olan uygulama ayrıntıları olarak tanıtır. İki konu vardır: fonksiyonun değişkenleri SQL komutlarına nasıl yerleştirilir, ve komutların planları nasıl hazırlanıp saklanır. İkisi de anlaşılması zor hataların kaynağıdır."
+/>
+
+<Senaryo>
+**Kitapçı**'nın stok fonksiyonlarından biri "column reference is ambiguous" hatası veriyor. Geliştirici hatayı bir ayarla susturuyor; bu sefer fonksiyon hiç hata vermeden boş liste döndürüyor. Satış kaydı fonksiyonu ise bütün gün aynı saati yazıyor.
+</Senaryo>
+
+<Sql id="41.11/kurulum" title="Kitaplar" />
+
+## Değişken yerleştirme
+
+Bir fonksiyonun SQL komutları onun değişkenlerine ve parametrelerine başvurabilir. PL/pgSQL bu başvuruların yerine sorgu parametreleri koyar, ama yalnızca **sözdizimi olarak bir parametreye izin verilen yerlerde**. Doküman uç bir örnek verir:
+
+```sql
+INSERT INTO foo (foo) VALUES (foo(foo));
+```
+
+İlk `foo` bir tablo, ikincisi bir kolon, üçüncüsü bir fonksiyon adı olmak zorundadır; bunların yerine hiçbir şey konmaz. Yalnızca sonuncusu bir değişken olabilir. Doküman sonucu şöyle özetler: değişken yerleştirme bir SQL komutuna yalnızca **veri değerleri** koyabilir; komutun hangi veritabanı nesnelerine başvurduğunu değiştiremez:
+
+<Sql id="41.11/tablo-degisken" title="Tablo adı bir değişkende" caption="tablo burada bir tablo adı olmak zorunda; değişkenin değeri değil, 'tablo' adlı bir tablo arandı." />
+
+Tablo ya da kolon adı değişkense, komut 41.5'teki gibi metin olarak kurulup `EXECUTE` ile çalıştırılır.
+
+## Ad çakışması
+
+`WHERE stok < stok` yazıldığında `stok` hem `kitaplar` tablosunun kolonu hem fonksiyonun parametresi olabilir. Doküman varsayılan davranışı söyler: bir ad hem değişkene hem kolona işaret edebiliyorsa PL/pgSQL hata verir:
+
+<Sql id="41.11/belirsiz" title="Parametre ile kolon aynı adda" />
+
+Doküman üç çözüm sayar: adı değiştirmek, başvuruyu nitelemek ya da PL/pgSQL'e hangisini tercih edeceğini söylemek.
+
+- **Adı değiştirmek:** en basiti. Doküman, hiçbir kolon adı `v_` ile başlamıyorsa değişkenlere `v_` öneki vermeyi önerir (`v_stok`, ya da parametreler için `p_stok`).
+- **Nitelemek:** kolon için tablo adı ya da takma adı (`k.stok`); parametre için fonksiyonun adı (`azalanlar.stok`). Parametreler ve `FOUND` gibi özel değişkenler, fonksiyonun adıyla etiketlenmiş görünmez bir dış blokta tanımlı sayılır. `DECLARE`'daki değişkenler için bloğa bir etiket verilir (`<<blok>>` ve `blok.degisken`).
+
+<Sql id="41.11/nitelikli" title="k.stok < azalanlar.stok" caption="Kolon tablo takma adıyla, parametre fonksiyon adıyla nitelendi; stoğu 5'in altındaki iki kitap geldi." />
+
+- **Tercih bildirmek:** `plpgsql.variable_conflict` ayarı (`error`, `use_variable`, `use_column`; varsayılan `error`; yalnızca superuser değiştirebilir) ya da fonksiyonun başına yazılan `#variable_conflict` ile.
+
+<Tuzak>
+**`#variable_conflict` hatayı çözmez, gizler.** Yukarıdaki belirsiz fonksiyona `#variable_conflict use_column` eklenince hata kaybolur; ama `stok < stok` artık "kolon kolondan küçük mü" demektir ve hiçbir satır için doğru değildir:
+
+<Sql id="41.11/use-column" title="use_column ile aynı fonksiyon" caption="Hata yok, sonuç da yok: sıfır satır." />
+
+`use_variable` seçilseydi bu sefer iki taraf da parametre olurdu ve yine sıfır satır gelirdi. Varsayılan `error` ayarını değiştirme; belirsizliği adları niteleyerek ya da önek kullanarak gider. Fonksiyon sonra kim tarafından okunursa okunsun, `k.stok < azalanlar.stok` ne demek istediğini açıkça söyler.
+</Tuzak>
+
+Değişken yerleştirme yalnızca `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE` ve bunları içeren komutlarda (`EXPLAIN`, `CREATE TABLE ... AS SELECT` gibi) yapılır. Başka bir komutta değişken kullanmak gerekiyorsa komut metin olarak kurulur ve `EXECUTE` edilir. `EXECUTE`'un metninde de yerleştirme yapılmaz; değerler `USING` ile verilir.
+
+## Plan önbelleği
+
+Doküman süreci şöyle anlatır: fonksiyon bir oturumda ilk kez çağrıldığında kaynak kod ayrıştırılır ve bir iç komut ağacı kurulur, ama içindeki SQL ifadeleri ve komutları hemen çevrilmez. Her SQL komutu, **ilk çalıştığı anda** hazırlanır ve sonraki çalışmalarda yeniden kullanılır. Bunun iki sonucu vardır:
+
+- Hiç çalışmayan dallar hiçbir maliyet getirmez; ama oradaki hatalar da, o dal çalışana kadar bulunmaz (yalnızca basit sözdizimi hataları ilk ayrıştırmada yakalanır).
+- Komut her çalışmada aynı tablolara ve kolonlara başvurmalıdır. Bir record değişkeninin alan tipleri de çağrılar arasında değişmemelidir.
+
+Sunucu hazırlanan komutun planını da saklayabilir. Saklanmayan plan her seferinde güncel parametre değerleriyle yeniden yapılır; komut çok kez çalışıyorsa sunucu, parametre değerlerine bağlı olmayan "genel" (generic) bir plan saklamayı düşünebilir. Ayrıntılar `PREPARE` komutundadır. `EXECUTE` her çalışmada yeniden ayrıştırma ve yeni bir plan demektir; esnekliğin bedeli budur.
+
+Aynı trigger fonksiyonu birkaç tabloda kullanılıyorsa her fonksiyon ve tablo ikilisi için ayrı bir önbellek tutulur. Polimorfik fonksiyonlarda da çağrıldıkları her argüman tipi birleşimi için ayrı bir önbellek vardır.
+
+<Tuzak>
+**Fonksiyonun içine yazılan `'now'` metni oturum boyunca donar.** Doküman bu örneği verir: `INSERT ... VALUES (..., 'now')` komutu hazırlanırken `'now'` metni bir zaman sabitine çevrilir ve o değer oturumun geri kalanında kullanılır. Üç ayrı işlemde ikişer kayıt:
+
+<Sql id="41.11/now" title="'now' ile now()" caption="now() üç işlemde üç farklı zaman yazdı; 'now' sabiti üç kayıtta da ilk çağrıdaki zamanı tekrarladı." />
+
+Doküman, `'now'`'ı önce bir metin değişkenine atamanın çalıştığını ama verimli olmadığını, her iki durumda da `now()` ya da `current_timestamp` kullanmanın daha iyi olduğunu söyler. Genel ders: hazırlanan bir komutta sabit olarak duran her şey, önbellekte de sabit kalır.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Değişkenler SQL komutlarına yalnızca veri değeri olarak girer; tablo, kolon ya da fonksiyon adı değişkenle verilemez. Adlar için `EXECUTE` ve `format('%I')`.
+- Değişken ile kolon adı çakışınca varsayılan davranış hata vermektir ("column reference is ambiguous"). Bu iyi bir şeydir.
+- Çakışmayı adları niteleyerek (`tablo.kolon`, `fonksiyon_adi.parametre`, `etiket.degisken`) ya da önekle (`p_`, `v_`) gider; `#variable_conflict` ile susturma, sessizce yanlış sonuç verebilir.
+- Her SQL komutu ilk çalıştığında hazırlanır ve oturum boyunca saklanır; çalışmayan bir daldaki hata, dal çalışana kadar görünmez. Her dalı test et.
+- Fonksiyon içinde zaman için `'now'` sabiti değil, `now()` ya da `current_timestamp` kullan.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PL/pgSQL fonksiyonum 'column reference is ambiguous' hatası veriyor. Ne yapmalıyım?"**
+
+"Fonksiyonun bir parametresi ya da değişkeni, sorgudaki bir tablonun kolonuyla aynı ada sahip; PostgreSQL hangisini kastettiğimi bilemiyor. En temiz çözüm adları ayırmak: parametrelere p_, değişkenlere v_ öneki veririm. Ya da kolonu tablo adıyla, parametreyi fonksiyonun adıyla nitelerim: k.stok < azalanlar.stok. Hatayı bir ayarla susturmam, çünkü o zaman PostgreSQL ikisinden birini sessizce seçer ve yanlış sonuç alabilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir PL/pgSQL fonksiyonu aylarca çalıştı, bugün nadir bir dala girince 'column does not exist' hatası verdi. Bu nasıl mümkün?"**
+
+"PL/pgSQL, fonksiyon oluşturulurken yalnızca sözdizimini kontrol eder. İçindeki her SQL komutu ancak ilk çalıştığı anda hazırlanır; tablo ve kolon adları da o anda çözülür. Bugüne kadar o dala hiç girilmediği için yanlış kolon adı fark edilmedi. Bunu önlemek için fonksiyonun her dalını test eden testler yazarım; Ayrıca bir tabloda kolon adı değiştiğinde o tabloyu kullanan fonksiyonları gözden geçiririm; sorun ancak ilgili komut çalıştığında ortaya çıkar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip ad çakışmalarından kurtulmak için plpgsql.variable_conflict'i use_column yapmak istiyor. Görüşün nedir?"**
+
+"Karşı çıkarım. Doküman bu ayarın Oracle gibi sistemlerle uyumluluk için var olduğunu söylüyor, ama etkisi şu: belirsiz her ad sessizce kolon olarak yorumlanır. Bir parametreyle karşılaştırılmak istenen bir kolon kendisiyle karşılaştırılır, sorgu hata vermez ama yanlış sonuç döndürür. Bu, bir hatadan çok daha tehlikelidir, çünkü fark edilmez. Ayrıca ayar yalnızca sonraki derlemeleri etkiler ve sunucu genelinde değiştirilirse bütün fonksiyonların anlamını değiştirebilir. Bunun yerine bir isimlendirme kuralı (p_ ve v_ önekleri) ve kod incelemesinde nitelenmiş kolon adları isterim. Varsayılan error değeri, çakışmaları geliştirme sırasında yakalayan bir güvenlik ağıdır; ona dokunmam."
+</Mulakat>
+
+<Kaynak page="plpgsql-implementation.html" label="41.11 PL/pgSQL under the Hood" />
+
+<Gezinti id="41.11" />

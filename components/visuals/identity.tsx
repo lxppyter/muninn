@@ -75,7 +75,7 @@ export function IdentityMatrix() {
                   onClick={() => setCell(key)}
                   className={`rounded border py-1.5 text-center transition-colors ${
                     ok ? "border-tk-string/40 text-pale" : "border-danger/50 text-danger"
-                  } ${on ? "ring-2 ring-signal" : "hover:border-muted"} ${ok ? "bg-[#8bd5a60a]" : "bg-danger/5"}`}
+                  } ${on ? "ring-2 ring-signal" : "hover:border-muted"} ${ok ? "bg-tk-string/4" : "bg-danger/5"}`}
                   title={ok ? `id ${shown}` : c.error}
                 >
                   {ok ? `✓ ${shown}` : "✕"}

@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "39.3 Materialized View'lar",
+  description: "Materialized view: sorgunun sonucunu tablo gibi saklayan view. REFRESH MATERIALIZED VIEW, yenilenene kadar bayat kalan veri, doğrudan güncellenememesi, materialized view'a indeks, CONCURRENTLY için gereken unique indeks, WITH NO DATA ve pg_matviews; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="39.3"
+  lead="View her kullanımda sorgusunu yeniden çalıştırır. Materialized view ise sorgunun sonucunu bir tablo gibi saklar: okumak hızlıdır, çünkü hesap önceden yapılmıştır. Bedeli şudur: veri, sen yenileyene kadar eski kalır."
+/>
+
+<Senaryo>
+**Veteriner** zincirinin yönetim ekranı, aylık ve türe göre ciroyu gün boyu gösteriyor. Her açılışta 200.000 muayene satırı yeniden toplanıyor. Rakamların dakikası dakikasına güncel olması gerekmiyor; günde bir kez yenilenmesi yeterli.
+</Senaryo>
+
+<Sql id="39.3/kurulum" title="200.000 muayene" />
+
+## Oluşturmak
+
+<Sql id="39.3/olustur" title="CREATE MATERIALIZED VIEW aylik_ciro" caption="Sonuç oluşturma anında hesaplandı ve saklandı. Sorgu artık 200.000 satırı değil, saklanan satırları okuyor." />
+
+Doküman materialized view'ı şöyle anlatır: view'lar gibi kural sistemini kullanır, ama sonuçları tabloya benzer bir biçimde saklar. Sorgulandığında veri doğrudan, bir tablodan okunur gibi okunur; kural yalnızca materialized view'ı **doldurmak** için kullanılır. Saklandığı için üzerine, tabloya olduğu gibi indeks de kurulabilir; yukarıda `(ay, tur)` üzerine bir unique indeks kurduk.
+
+`CREATE TABLE AS` ile farkı: sorgu, bir view'ınki gibi saklanır. Bu sayede veri tek komutla yeniden üretilebilir.
+
+## Yenilenene kadar eski
+
+Tabloya yeni bir muayene ekleyelim:
+
+<Sql id="39.3/bayat" title="Tablo değişti; materialized view değişmedi" caption="Mayıs kuş cirosu: materialized view'da 4.665.750, tabloda 4.670.750. REFRESH'ten sonra ikisi aynı." />
+
+Doküman bunu açıkça söyler: materialized view'daki veriye erişim çoğu zaman alttaki tablolara ya da bir view'a erişimden çok daha hızlıdır, ama veri her zaman güncel değildir; bazen güncel veriye de gerek yoktur. Dokümanın satış özeti örneğinde materialized view, tamamlanmamış bugünü dışarıda bırakan bir koşulla tanımlanır ve her gece `REFRESH MATERIALIZED VIEW` çalıştıran bir iş önerilir.
+
+Materialized view doğrudan güncellenemez; veri yalnızca yenileyerek değişir:
+
+<Sql id="39.3/dogrudan" title="UPDATE aylik_ciro" />
+
+<Tuzak>
+**Düz REFRESH, materialized view'ı yenilenme süresince okumaya kapatır.** `REFRESH MATERIALIZED VIEW`, yenileme bitene kadar materialized view'ı okuyan sorguları bekletir. Hesaplaması dakikalar süren bir rapor yenilenirken, onu okuyan ekranlar da o kadar bekler.
+
+`CONCURRENTLY` ile yenileme okumaları engellemez; yeni sonucu eskisiyle karşılaştırıp yalnızca farkları yazar. Ama bunun için materialized view'da, WHERE koşulu olmayan bir **unique indeks** olmalıdır:
+
+<Sql id="39.3/concurrently-index" title="Unique indeks olmadan CONCURRENTLY" />
+
+<Sql id="39.3/concurrently" title="Unique indeksli materialized view" caption="aylik_ciro'da (ay, tur) unique indeksi var; yenileme okumaları engellemeden yapıldı." />
+
+`CONCURRENTLY` farkları hesapladığı için, değişen satır çok olduğunda düz yenilemeden daha yavaş olabilir. Seçim, okumaların bekleyip bekleyemeyeceğine göre yapılır.
+</Tuzak>
+
+## Boş oluşturmak
+
+`WITH NO DATA` ile oluşturulan bir materialized view, ilk yenilemeye kadar sorgulanamaz:
+
+<Sql id="39.3/no-data" title="WITH NO DATA" />
+
+Bu, örneğin büyük bir materialized view'ı bir göç sırasında hızlıca oluşturup ilk doldurmayı daha sonra yapmak için kullanılır. Materialized view'lar `pg_matviews` görünümünde listelenir; `ispopulated` dolu olup olmadığını söyler:
+
+<Sql id="39.3/katalog" title="pg_matviews" />
+
+## Ne zaman?
+
+Doküman, yerel dosyadaki bir kelime listesini bir yabancı tablo (foreign table) üzerinden okuyan bir örnek verir. Aynı veriyi materialized view'a alıp üzerine indeks kurunca, dokümanın kendi ölçümünde tam eşleşme araması 188 ms'den 0,1 ms'ye iner. Doküman, uzak bir sisteme erişimde farkın genellikle daha da büyük olacağını söyler ve şöyle bağlar: uzak verinin yerel veritabanına dönem dönem güncellenmesine katlanabiliyorsan, performans kazancı büyük olabilir.
+
+Kısacası materialized view şu durumlarda uygundur:
+
+- Sonuç pahalı hesaplanıyor ve sık okunuyor.
+- Verinin bir süre eski kalması kabul edilebiliyor.
+- Kaynak yavaş: uzak bir sunucu, büyük birleşimler, ağır aggregate'ler.
+
+## Akılda kalsın
+
+<Ozet>
+- Materialized view sorgunun sonucunu saklar; okumak hızlıdır ama veri `REFRESH MATERIALIZED VIEW` çalışana kadar eski kalır. Yenilemeyi kendiliğinden yapan bir mekanizma yoktur; bir zamanlanmış iş kurmak sana kalır.
+- Materialized view doğrudan güncellenemez; veri yalnızca yenileyerek değişir. Üzerine tablo gibi indeks kurulabilir.
+- Düz `REFRESH` yenileme süresince okumaları bekletir. `CONCURRENTLY` bekletmez, ama WHERE koşulu olmayan bir unique indeks ister.
+- `WITH NO DATA` ile oluşturulan materialized view ilk REFRESH'e kadar sorgulanamaz; `pg_matviews.ispopulated` bunu gösterir.
+- Pahalı, sık okunan ve bir süre eski kalabilen sonuçlar için uygundur; anlık doğruluk gereken yerde view ya da doğrudan sorgu kullan.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"View ile materialized view arasındaki fark nedir?"**
+
+"View veri saklamaz, her sorgulandığında arkasındaki sorgu çalışır; sonuç her zaman günceldir. Materialized view sorgunun sonucunu tablo gibi saklar; okumak hızlıdır ama veri REFRESH MATERIALIZED VIEW çalışana kadar eski kalır. Materialized view'a indeks kurulabilir, ama doğrudan INSERT ya da UPDATE yapılamaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Raporlama ekranı her gece materialized view yenilenirken birkaç dakika donuyor. Ne yaparsın?"**
+
+"Düz REFRESH, yenileme bitene kadar materialized view'ı okuyan sorguları bekletir; donma buradan geliyor. REFRESH MATERIALIZED VIEW CONCURRENTLY kullanırım; okumaları engellemeden yeniler. Bunun için materialized view'da WHERE koşulu olmayan bir unique indeks olmalı, yoksa komut hata verir; raporun doğal anahtarı üzerine, örneğin (ay, tur) için bir unique indeks kurarım. CONCURRENTLY farkları hesapladığı için daha uzun sürebilir; yenilemenin raporun en az kullanıldığı saatte yapılmasını da sağlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir panel için materialized view mı, özet tablo ve trigger mı, yoksa doğrudan sorgu mu seçersin?"**
+
+"Önce verinin ne kadar güncel olması gerektiğini sorarım. Anlık doğruluk gerekiyorsa ve sorgu indekslerle yeterince hızlıysa doğrudan sorgu ya da view yeterli. Dakikalar ya da saatler kadar gecikme kabul ediliyorsa materialized view en basit çözüm: tanımı tek sorgu, yenilemesi tek komut; bir zamanlayıcıyla CONCURRENTLY yenilerim ve ne zaman yenilendiğini bir tabloda tutup panelde gösteririm. Hem anlık hem ucuz okuma gerekiyorsa, özet tabloyu trigger'larla güncel tutmak bir seçenek; ama her yazma işlemine maliyet ve kilit çakışması ekler, eşzamanlı güncellemelerde aynı özet satırı darboğaz olur ve tutarlılığı sağlamak koda kalır. Kaynak uzak bir sunucuysa, doküman materialized view'ın kazancının daha da büyük olacağını söyler."
+</Mulakat>
+
+<Kaynak page="rules-materializedviews.html" label="39.3 Materialized Views" />
+
+<Gezinti id="39.3" />

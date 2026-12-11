@@ -1,0 +1,122 @@
+export const metadata = {
+  title: "pg_verifybackup, pg_combinebackup",
+  description: "Yedeği doğrulamak ve birleştirmek: pg_verifybackup'ın dört adımı, sıkıştırılmış tar yedekleri, postgresql.auto.conf ve standby.signal'ın yok sayılması, -i, aynı boyutta bozulmayı kaçıran -s, eksik WAL ve -n; pg_combinebackup'ta yedek sırası, --dry-run ve --link'in riski; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_verifybackup"
+  lead="Bir yedeğin işe yarayıp yaramadığını en kesin, onu geri yükleyip açarak anlarsın. pg_verifybackup daha hızlı bir ilk kontroldür: pg_basebackup'ın yedekle birlikte ürettiği manifest dosyasına bakarak dosyaların eksiksiz ve değişmemiş olduğunu doğrular. pg_combinebackup ise artımlı yedekleri bir tam yedekle birleştirip kullanılabilir bir yedek üretir."
+/>
+
+<Derin>
+**Daha önce gördüklerimiz.** backup_manifest, pg_verifybackup ile doğrulama ve kurcalanmış bir yedeğin yakalanması 25.3.2'de; artımlı yedek ve pg_combinebackup'ın temel kullanımı 25.3.3'te. Bu sayfa seçeneklere ve sınırlara odaklanıyor.
+</Derin>
+
+<Senaryo>
+**Okul**'un not sisteminin yedekleri her gece alınıyor: pazar tam, diğer günler artımlı. DBA yedeklerin sağlam olduğunu her sabah otomatik kontrol etmek ve gerekirse hızlıca birleştirmek istiyor.
+</Senaryo>
+
+<Komut id="pg_verifybackup/kur" title="Küme ve tam yedek" />
+
+## pg_verifybackup ne kontrol eder?
+
+Doküman dört adım sayar:
+
+1. **Manifest**: `backup_manifest` okunur. Eksikse, okunamıyorsa, kendi checksum'ı tutmuyorsa ya da sistem kimliği yedekteki `pg_control` ile uyuşmuyorsa ölümcül hata verilir.
+2. **Dosyalar**: manifestteki her dosya diskte var mı, boyutu doğru mu? Manifestte olmayan fazladan dosyalar da raporlanır.
+3. **Checksum'lar**: her dosyanın checksum'ı hesaplanıp manifesttekiyle karşılaştırılır.
+4. **WAL**: kurtarma için gereken WAL dosyaları `pg_waldump` ile ayrıştırılır.
+
+Plain ve tar biçimi desteklenir; doküman, pg_basebackup'ın desteklediği her algoritmayla sıkıştırılmış tar yedeklerin de dahil olduğunu söyler:
+
+<Komut id="pg_verifybackup/tar" title="zstd ile sıkıştırılmış tar" />
+
+## Yok sayılan dosyalar ve -i
+
+Doküman, ikinci adımın `postgresql.auto.conf`, `standby.signal` ve `recovery.signal` dosyalarının varlığını, yokluğunu ya da değişmesini **yok saydığını** söyler; çünkü bunlar yedek geri yüklenirken bilerek değiştirilir. `pg_wal` içindekiler de bu adımda kontrol edilmez. Başka fazladan dosyalar ise hatadır; `-i` belirli bir yolu yok saydırır:
+
+<Komut id="pg_verifybackup/yok-sayilan" title="Değiştirilmiş auto.conf, standby.signal ve fazladan bir dosya" caption="Yalnızca NOT.txt hata verdi; -i NOT.txt ile yedek doğrulandı." />
+
+<Tuzak>
+**`-s` hızlıdır ama boyutu değişmeyen bozulmayı görmez.** `-s` (`--skip-checksums`) checksum adımını atlar; doküman bunun çok daha hızlı olduğunu, ama yalnızca dosyaların varlığına ve boyutuna bakıldığını söyler. Disk bozulmaları çoğu zaman dosyanın boyutunu değiştirmez:
+
+<Komut id="pg_verifybackup/ayni-boyut" title="Aynı boyutta 8 bayt değişti" caption="-s ile yedek 'doğrulandı'; checksum'larla aynı yedek reddedildi." />
+
+Her gün `-s` ile hızlı bir kontrol yapıyorsan, en azından haftada bir tam kontrol yap.
+</Tuzak>
+
+## WAL kontrolü
+
+Bir yedeğin tutarlı hale gelmesi için yedek sürerken yazılan WAL gerekir. Dördüncü adım bu WAL'ın yedekte bulunduğunu ve ayrıştırılabildiğini kontrol eder. `-n` bu adımı atlar; WAL'ı ayrı bir yerde tutuyorsan `-w` (`--wal-path`) ile oraya yönlendirebilirsin:
+
+<Komut id="pg_verifybackup/wal-yok" title="WAL dosyası silinmiş yedek" caption="-n ile 'doğrulandı'; WAL kontrolüyle hata. -X none ile alınmış bir yedek de böyle görünür." />
+
+## Neyi doğrulayamaz?
+
+Doküman açıkça söyler: bu doğrulama çalışan bir sunucunun yapacağı her kontrolü içermez ve içeremez; bu yüzden **geri yükleme testleri yine de yapılmalıdır**. Örneğin geçerli checksum'larla yazılmış ama anlamsız işlemler içeren WAL kayıtlarını bu yöntem yakalayamaz. Ayrıca pg_verifybackup ve pg_waldump'ın sürümü yedeğin sürümüyle aynı olmalıdır.
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-e` | İlk hatada dur (varsayılan: hepsini raporla) |
+| `-i yol` | Bu dosya ya da dizini yok say |
+| `-m yol` | Manifest başka bir yerdeyse |
+| `-n` | WAL'ı ayrıştırma |
+| `-s` | Checksum'ları atla |
+| `-w yol` | WAL'ı bu dizinden ya da tar arşivinden oku |
+| `-q` | Başarılıysa hiçbir şey yazma (betikler için) |
+
+## pg_combinebackup
+
+pg_combinebackup bir tam yedek ve ona bağlı artımlı yedeklerden **sentetik bir tam yedek** üretir. Doküman, gereken bütün yedeklerin **en eskiden en yeniye** sırayla verilmesini ister: ilk argüman tam yedek, sonuncusu son artımlı yedek. Zincirin doğru olduğunu kontrol eder:
+
+<Komut id="pg_verifybackup/sira" title="Yanlış sıra" caption="art2'nin başladığı LSN, kendisinden önce verilen tam yedeğin bitişiyle uyuşmuyor." />
+
+Doküman bir ayrım yapar: pg_combinebackup yalnızca yedeklerin birbirleriyle doğru ilişkide olduğunu kontrol etmeye çalışır, **her yedeğin sağlam olduğunu değil**; bunun için pg_verifybackup kullanılmalıdır.
+
+`--dry-run` hiçbir şey yazmadan ne yapılacağını gösterir:
+
+<Komut id="pg_verifybackup/kuru" title="--dry-run" caption="Zincir doğru; hedef dizin oluşturulmadı." />
+
+### --link
+
+`--link` (`-k`) dosyaları kopyalamak yerine sabit bağlantı (hard link) oluşturur; çok daha hızlıdır ve yer kaplamaz:
+
+<Komut id="pg_verifybackup/link" title="--link" caption="Birleşik yedekteki PG_VERSION, art2'deki dosyanın kendisi: bağlantı sayısı 2." />
+
+Doküman uyarır: çıktı dizinindeki her değişiklik, örneğin sunucuyu başlatmak, **girdi dizinlerini de değiştirebilir**. Bu yüzden `--link` en iyi, girdi dizinleri pg_combinebackup bittikten sonra silinecek kopyalar olduğunda kullanılır. Girdiler ve çıktı aynı dosya sisteminde olmalıdır.
+
+Dokümanın tek sınırlama başlığı checksum'larla ilgilidir: pg_combinebackup sayfa checksum'larını yeniden hesaplamaz. Zincirdeki yedekler arasında checksum durumu değiştiyse çıktıda geçersiz checksum'lı sayfalar olabilir; checksum durumunu değiştirdikten sonra yeni bir tam yedek alınması önerilir.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_verifybackup manifest, dosyalar, checksum'lar ve WAL'ı kontrol eder; sıkıştırılmış tar yedekleri de doğrular.
+- `postgresql.auto.conf`, `standby.signal` ve `recovery.signal` bilerek yok sayılır; diğer fazladan dosyalar için `-i`.
+- `-s` boyutu değişmeyen bozulmayı görmez; düzenli olarak tam kontrol yap.
+- `-n` WAL'ı atlar; WAL'sız bir yedek böyle "doğrulanmış" görünebilir.
+- pg_verifybackup geri yükleme testinin yerini tutmaz.
+- pg_combinebackup'a yedekler en eskiden en yeniye verilir; zinciri kontrol eder ama yedeklerin sağlamlığını değil.
+- `--link` hızlıdır ama çıktıyı değiştirmek girdileri bozabilir; yalnızca silinecek kopyalarla.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_verifybackup 'backup successfully verified' dedi. Yedek kesin sağlam mı?"**
+
+"Hayır, kesin değil. pg_verifybackup manifestteki dosyaların hepsinin var olduğunu, boyutlarının ve checksum'larının doğru olduğunu ve gereken WAL'ın ayrıştırılabildiğini kontrol eder. Ama doküman, çalışan bir sunucunun yapacağı her kontrolü içermediğini ve geri yükleme testlerinin yine de yapılması gerektiğini söylüyor. Ayrıca -s ya da -n ile çalıştırıldıysa checksum'lar ya da WAL hiç kontrol edilmemiştir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Pazar tam, pazartesi ve salı artımlı yedek aldın. Çarşamba geri yüklemen gerekiyor. Adımlar neler?"**
+
+"Önce her yedeği pg_verifybackup ile doğrularım; pg_combinebackup yalnızca zincirin doğru olduğuna bakar, her yedeğin sağlam olduğuna değil. Sonra pg_combinebackup'a yedekleri en eskiden en yeniye veririm: pazar, pazartesi, salı ve -o ile çıktı dizini. Emin değilsem önce --dry-run ile denerim. Birleşik yedeği tekrar pg_verifybackup ile doğrular, sonra salı yedeğinden çarşambaya kadar olan değişiklikler için WAL arşivinden kurtarma yapacak şekilde recovery.signal ve restore_command ile açarım. Disk yeri ve süre kritikse --link kullanabilirim, ama o zaman girdi dizinlerinin kopya olduğundan emin olurum; çünkü sunucuyu başlatmak onları da değiştirebilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüzlerce sunucunun yedeklerinin sağlamlığını nasıl güvence altına alırsın?"**
+
+"Katmanlı bir doğrulama: her yedek alındıktan hemen sonra pg_verifybackup -q ile tam doğrulama, hata olursa alarm. Manifest checksum algoritması varsayılan CRC32C, kasıtlı değişikliğe karşı da güvence istiyorsam SHA256. Yedekler başka bir depolama alanına taşındıysa doğrulamayı orada da tekrar ederim; asıl soru yedeğin oraya sağlam varıp varmadığıdır. Ama doküman açık: bu, geri yükleme testinin yerini tutmaz. Bu yüzden her sunucu grubu için rastgele seçilmiş yedekleri düzenli olarak gerçekten geri yükleyip açan, bir PITR hedefine kadar kurtaran ve pg_amcheck ile kontrol eden otomatik bir iş kurarım; süreleri de ölçerim ki kurtarma süresi hedefleriyle karşılaştırabileyim. Artımlı zincirlerde pg_combinebackup'ı da bu testin parçası yaparım ve checksum durumu değişen kümelerde yeni bir tam yedek zorunlu tutarım."
+</Mulakat>
+
+<Kaynak page="app-pgverifybackup.html" label="pg_verifybackup" />
+
+<Gezinti id="pg_verifybackup" />

@@ -1,0 +1,136 @@
+export const metadata = {
+  title: "psql: Prompt ve .psqlrc",
+  description: "psql'i kişiselleştirmek: ~/.psqlrc başlangıç dosyası, PSQLRC, -X, sürüme özel .psqlrc-19, sistem geneli psqlrc, değişkende saklanan sorgular, PROMPT1 ve %n %/ %R %x %# kaçışları, işlem durumunu gösteren prompt, komut geçmişi ve HISTFILE, sayfalayıcı ve düzenleyici ortam değişkenleri; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="psql.7"
+  lead="Her gün kullandığın bir aracı kendine göre ayarlamak zaman kazandırır ve hataları azaltır: NULL'ları her zaman görmek, bir işlemin içinde olduğunu prompt'tan anlamak, sık kullandığın sorguları kısa adlarla çağırmak. psql bunların hepsini bir başlangıç dosyasından okur."
+/>
+
+<Senaryo>
+**Mimar** ofisinin DBA'i her sabah aynı ayarları yazmaktan sıkıldı. Onları bir dosyaya koyacak, prompt'unu işlem durumunu gösterecek şekilde ayarlayacak ve onaysız paftaları listeleyen sorguyu bir kısayola bağlayacak.
+</Senaryo>
+
+<Komut id="psql.7/kur" title="Proje veritabanı" />
+
+## Başlangıç dosyası: .psqlrc
+
+Doküman şöyle anlatır: psql veritabanına bağlandıktan sonra, normal komutları kabul etmeden önce, önce **sistem geneli** başlangıç dosyasını (`psqlrc`), sonra kullanıcının **kişisel** dosyasını (`~/.psqlrc`) okur ve çalıştırır. Bu dosyalar genellikle `\set` ve `SET` komutları içerir. `-X` ikisini de atlar.
+
+| Dosya | Yer |
+|---|---|
+| Kişisel | Unix'te `~/.psqlrc`, Windows'ta `%APPDATA%\postgresql\psqlrc.conf`; `PSQLRC` ortam değişkeniyle değiştirilir |
+| Sistem geneli | Kurulumun yapılandırma dizininde `psqlrc`; dizin `pg_config --sysconfdir` ile bulunur, `PGSYSCONFDIR` ile değiştirilir |
+| Sürüme özel | Adın sonuna tire ve sürüm: `~/.psqlrc-19` ya da `~/.psqlrc-19.0`; en özel eşleşen dosya tercih edilir |
+
+Bu sayfadaki örnekler, deneme ortamının ev dizinine dokunmamak için dosyayı `PSQLRC` ile gösteriyor; kendi makinende dosya `~/.psqlrc` olur:
+
+<Komut id="psql.7/psqlrc" title="Bir başlangıç dosyası ve -X" caption="Dosya okununca NULL (yok) olarak göründü; -X ile okunmadı ve NULL yine boş." />
+
+Dosyanın başındaki `\set QUIET on` ve sonundaki `\set QUIET off`, `\pset`'in her açılışta "Null display is ..." gibi bilgi satırları yazmasını engeller.
+
+Sürüme özel dosya, aynı makinede farklı sürümlerden psql kullanıyorsan işe yarar:
+
+<Komut id="psql.7/surume-ozel" title="psqlrc-19" caption="psql 19, psqlrc yerine daha özel olan psqlrc-19'u okudu." />
+
+<Komut id="psql.7/sysconf" title="Sistem geneli dosyanın dizini" caption="Debian paketlerinde bu dizin /etc/postgresql-common." />
+
+## Değişkende saklanan sorgular
+
+Doküman, tırnaksız `:ad`'nin değişkenin değerini olduğu gibi yapıştırdığını söyler (5. sayfa). Bu yüzden bütün bir sorgu bir değişkende saklanıp tek kelimeyle çalıştırılabilir. `.psqlrc`'de tanımlanan bu tür kısayollar, sık kullanılan izleme sorguları için yaygındır:
+
+<Komut id="psql.7/makro" title=":onaysizlar" caption="Değişkenin değeri, sonundaki ; ile birlikte yapıştırıldı ve sorgu çalıştı." />
+
+## Prompt
+
+psql'in üç prompt'u vardır: `PROMPT1` yeni bir komut beklerken, `PROMPT2` bir komut bitmeden (örneğin `;` yazılmadan) yeni satıra geçildiğinde, `PROMPT3` `COPY FROM STDIN` ile satır beklerken. Doküman varsayılanları verir: `PROMPT1` ve `PROMPT2` için `'%/%R%x%# '`. Yüzde işaretiyle başlayan kaçışlar:
+
+| Kaçış | Ne gösterir |
+|---|---|
+| `%/` | Bağlı olunan veritabanı |
+| `%n` | Oturum kullanıcısı |
+| `%M`, `%m` | Sunucunun adı (`%m` ilk noktaya kadar); Unix soketinde `[local]` |
+| `%>` | Port |
+| `%#` | Süper kullanıcıysa `#`, değilse `>` |
+| `%R` | `PROMPT1`'de normalde `=`; bağlantı koptuysa `!`. `PROMPT2`'de komutun neden bitmediği: `-`, açık tırnak, açık parantez... |
+| `%x` | İşlem durumu: işlem dışında boş, işlem içinde `*`, hata almış işlemde `!` |
+| `%p` | Bağlı olunan sunucu sürecinin PID'i |
+| `%S` | O anki `search_path` |
+| `%i` | Sunucu hot standby ise `standby`, değilse `primary` |
+| `%:ad:` | Bir psql değişkeninin değeri |
+| `%[ ... %]` | Renk gibi görünmeyen terminal kontrol karakterleri |
+
+Prompt yalnızca etkileşimli bir oturumda görünür. Aşağıdaki örnek psql'i `script` komutuyla gerçek bir terminalde açıyor:
+
+<Komut id="psql.7/prompt" title="%x ile işlem durumu" caption="BEGIN'den sonra =*#, hata alınca =!#. İkinci satırdaki proje-*#, PROMPT2: komut henüz bitmedi ve işlem açık." />
+
+<Tuzak>
+**Prompt'taki `*` ve `!` işaretlerini görmezden gelme.** `%x` varsayılan prompt'ta zaten vardır: `proje=*#` açık bir işlemin içinde olduğunu söyler. Bu işlem commit ya da rollback edilene kadar tuttuğu kilitler başka oturumları bekletir. `proje=!#` ise işlemin hata aldığını, `ROLLBACK` yazana kadar hiçbir komutun çalışmayacağını gösterir. Üretimde bir oturum açıp kahve almaya gitmeden önce prompt'a bak.
+
+Prompt'u değiştirirken `%x`'i ve `%#`'i çıkarma; süper kullanıcı olduğunu ve açık bir işlemde olduğunu bir bakışta görmek, yanlış sunucuda yanlış komutu çalıştırmayı önleyen en ucuz önlemdir. Birden çok sunucuyla çalışıyorsan `%M` ya da `%i` eklemek, primary ile replikayı karıştırmanı önler.
+</Tuzak>
+
+Renk için kontrol karakterleri `%[` ve `%]` arasına yazılır; doküman, kalın sarı-siyah bir prompt örneği verir:
+
+```sql
+\set PROMPT1 '%[%033[1;33;40m%]%n@%/%R%[%033[0m%]%# '
+```
+
+## Komut geçmişi ve satır düzenleme
+
+psql, varsa Readline ya da libedit kütüphanesini kullanır: yukarı ok önceki komutları getirir, Tab anahtar kelimeleri ve nesne adlarını tamamlar. Geçmiş, psql kapanırken `~/.psql_history` dosyasına yazılır.
+
+| Ayar | Ne yapar |
+|---|---|
+| `HISTFILE` | Geçmiş dosyası. Doküman, her veritabanı için ayrı geçmiş tutmak üzere `.psqlrc`'ye `\set HISTFILE ~/.psql_history-:DBNAME` yazmayı örnek verir |
+| `HISTSIZE` | Saklanacak komut sayısı, varsayılan 500 |
+| `HISTCONTROL` | `ignorespace`: boşlukla başlayan satırları saklama; `ignoredups`: tekrarları saklama; `ignoreboth` ikisi |
+| `\s [dosya]` | Geçmişi gösterir ya da dosyaya yazar |
+
+`HISTCONTROL ignorespace` ya da `ignoreboth`, başına boşluk koyduğun bir komutu (örneğin içinde parola geçen bir `ALTER ROLE`) geçmiş dosyasına yazmaz.
+
+## Ortam değişkenleri
+
+| Değişken | Ne için |
+|---|---|
+| `PSQL_PAGER`, `PAGER` | Ekrana sığmayan sonuçlar için sayfalayıcı; boş verilirse kullanılmaz |
+| `PSQL_EDITOR`, `EDITOR`, `VISUAL` | `\e`, `\ef`, `\ev`'nin açacağı düzenleyici; hiçbiri yoksa Unix'te `vi` |
+| `PSQL_HISTORY` | Geçmiş dosyasının yeri |
+| `PSQLRC` | Kişisel başlangıç dosyasının yeri |
+| `PSQL_WATCH_PAGER` | `\watch` çıktısı için sayfalayıcı (varsayılan olarak kullanılmaz) |
+
+Bağlantı için kullanılan `PGHOST`, `PGDATABASE` gibi değişkenler 1. sayfada.
+
+## Akılda kalsın
+
+<Ozet>
+- psql bağlandıktan sonra önce sistem geneli `psqlrc`'yi, sonra `~/.psqlrc`'yi çalıştırır; `-X` ikisini de atlar. Betiklerde her zaman `-X` kullan.
+- `.psqlrc` için iyi başlangıç: `\pset null`, `\set ON_ERROR_ROLLBACK interactive`, `\set HISTCONTROL ignoreboth`, ve başta `\set QUIET on`, sonda `\set QUIET off`.
+- Sık kullanılan sorguları bir değişkene koyup `:ad` ile çalıştırabilirsin.
+- Varsayılan prompt `%/%R%x%# `: veritabanı, komut durumu, işlem durumu ve süper kullanıcı işareti. `*` açık işlem, `!` hata almış işlem demektir.
+- Birden çok sunucuyla çalışıyorsan prompt'a sunucu adı (`%M`) ya da primary/standby bilgisi (`%i`) ekle.
+- Başı boşlukla başlayan komutların geçmişe yazılmaması için `HISTCONTROL ignorespace`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"psql prompt'unda proje=*# görüyorum. Yıldız ne demek?"**
+
+"Varsayılan prompt'taki %x kaçışı işlem durumunu gösterir: yıldız açık bir işlemin içinde olduğumu söyler; yani BEGIN yazmışım ama henüz COMMIT ya da ROLLBACK yapmamışım. Ünlem işareti olsaydı işlem hata almış demekti ve ROLLBACK yazmadan hiçbir komut çalışmazdı. # ise süper kullanıcı olarak bağlı olduğumu, > normal kullanıcı olduğumu gösterir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**".psqlrc dosyana neler koyarsın?"**
+
+"NULL'ları görmek için \pset null, uzun sonuçlar için \x auto, elle çalışırken bir yazım hatasının bütün işlemi bozmaması için \set ON_ERROR_ROLLBACK interactive, geçmişte tekrarları ve boşlukla başlayan komutları tutmamak için \set HISTCONTROL ignoreboth, ve her veritabanı için ayrı geçmiş dosyası. Prompt'a kullanıcı ve sunucu adını eklerim. Sık kullandığım izleme sorgularını, örneğin aktif sorguları ya da kilit bekleyenleri, değişkenlere koyup tek kelimeyle çalıştırırım. Dosyanın başına \set QUIET on, sonuna \set QUIET off koyarım ki açılışta bilgi satırları dökülmesin. Bu dosya betikleri de etkileyebileceği için betikleri her zaman -X ile çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ekibin üretim ve test sunucularına aynı psql ile bağlanıyor ve bir kez yanlış sunucuda komut çalıştırılmış. Ne önerirsin?"**
+
+"Önce görünürlük: prompt'a %M ile sunucu adını, %i ile primary ya da standby olduğunu, %n ile kullanıcıyı eklerim; üretim için ayrı bir .psqlrc ya da servis tanımı kullanıp prompt'u %[ %] arasındaki renk kodlarıyla kırmızı yaparım. psql'in bağlandıktan sonra psqlrc'yi çalıştırması sayesinde, \if ile sunucu adına ya da bir değişkene göre farklı prompt ayarlanabilir. İkincisi yetki: ekip üretime günlük işler için süper kullanıcı olmayan rollerle bağlanmalı; prompt'taki > ile # farkı bunu da gösterir. Üçüncüsü güvenlik ağı: üretim oturumlarında ON_ERROR_ROLLBACK interactive ve AUTOCOMMIT'in varsayılan kalması, sunucu tarafında idle_in_transaction_session_timeout ve statement_timeout. Son olarak değişikliklerin elle değil, gözden geçirilmiş ve -X -1 -v ON_ERROR_STOP=1 ile çalışan betiklerle yapılmasını isterim."
+</Mulakat>
+
+<Kaynak page="app-psql.html" label="psql" />
+
+<Gezinti id="psql.7" />

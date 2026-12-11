@@ -1,0 +1,123 @@
+export const metadata = {
+  title: "psql: Nesneleri İncelemek",
+  description: "psql'in \\d ailesi: \\d ve \\dt+ ile tablolar, \\d tablo ile kolonlar, indeksler ve kısıtlamalar, \\di \\dv \\df \\dn \\du \\dx \\dp, \\sv ve \\sf ile tanımlar, desenler (*, şema.ad, search_path dışındaki nesneler), \\dconfig ile ayarlar ve -E ile psql'in gönderdiği gizli sorgular; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="psql.2"
+  lead="Yeni bir veritabanına ilk bağlandığında soracağın soru hep aynıdır: burada ne var? psql'in ters eğik çizgiyle başlayan meta-komutları bu soruyu sistem kataloglarına SQL yazmadan cevaplar. Bunların en sık kullanılanı \d ailesidir."
+/>
+
+<Senaryo>
+**Market**'in veritabanını devralan DBA, içinde ne olduğunu bilmiyor. Tablolar, bir view, bir fonksiyon, bir eklenti, iki rol ve bazı yetkiler var; hepsini psql'den tanıyacak.
+</Senaryo>
+
+<Komut id="psql.2/kur" title="Market veritabanı" />
+
+## Meta-komutların kuralları
+
+Doküman şöyle tanımlar: psql'de tırnak içinde olmayan bir ters eğik çizgiyle başlayan her şey bir **meta-komuttur**; sunucuya gitmez, psql'in kendisi işler. Birkaç kural:
+
+- Meta-komut `;` ile bitmez; argümanları satır sonunda biter. Argümanlar satırın ötesine geçemez.
+- Tırnaksız harfler küçük harfe çevrilir; çift tırnak büyük/küçük harfi korur (SQL adlarıyla aynı kural).
+- `\?` bütün meta-komutları, `\h KOMUT` bir SQL komutunun söz dizimini gösterir (`\h create index`). `\q` psql'den çıkar.
+
+## \d: burada ne var?
+
+Desensiz `\d`, arama yolundaki (search_path) görünür tabloları, view'ları, materialized view'ları, sequence'leri ve foreign table'ları listeler. Yalnızca bir türü listelemek için harfler kullanılır ve birleştirilebilir (`\dti` tablolar ve indeksler):
+
+| Komut | Listeler |
+|---|---|
+| `\dt` | Tablolar |
+| `\di` | İndeksler |
+| `\dv` | View'lar |
+| `\dm` | Materialized view'lar |
+| `\ds` | Sequence'ler |
+| `\dE` | Foreign table'lar |
+
+Sona eklenen `+` daha fazla bilgi gösterir; bu komutlarda kalıcılık durumu (kalıcı, geçici, unlogged), diskteki boyut ve açıklama. `S` sistem nesnelerini de dahil eder.
+
+<Komut id="psql.2/liste" title="\d ve \dt+" caption="satislar_id_seq, identity kolonunun arkasındaki sequence. COMMENT ON TABLE ile yazılan açıklama Description kolonunda." />
+
+## \d tablo: bir tablonun her şeyi
+
+Bir ad verilince `\d`, o nesnenin kolonlarını, tiplerini, NOT NULL ve varsayılan değerlerini, ve ilişkili nesneleri gösterir: indeksler, kısıtlamalar, trigger'lar, kurallar, yayınlar. Hangi tabloların bu tabloya başvurduğu da görünür:
+
+<Komut id="psql.2/tablo" title="\d urunler" caption="Bir bakışta: birincil anahtar, ek indeks, CHECK kısıtlaması ve satislar tablosundan gelen yabancı anahtar." />
+
+`\d+ tablo` buna kolon açıklamalarını, view ise tanımını, erişim yöntemini ve replica identity ayarını ekler.
+
+## Diğer nesneler ve tanımları
+
+<Komut id="psql.2/digerleri" title="\di, \dv, \sv, \df, \sf" caption="\sv ve \sf, view ve fonksiyonun tanımını CREATE OR REPLACE komutu olarak verir; doğrudan kopyalanıp düzenlenebilir." />
+
+`\df` fonksiyonları sonuç ve argüman tipleriyle, türleriyle (`agg`, `normal`, `procedure`, `trigger`, `window`) listeler; `a`, `n`, `p`, `t`, `w` harfleri yalnızca bir türü gösterir (`\dfp` prosedürler). `\df+` volatility, paralel güvenlik, sahip, güvenlik türü ve dil bilgisini ekler.
+
+Şemalar, roller, eklentiler ve yetkiler:
+
+<Komut id="psql.2/sema-rol" title="\dn, \du, \dx, \dp" />
+
+`\dp` (ya da `\z`) çıktısındaki yetki harfleri 5.9'da anlatıldı: `kasiyer=ar/postgres`, kasiyer rolünün satislar tablosunda `INSERT` (a) ve `SELECT` (r) yetkisi olduğunu, bunu postgres'in verdiğini söyler. `\ddp` varsayılan yetkileri (`ALTER DEFAULT PRIVILEGES`), `\db` tablespace'leri listeler.
+
+## Desenler
+
+`\d` ailesinin komutları bir **desen** alır. Doküman kuralları şöyle verir:
+
+- `*` herhangi bir karakter dizisiyle (boş dahil), `?` tek bir karakterle eşleşir.
+- Nokta, şema ile nesne adını ayırır: `depo.*` depo şemasındaki her şey.
+- **Noktasız bir desen yalnızca arama yolunda görünür olan nesnelerle eşleşir.** Görünürlükten bağımsız olarak her şeyi görmek için `*.*` kullanılır.
+- Desen bütün adla eşleşmelidir; sona kendiliğinden `$` eklenir. Bir parçayla eşleşmek için başa ya da sona `*` koy.
+
+<Komut id="psql.2/desen" title="sat*, depo.* ve desensiz" caption="depo.sayimlar, desensiz \dt'de görünmedi: depo şeması search_path'te değil." />
+
+<Tuzak>
+**`\dt` boş ya da eksik geliyorsa tablo yok demek değildir.** Desensiz `\d` komutları yalnızca `search_path`'teki şemalara bakar. Uygulama tabloları ayrı bir şemadaysa (burada `depo`), `\dt` onları göstermez. Yeni bir veritabanında önce `\dn` ile şemalara bak, sonra `\dt sema.*` ya da `\dt *.*` ile ara. `*.*` sistem kataloglarını da getirebileceği için uzun olabilir; `\dt *.sat*` gibi daraltılmış bir desen daha kullanışlıdır.
+</Tuzak>
+
+## Ayarlar: \dconfig
+
+Doküman şöyle tanımlar: `\dconfig` desen verilmezse yalnızca **varsayılan değerinden farklı** ayarlanmış parametreleri listeler; desenle, adı eşleşen parametreleri gösterir (`\dconfig *` hepsini). Devraldığın bir sunucuda neyin değiştirildiğini görmenin en hızlı yoludur:
+
+<Komut id="psql.2/dconfig" title="\dconfig ve \dconfig *work_mem*" caption="Bu yeni kümede değişenler initdb'nin yazdıkları ve dosya yolları. Gerçek bir sunucuda burada shared_buffers, work_mem gibi ayarlamalar görünür." />
+
+`\dconfig+` her parametrenin tipini ve hangi bağlamda (sunucu başlangıcı, yeniden yükleme, oturum) değiştirilebileceğini ekler (19.1).
+
+## -E: perde arkasındaki sorgu
+
+Her meta-komut aslında sistem kataloglarına bir SQL sorgusudur. `-E` (ya da psql içinde `\set ECHO_HIDDEN on`) bu sorguları da gösterir. Doküman bunu psql'in iç işleyişini incelemek için önerir; bir izleme sorgusu ya da betik yazarken iyi bir başlangıç noktasıdır:
+
+<Komut id="psql.2/gizli" title="psql -E -c '\dn'" caption="\dn'in yaptığı: pg_namespace'ten pg_ ile başlamayan ve information_schema olmayan şemaları seçmek." />
+
+## Akılda kalsın
+
+<Ozet>
+- Ters eğik çizgiyle başlayan komutları psql işler; `;` gerekmez, argümanlar satır sonunda biter. `\?` meta-komutları, `\h` SQL söz dizimini gösterir.
+- `\d` ne var, `\d ad` o nesnenin her şeyi: kolonlar, indeksler, kısıtlamalar, trigger'lar ve ona başvuran tablolar.
+- Harfler türü seçer (`\dt \di \dv \dm \ds \df \dn \du \dx \dp`), `+` daha fazla bilgi, `S` sistem nesneleri ekler.
+- Noktasız desenler yalnızca `search_path`'te görünenleri bulur. Başka şemadaki nesneler için `sema.*` ya da `*.*`.
+- `\sv` ve `\sf` tanımları düzenlenebilir `CREATE OR REPLACE` olarak verir.
+- `\dconfig` varsayılandan farklı ayarları gösterir; devralınan bir sunucuda ilk bakılacak yerlerden biridir.
+- `-E` meta-komutların gönderdiği SQL'i gösterir; katalog sorgularını öğrenmenin en kolay yolu.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"psql'de bir tablonun kolonlarını ve indekslerini nasıl görürsün?"**
+
+"\d tablo_adi yazarım. Kolonları, tiplerini, NOT NULL ve varsayılan değerleri, indeksleri, kısıtlamaları, trigger'ları ve bu tabloya yabancı anahtarla başvuran tabloları gösterir. Açıklamalar ve daha fazla ayrıntı için \d+ kullanırım. Bütün tabloları boyutlarıyla görmek için \dt+, indeksler için \di yazarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Uygulama ekibi bir tabloyu oluşturduklarını söylüyor ama \dt'de göremiyorsun. Ne olabilir?"**
+
+"En olası neden tablonun search_path'te olmayan bir şemada olması: desensiz \dt yalnızca görünür nesneleri listeler. \dn ile şemalara bakar, \dt *.tablo_adi ile bütün şemalarda ararım. İkinci olasılık büyük/küçük harf: tablo çift tırnakla, örneğin \"Siparisler\" diye oluşturulduysa desende de çift tırnak gerekir, yoksa psql adı küçük harfe çevirir. Üçüncüsü yanlış veritabanına bağlı olmam; \conninfo ya da prompt'taki veritabanı adıyla kontrol ederim. Son olarak yetki: tablo katalogda görünür ama erişim yoksa sorgu hata verir; \dp ile yetkilere bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Devraldığın bir üretim veritabanını ilk saatte nasıl tanırsın?"**
+
+"psql ile bağlanır, önce \conninfo ve SELECT version() ile nerede olduğumu doğrularım. \dconfig ile varsayılandan farklı ayarlara bakarım; bu, önceki ekibin neyi ayarladığını tek ekranda gösterir. \l+ ile veritabanlarını ve boyutlarını, \dn+ ile şemaları, \dt+ *.* yerine daraltılmış desenlerle en büyük tabloları, \dx ile kurulu eklentileri, \du ile rolleri ve özellikle superuser ya da BYPASSRLS taşıyanları görürüm. \dp ve \ddp yetki modelini, \df+ SECURITY DEFINER fonksiyonları gösterir. Sonra katalog ve istatistik görünümlerine geçerim: pg_stat_activity, pg_stat_user_tables, replikasyon durumu. Bir meta-komutun sorgusunu bir izleme betiğine taşımak istersem -E ile gönderdiği SQL'i alırım."
+</Mulakat>
+
+<Kaynak page="app-psql.html" label="psql" />
+
+<Gezinti id="psql.2" />

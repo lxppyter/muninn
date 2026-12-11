@@ -33,8 +33,8 @@ const PARAMS = [
 
 const ROLE_STYLE: Record<Role, string> = {
   pos: "border-signal/60 bg-tint text-pale",
-  named: "border-tk-number/60 bg-[#7fb4ff14] text-pale",
-  forced: "border-dashed border-tk-qident/70 bg-[#f5b97112] text-tk-qident",
+  named: "border-tk-number/60 bg-tk-number/8 text-pale",
+  forced: "border-dashed border-tk-qident/70 bg-tk-qident/7 text-tk-qident",
 };
 
 /** Builds the same call three ways and shows which slot each argument fills. */
@@ -152,7 +152,7 @@ export function OrderRule() {
         {rows.map((r, i) => (
           <div
             key={i}
-            className={`rounded border px-3 py-2.5 ${r.ok ? "border-tk-string/40 bg-[#8bd5a60d]" : "border-danger/40 bg-danger/5"}`}
+            className={`rounded border px-3 py-2.5 ${r.ok ? "border-tk-string/40 bg-tk-string/5" : "border-danger/40 bg-danger/5"}`}
           >
             <div className="flex flex-wrap items-center gap-1 font-mono text-[13px]">
               <span className={`mr-1 ${r.ok ? "text-tk-string" : "text-danger"}`}>{r.ok ? "✓" : "✕"}</span>

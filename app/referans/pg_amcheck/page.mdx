@@ -1,0 +1,104 @@
+export const metadata = {
+  title: "pg_amcheck",
+  description: "Bozulma kontrolü: pg_amcheck ile amcheck kontrollerini kabuktan çalıştırmak, --install-missing, -e ile verify_heapam ve bt_index_check çağrıları, IMMUTABLE diye işaretlenmiş yalancı bir fonksiyonun bozduğu ifade indeksini yalnızca --heapallindexed'in bulması, diskte bozulmuş bir tablo sayfası ve çıkış kodları, --parent-check'in kilitleri; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_amcheck"
+  lead="Bir indeks yanlış sonuç döndürebilir ya da bir tablo sayfası diskte bozulmuş olabilir ve PostgreSQL bunu fark etmeden çalışmaya devam edebilir. amcheck eklentisi tabloları ve B-tree indeksleri tutarlılık açısından kontrol eder; pg_amcheck bu kontrolleri kabuktan, birçok veritabanı ve nesne için, isterse paralel çalıştırır."
+/>
+
+<Senaryo>
+**Lokanta**'nın sipariş veritabanında bir rapor, masaya göre toplamları yanlış veriyor. DBA'in şüphesi bozuk bir indeks. Hem bunu kontrol edecek hem de geçen hafta disk hatası veren sunucudaki tabloları tarayacak.
+</Senaryo>
+
+<Komut id="pg_amcheck/kur" title="Sipariş veritabanı" caption="Küme checksum'sız oluşturuldu; böylece bozuk sayfayı checksum değil amcheck'in kendisi bulacak." />
+
+## Ne kontrol eder?
+
+Doküman şöyle sınırlar: şu an yalnızca sıradan ve TOAST tabloları, materialized view'lar, sequence'lar ve **B-tree** indeksler desteklenir; diğer nesne tipleri **sessizce atlanır**. Kontroller amcheck eklentisinin fonksiyonlarıyla yapılır, bu yüzden eklenti her veritabanında kurulu olmalıdır:
+
+<Komut id="pg_amcheck/eklenti-yok" title="amcheck kurulu değil" />
+
+`--install-missing` eksik eklentiyi kurar. Sağlam bir veritabanında pg_amcheck **hiçbir şey yazmaz** ve 0 ile çıkar:
+
+<Komut id="pg_amcheck/saglam" title="--install-missing" />
+
+`-e` gönderilen sorguları gösterir. Tablolar için `verify_heapam`, indeksler için `bt_index_check` çağrılır. Bir tablo seçildiğinde onun indeksleri ve TOAST tablosu da kontrol edilir (`--no-dependent-indexes` ve `--no-dependent-toast` bunu kapatır). Şema verilmezse sistem katalogları da kontrol edilir:
+
+<Komut id="pg_amcheck/echo" title="Hangi fonksiyonlar çağrılıyor?" caption="public şemasında 3 indeks (iki birincil anahtar ve masa indeksi) ile siparisler ve TOAST tablosu." />
+
+## Mantıksal bozulma: --heapallindexed
+
+İfade indeksleri yalnızca `IMMUTABLE` fonksiyonlarla kurulabilir: aynı girdiye her zaman aynı sonucu vermesi gereken fonksiyonlar. Bir fonksiyon IMMUTABLE diye işaretlenip aslında bir tablodan okursa, o tablo değişince indeksteki değerler eskide kalır. Bu, bir işletim sistemi güncellemesinin collation sıralamasını değiştirmesine benzer bir durumdur ve sonuç **yanlış sorgu sonuçlarıdır**:
+
+<Komut id="pg_amcheck/yalanci" title="Yalancı IMMUTABLE fonksiyon" caption="Aynı sorgu indeksle 0, indeks kapalıyken 1 satır döndürdü." />
+
+<Tuzak>
+**Varsayılan kontrol her bozulmayı bulmaz.** `bt_index_check` indeksin kendi yapısını kontrol eder; indeksin içindeki değerler kendi aralarında düzgün sıralıysa bir şey bulamaz. `--heapallindexed`, doküman deyişiyle her tablo satırının indekste bir indeks satırı olarak bulunduğunu doğrular; bunun için indeks ifadesini tablodaki her satır için yeniden hesaplar:
+
+<Komut id="pg_amcheck/yalanci-kontrol" title="Varsayılan, sonra --heapallindexed" caption="Varsayılan kontrol 0 ile çıktı; --heapallindexed eksik indeks satırını buldu." />
+
+amcheck dokümanı bunun bedelini de söyler: doğrulama genellikle birkaç kat uzun sürer, ama alınan kilitler değişmez. Ve önemli bir cümle: amcheck yalnızca bozulmanın **varlığını** kanıtlayabilir, yokluğunu kanıtlayamaz. Hata vermemesi "her şey sağlam" demek değildir.
+</Tuzak>
+
+Bu tür bir indeksin onarımı `REINDEX`'tir, ama önce sebebi düzeltmek gerekir: burada fonksiyon IMMUTABLE olmamalıydı. amcheck dokümanı genel olarak, bulduğu sorunları onarmanın genel bir yöntemi olmadığını ve `REINDEX`'in bozulmayı her zaman düzeltmeyebileceğini söyler.
+
+## Fiziksel bozulma
+
+Diskteki bir tablo sayfasının bozulması ise `verify_heapam`'ın alanıdır. Bir sayfanın satır işaretçilerinin üzerine çöp yazalım:
+
+<Komut id="pg_amcheck/bozuk-sayfa" title="Bozuk bir tablo sayfası" caption="Her bulgu tablo, blok ve satır numarasıyla. Bozulma bulunduğunda çıkış kodu 2." />
+
+Checksum'lar açık olsaydı bu sayfa okunurken checksum hatası alınırdı (28.2). amcheck dokümanı ikisini birbirini tamamlayan araçlar olarak anlatır: checksum'lar yapısal bozulmayı yakalar, ama kendi içinde tutarlı ve checksum'ı doğru olan bir sayfa da **mantıksal** olarak bozuk olabilir; yukarıdaki indeks örneği gibi.
+
+## Seçenekler
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-a`, `-d` | Bütün veritabanları ya da desene uyanlar |
+| `-s`, `-t`, `-i`, `-r` | Şema, tablo, indeks, nesne seçimi; büyük harfli karşılıkları hariç tutar |
+| `-j n` | n eşzamanlı bağlantı |
+| `--heapallindexed` | Her tablo satırının indekste olduğunu doğrula |
+| `--checkunique` | Benzersiz indekslerde, tekrarlanan girdilerden en fazla birinin görünür olduğunu doğrula |
+| `--parent-check` | `bt_index_parent_check` kullan: üst/alt sayfa ilişkilerini de kontrol eder |
+| `--on-error-stop` | Bir tabloda bozuk ilk sayfanın bulgularından sonra o tabloyu bırak |
+| `--skip=all-frozen` | Tamamen dondurulmuş sayfaları atla (daha hızlı) |
+| `--exclude-toast-pointers` | Yavaş olan TOAST işaretçisi kontrollerini atla |
+| `-P` | İlerleme göster |
+
+Doküman bir uyarı kutusunda şunu söyler: `--parent-check` ya da `--rootdescend` ile yapılan ek kontroller görece güçlü kilitler gerektirir ve **INSERT, UPDATE ve DELETE'i engelleyen tek kontroller** bunlardır. amcheck dokümanına göre `bt_index_parent_check` hot standby'da, yani salt okunur replikalarda da kullanılamaz. Üretimde düzenli kontrol için varsayılan `bt_index_check` yeterince hafiftir; `SELECT` ile aynı kilidi alır.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_amcheck, amcheck kontrollerini kabuktan çalıştırır; yalnızca tabloları, materialized view'ları, sequence'ları ve B-tree indeksleri kontrol eder, diğerlerini sessizce atlar.
+- amcheck her veritabanında kurulu olmalı: `--install-missing`.
+- Sağlamsa hiçbir şey yazmaz; bozulma bulursa yazar ve 0 olmayan bir kodla çıkar. Betiklerde çıkış koduna bak.
+- Varsayılan indeks kontrolü mantıksal bozulmayı kaçırabilir; `--heapallindexed` her satırın indekste olduğunu doğrular.
+- amcheck bozulmanın varlığını kanıtlar, yokluğunu kanıtlamaz.
+- `--parent-check` yazmaları engeller ve replikada çalışmaz; üretimde varsayılan kontrol, bakım penceresinde derin kontrol.
+- Collation değişikliği (işletim sistemi güncellemesi) ve yanlış IMMUTABLE fonksiyonlar, indeksleri sessizce bozan en yaygın mantıksal sebeplerdir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_amcheck ne yapar?"**
+
+"amcheck eklentisinin bozulma kontrollerini kabuktan çalıştırır: tabloları verify_heapam ile, B-tree indeksleri bt_index_check ile kontrol eder. Hangi veritabanlarının, şemaların, tabloların kontrol edileceğini seçebilir, -j ile paralel çalıştırabilirim. Her şey sağlamsa hiçbir şey yazmaz; bozulma bulursa nerede olduğunu yazar ve sıfırdan farklı bir kodla çıkar. Eklenti her veritabanında kurulu olmalı; --install-missing bunu yapar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir sorgu indeksle farklı, indekssiz farklı sonuç veriyor. Ne düşünürsün, nasıl doğrularsın?"**
+
+"İndeks mantıksal olarak bozulmuş olabilir. En yaygın sebepler işletim sistemi güncellemesiyle değişen collation sıralaması ve aslında IMMUTABLE olmayan bir fonksiyon üzerine kurulmuş ifade indeksleridir. pg_amcheck'i o indeks için --heapallindexed ile çalıştırırım; varsayılan kontrol yalnızca indeksin kendi yapısına baktığı için bu tür bir bozulmayı kaçırabilir, heapallindexed ise her tablo satırının indekste olup olmadığını doğrular. Bozulma çıkarsa önce sebebi düzeltirim, örneğin fonksiyonu, sonra REINDEX CONCURRENTLY ile indeksi yeniden kurarım. Collation şüphesi varsa aynı collation'ı kullanan diğer indeksleri de kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir üretim kümesi için düzenli bir bozulma kontrolü tasarla."**
+
+"Katmanlı yaparım. Checksum'lar açık olmalı ve pg_stat_database'teki checksum_failures izlenmeli; bu fiziksel bozulmanın ilk alarmıdır. pg_basebackup yedek alırken checksum'ları doğrular; yedek işinin hatalarını da alarma bağlarım. Mantıksal bozulma için pg_amcheck'i haftalık çalıştırırım: varsayılan bt_index_check SELECT ile aynı kilidi aldığı için üretimde güvenle çalışır; --skip=all-frozen ile değişmeyen sayfaları atlayıp süreyi kısaltırım. Kontrolü mümkünse bir replikada yaparım, ama bt_index_parent_check'in hot standby'da çalışmadığını bilirim. Aylık olarak, yoğunluğun düşük olduğu bir pencerede kritik tablolar için --heapallindexed ve --checkunique eklerim. İşletim sistemi güncellemelerinden sonra collation'a bağlı indeksleri ayrıca kontrol ederim. Ve amcheck'in hata vermemesinin sağlamlık kanıtı olmadığını, yalnızca bulunamadığını bilerek yedeklerin geri yükleme testlerini de sürdürürüm."
+</Mulakat>
+
+<Kaynak page="app-pgamcheck.html" label="pg_amcheck" />
+
+<Gezinti id="pg_amcheck" />

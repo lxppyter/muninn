@@ -1,0 +1,92 @@
+export const metadata = {
+  title: "36.6 Fonksiyon Aşırı Yükleme",
+  description: "Aynı adla farklı parametre listelerine sahip fonksiyonlar: imzayı ne belirler, PostgreSQL hangisini seçer, varsayılan değerli parametre yüzünden 'is not unique' hatası, OUT parametrelerinin imzaya girmemesi, kolon adıyla çakışan fonksiyon ve VARIADIC ile aşırı yükleme; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="36.6"
+  lead="Aynı adı taşıyan birden çok fonksiyon tanımlanabilir; yeter ki aldıkları parametreler farklı olsun. Buna aşırı yükleme (overloading) denir. PostgreSQL hangisini çağıracağına argümanların sayısına ve tiplerine bakarak karar verir. Kural basit, ama adayları birbirine çok yakın fonksiyonlar kurmak, kimsenin tahmin edemediği seçimlere yol açar."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da gönderi ücreti hesaplanıyor. Bazı ekranlar yalnızca ağırlığı biliyor, bazıları şehri de. İki ayrı fonksiyon adı yerine tek bir `ucret` adı isteniyor.
+</Senaryo>
+
+<Sql id="36.6/kurulum" title="Gönderiler" />
+
+## Aynı ad, farklı parametreler
+
+<Sql id="36.6/ucret" title="ucret(kg) ve ucret(kg, sehir)" caption="Bir argümanla çağrılınca birinci, iki argümanla çağrılınca ikinci fonksiyon çalıştı. Van'a giden gönderiye 40 TL eklendi." />
+
+Bir fonksiyonu tek başına tanımlayan, **adı ve giriş parametrelerinin tipleridir**. Buna fonksiyonun imzası denir. `regprocedure` tipi imzayı okunur biçimde gösterir:
+
+<Sql id="36.6/imzalar" title="İki ayrı imza" />
+
+Bu yüzden aşırı yüklenmiş bir fonksiyonu silerken ya da değiştirirken parametre tiplerini de yazmak gerekir: `DROP FUNCTION ucret(numeric, text)`.
+
+OUT parametreleri imzaya girmez. Yalnızca OUT parametresiyle farklılaşan ikinci bir fonksiyon tanımlanamaz:
+
+<Sql id="36.6/out-imza" title="hacim(int, OUT numeric) ve hacim(int)" caption="İkisinin de giriş parametresi tek bir int; PostgreSQL için aynı fonksiyonlar." />
+
+## Hangisinin seçileceği her zaman açık değil
+
+Doküman şu örneği verir:
+
+<Sql id="36.6/belirsiz" title="test(int, real) ve test(smallint, double precision)" caption="İki argüman da hiçbir adayla birebir eşleşmiyor; PostgreSQL tip dönüştürme kurallarıyla birini seçti." />
+
+`1` bir `integer`, `1.5` bir `numeric`. İki adayın da en az bir parametresi dönüşüm ister. Seçimi 10. bölümdeki tip dönüştürme kuralları yapar. Doküman, sistemi bu kurallara ince ince dayanan biçimde tasarlamanın akıllıca olmadığını söyler. Okuyan biri hangi fonksiyonun çalışacağını bir bakışta anlayamıyorsa, iki farklı ad vermek daha iyidir.
+
+<Tuzak>
+**Varsayılan değerli bir parametre, aşırı yüklemeyi kırabilir.** `indirim(tutar)` zaten var. Sonra ikinci parametresi varsayılanlı bir `indirim(tutar, oran DEFAULT 0.1)` ekleniyor. İkisinin imzası farklı, bu yüzden ikisi de oluşturulabiliyor. Ama tek argümanlı bir çağrıya ikisi de uyuyor:
+
+<Sql id="36.6/default-cakisma" title="indirim(100)" caption="Fonksiyonlar sorunsuz oluşturuldu; hata ilk çağrıda geldi." />
+
+Hata tanımlama anında değil, çağrı anında gelir; yani üretimde, ilk kez tek argümanla çağrıldığında. Bir fonksiyona varsayılanlı parametre eklerken eskisini değiştirmek (`CREATE OR REPLACE` ya da önce `DROP`) yerine yanına yeni bir fonksiyon eklemek, bu durumu yaratmanın en yaygın yoludur.
+</Tuzak>
+
+## Kolon adıyla aynı adlı fonksiyon
+
+Doküman, bileşik tipte tek bir argüman alan bir fonksiyona, o tipin bir kolonunun adını vermemeyi önerir. `gonderiler` tablosunun bir `agirlik` kolonu var; aynı adla gram döndüren bir fonksiyon yazalım:
+
+<Sql id="36.6/kolon-adi" title="agirlik kolonu ve agirlik(gonderiler) fonksiyonu" caption="Aynı ad, yazılışa göre bir kez kolon (2.50 kg), bir kez fonksiyon (2500 g)." />
+
+Aynı satırın "ağırlığı" yazılış biçimine göre kilogram ya da gram geliyor. Fonksiyon adını şemayla nitelemek (`public.agirlik(g)`) hangisinin kastedildiğini açık eder; ama doküman, sorunu çakışan adlar seçmeyerek baştan önlemenin daha iyi olduğunu söyler.
+
+## VARIADIC ile aşırı yükleme
+
+`toplam(numeric)` ile `toplam(VARIADIC numeric[])` birlikte tanımlanabilir. Tek argümanlı bir çağrıya ikisi de uyar. Doküman kuralı şöyle verir: arama yolunda (search_path) önce gelen fonksiyon kullanılır; ikisi aynı şemadaysa VARIADIC olmayan tercih edilir.
+
+<Sql id="36.6/variadic" title="toplam(10.1) ve toplam(10.1, 2)" />
+
+## Akılda kalsın
+
+<Ozet>
+- Fonksiyonu adı ve **giriş** parametrelerinin tipleri tanımlar. OUT parametreleri imzaya girmez; yalnızca OUT parametresiyle farklılaşan iki fonksiyon tanımlanamaz.
+- Aşırı yüklenmiş bir fonksiyonu silerken ve değiştirirken parametre tiplerini yaz: `DROP FUNCTION ucret(numeric, text)`.
+- Argümanlar hiçbir adayla birebir eşleşmezse seçimi tip dönüştürme kuralları yapar. Seçimi tahmin etmek zorsa aşırı yükleme yerine farklı adlar kullan.
+- Varsayılanlı parametre ekleyerek eski fonksiyonun yanına yeni bir aşırı yükleme koymak, iki fonksiyonu da çağrılamaz hâle getirebilir: "is not unique" hatası tanımlamada değil, ilk çağrıda gelir.
+- Bileşik tip alan bir fonksiyona o tipin kolon adlarından birini verme; aynı ifade yazılışa göre kolonu ya da fonksiyonu getirir.
+- Normal ve VARIADIC aday aynı şemadaysa normal olan seçilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de aynı adla iki fonksiyon tanımlanabilir mi?"**
+
+"Evet, parametre listeleri farklı olduğu sürece tanımlanabilir; buna aşırı yükleme denir. PostgreSQL çağrıdaki argümanların sayısına ve tiplerine bakarak hangisini çalıştıracağını seçer. Bu yüzden böyle bir fonksiyonu silerken yalnızca adını değil parametre tiplerini de yazmak gerekir, örneğin DROP FUNCTION ucret(numeric, text)."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir fonksiyona varsayılan değerli yeni bir parametre eklendikten sonra, eski çağrılar 'function ... is not unique' hatası vermeye başladı. Ne oldu?"**
+
+"Büyük ihtimalle eski fonksiyon değiştirilmemiş, yanına yeni parametreli ikinci bir fonksiyon oluşturulmuş. İmzaları farklı olduğu için ikisi de oluşturulabildi, ama eski tarzdaki çağrıya ikisi de uyuyor: biri doğrudan, diğeri varsayılan değerle. PostgreSQL seçemediği için hata veriyor. Çözüm eski fonksiyonu DROP edip tek fonksiyon bırakmak. Önce \df ile aynı adlı fonksiyonları listeler, hangisinin kullanıldığını kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Paylaşılan bir veritabanında aşırı yükleme neden bir güvenlik konusu olabilir?"**
+
+"Fonksiyon seçimi argüman tiplerine ve search_path'teki sıraya göre yapılır. Başka bir kullanıcı, arama yolunda önce gelen bir şemada, çağrının argüman tipleriyle benim fonksiyonumdan daha iyi eşleşen aynı adlı bir fonksiyon oluşturabilirse, kod onun fonksiyonunu çalıştırır. Doküman bu yüzden, kullanıcıların birbirine güvenmediği veritabanlarında fonksiyon çağırırken önlem alınmasını ister (10.3). Önlem olarak güvenilmeyen kullanıcıların nesne oluşturabildiği şemaları search_path'ten çıkarır, kritik çağrılarda fonksiyonu şemayla nitelerim, SECURITY DEFINER fonksiyonlarda search_path'i sabitlerim (21.6). VARIADIC fonksiyonları da doküman, VARIADIC ile açık dizi vererek çağırmayı güvenli yol olarak gösterir."
+</Mulakat>
+
+<Kaynak page="xfunc-overload.html" label="36.6 Function Overloading" />
+
+<Gezinti id="36.6" />

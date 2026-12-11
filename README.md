@@ -61,17 +61,21 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 | | 28 Güvenilirlik ve WAL | 3 / 3 (seçilmiş) |
 | | 29 Mantıksal Replikasyon | 7 / 7 (seçilmiş) |
 | | 30 Anında Derleme (JIT) | 4 / 4 |
+| V. Sunucu Programlama | 36 SQL'i Genişletmek | 7 / 7 (seçilmiş) |
+| | 37 Trigger'lar | 2 / 2 (seçilmiş) |
+| | 38 Event Trigger'lar | 2 / 2 (seçilmiş) |
+| | 39 Kural Sistemi | 3 / 3 (seçilmiş) |
+| | 41 PL/pgSQL | 11 / 11 (seçilmiş) |
 
 ## Sırada ne var?
 
 Plan aşağıdaki sırayla ilerler. Her yeni içerik, sitedeki diğer sayfalar gibi resmî dokümana dayanır ve bütün çıktıları gerçek bir PostgreSQL 19 sunucusunda çalıştırılarak doğrulanır.
 
-1. **Kısım III'te SQL görünümü:** Komut kutularındaki `psql -c "..."` komutları tek tıkla SQL olarak da görülebilecek: `muninn=#` isteminde sorgu, altında psql'in kendi çıktısı.
-2. **Veritabanı geliştiricisinin bilmesi gerekenler:** view ve materialized view, fonksiyon ve prosedür yazmak, trigger'lar ve event trigger'lar, PL/pgSQL (cursor'lar, hata yakalama, `RAISE`, dinamik SQL), `MERGE` ve `INSERT ... ON CONFLICT`, prepared statement'lar, `LISTEN`/`NOTIFY`.
-3. **psql:** meta-komutlar, `copy`, değişkenler, `watch` ve script yazmak.
-4. **Referans kısmı, sade bir dille:** sık kullanılan SQL komutları ve `pg_dump`, `pgbench`, `initdb`, `pg_ctl` gibi araçlar. Her sayfada komutun ne yaptığı, en sık kullanılan biçimi, önemli seçenekleri ve gerçek örnekler; tam söz dizimi için resmî dokümana link.
-5. **Eksik DBA konuları:** pg_stat_statements ve auto_explain, çekirdek kaynakları (huge pages, paylaşımlı bellek), fiziksel depolama (sayfa yapısı, FSM, TOAST) ve yarım kalan bölümlerin eksik alt başlıkları.
-6. **Uzun vadede:** Linux, Docker ve izleme (Prometheus, Grafana) gibi bir DBA'nın yanında bilmesi gereken konular. Sektörde yaygın PostgreSQL araçları (PgBouncer, pgBackRest, Patroni) değerlendiriliyor.
+1. **Veritabanı geliştiricisinin bilmesi gerekenler:** view ve materialized view, fonksiyon ve prosedür yazmak, trigger'lar ve event trigger'lar, PL/pgSQL (cursor'lar, hata yakalama, `RAISE`, dinamik SQL), `MERGE` ve `INSERT ... ON CONFLICT`, prepared statement'lar, `LISTEN`/`NOTIFY`.
+2. **psql:** meta-komutlar, `copy`, değişkenler, `watch` ve script yazmak.
+3. **Referans kısmı, sade bir dille:** sık kullanılan SQL komutları ve `pg_dump`, `pgbench`, `initdb`, `pg_ctl` gibi araçlar. Her sayfada komutun ne yaptığı, en sık kullanılan biçimi, önemli seçenekleri ve gerçek örnekler; tam söz dizimi için resmî dokümana link.
+4. **Eksik DBA konuları:** pg_stat_statements ve auto_explain, çekirdek kaynakları (huge pages, paylaşımlı bellek), fiziksel depolama (sayfa yapısı, FSM, TOAST) ve yarım kalan bölümlerin eksik alt başlıkları.
+5. **Uzun vadede:** Linux, Docker ve izleme (Prometheus, Grafana) gibi bir DBA'nın yanında bilmesi gereken konular. Sektörde yaygın PostgreSQL araçları (PgBouncer, pgBackRest, Patroni) değerlendiriliyor.
 
 ## Teknolojiler
 

@@ -1,0 +1,116 @@
+export const metadata = {
+  title: "createdb, createuser, dropdb, dropuser",
+  description: "Kabuktan veritabanı ve rol yönetimi: createuser ve createdb'nin gönderdiği CREATE ROLE ve CREATE DATABASE komutları, varsayılan rol özellikleri, şablon ve yerel ayar sağlayıcısı, kullanımdaki şablon ve bağlantısı olan veritabanı hataları, dropdb -f ve --if-exists, nesne sahibi bir rolü dropuser ile silmeye çalışmak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="createdb"
+  lead="createdb, createuser, dropdb ve dropuser, CREATE DATABASE, CREATE ROLE, DROP DATABASE ve DROP ROLE komutlarının kabuk sarmalayıcılarıdır. Kurulum betiklerinde ve elle yapılan hızlı işlerde kullanılırlar. -e ile gönderdikleri SQL görünür; böylece her seçeneğin karşılığını öğrenmek kolaydır."
+/>
+
+<Senaryo>
+**Berber** zincirinde her şubenin ayrı bir veritabanı ve bir şube yöneticisi rolü var. DBA yeni şubeleri betikle açıp kapatıyor.
+</Senaryo>
+
+<Komut id="createdb/kur" title="Boş küme" />
+
+Bu araçlar bağlanmak için bir veritabanına ihtiyaç duyar: doküman, `--maintenance-db` verilmezse `postgres`'e, o yoksa `template1`'e bağlanıldığını söyler. Rollerin ve veritabanlarının kendisi 21. ve 22. bölümlerde (21.4, 22.2, 22.3) anlatıldı.
+
+## createuser
+
+Doküman yalnızca süper kullanıcıların ve CREATEROLE yetkisi olan kullanıcıların rol oluşturabileceğini söyler. Varsayılanlar: süper kullanıcı değil, veritabanı oluşturamaz, rol oluşturamaz, **giriş yapabilir** (`-l` varsayılandır), üye olduğu rollerin yetkilerini miras alır:
+
+<Komut id="createdb/createuser" title="createuser -e" caption="Her CREATE ROLE, varsayılanlar dahil bütün özellikleri açıkça yazıyor. -L ile NOLOGIN, -g ile IN ROLE." />
+
+| Seçenek | CREATE ROLE karşılığı |
+|---|---|
+| `-s` | `SUPERUSER` |
+| `-d` | `CREATEDB` |
+| `-r` | `CREATEROLE` |
+| `-L` | `NOLOGIN` (grup rolleri için) |
+| `-c n` | `CONNECTION LIMIT n` |
+| `-v zaman` | `VALID UNTIL` |
+| `-g rol` | `IN ROLE rol` |
+| `--replication`, `--bypassrls` | `REPLICATION`, `BYPASSRLS` |
+| `-P` | Parolayı sorar |
+
+`-P` parolayı etkileşimli olarak sorar; doküman örneğinde parolanın istemciye gönderilmeden önce şifrelendiğini söyler.
+
+## createdb
+
+Veritabanını oluşturan kullanıcı varsayılan olarak sahibi olur; `-O` başka bir sahip verir. Sondaki ikinci argüman bir açıklamadır ve `COMMENT ON DATABASE` olur:
+
+<Komut id="createdb/createdb" title="createdb -e" caption="İkinci veritabanı template0'dan, builtin yerel ayar sağlayıcısıyla oluşturuldu." />
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-O` | Sahip |
+| `-T` | Şablon veritabanı (varsayılan `template1`) |
+| `-E` | Karakter kodlaması |
+| `-l`, `--locale-provider`, `--icu-locale` | Yerel ayar ve sağlayıcı |
+| `-D` | Varsayılan tablespace |
+| `-S` | Oluşturma stratejisi: `wal_log` ya da `file_copy` |
+
+Kodlamayı ya da yerel ayarı şablondan farklı bir değere değiştirirken `-T template0` gerekir; `template1`'de o kodlamaya bağlı veri olabileceği için PostgreSQL bunu yalnızca `template0`'dan izin verir (22.3).
+
+Şablon olarak kullanılan veritabanına o sırada başka bir oturum bağlıysa createdb başarısız olur:
+
+<Komut id="createdb/sablon-dolu" title="template1'e bağlı bir oturum varken" />
+
+Bir kurulum betiği template1'e bağlı kalmış bir izleme aracı ya da unutulmuş bir psql oturumu yüzünden bu hatayı alabilir.
+
+## dropdb
+
+dropdb'yi yalnızca süper kullanıcı ya da veritabanının sahibi çalıştırabilir. Veritabanına bağlı bir oturum varsa silme başarısız olur:
+
+<Komut id="createdb/dropdb-bagli" title="Bağlı bir oturum varken" />
+
+<Tuzak>
+**`dropdb -f` bağlı oturumları sonlandırır.** Doküman `-f`'yi şöyle tanımlar: silmeden önce hedef veritabanına var olan bütün bağlantıları sonlandırmayı dener. Bir test ortamını temizlerken kullanışlıdır; ama üretimde yanlış veritabanı adı yazmak, hem bağlı kullanıcıları atar hem de veritabanını siler, ve bir dropdb'nin geri alma tuşu yoktur:
+
+<Komut id="createdb/dropdb-force" title="dropdb -f ve --if-exists" caption="DROP DATABASE ... WITH (FORCE). İkinci komut, veritabanı artık olmadığı için hata değil uyarı verdi." />
+
+Etkileşimli kullanımda `-i` silmeden önce onay ister. `--if-exists` betiklerin tekrar çalıştırılabilmesi için yararlıdır, ama yanlış yazılmış bir adı da sessizce geçer.
+</Tuzak>
+
+## dropuser
+
+dropuser, DROP ROLE'un sarmalayıcısıdır. Bir rolün sahip olduğu nesneler varsa silinemez; PostgreSQL bağımlılıkları listeler:
+
+<Komut id="createdb/dropuser" title="Bir veritabanının sahibi olan rol" />
+
+Önce nesneleri başka bir role devretmek gerekir (`REASSIGN OWNED BY`, sonra her veritabanında `DROP OWNED BY`); bu 21.4'te anlatıldı.
+
+## Akılda kalsın
+
+<Ozet>
+- Bu dört araç SQL komutlarının sarmalayıcılarıdır; `-e` gönderdikleri SQL'i gösterir.
+- createuser varsayılan olarak **giriş yapabilen**, yetkisiz bir rol oluşturur; grup rolleri için `-L`.
+- Parolayı `-P` ile etkileşimli ver.
+- Kodlama ya da yerel ayar değiştirirken `createdb -T template0`.
+- Şablona ya da silinecek veritabanına bağlı bir oturum varsa createdb ve dropdb başarısız olur.
+- `dropdb -f` oturumları sonlandırır; üretimde dikkatli kullan, `-i` ile onay iste.
+- Nesne sahibi bir rol silinemez: önce `REASSIGN OWNED` ve `DROP OWNED`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"createdb ile CREATE DATABASE arasında fark var mı?"**
+
+"Doküman createdb'nin CREATE DATABASE SQL komutunun bir sarmalayıcısı olduğunu söylüyor; yaptığı iş aynı. Kabuktan, örneğin bir kurulum betiğinden çağırmak kolaydır. -e ile gönderdiği SQL'i görebilirim. Bağlanmak için varsayılan olarak postgres veritabanını kullanır. createuser, dropdb ve dropuser da aynı şekilde CREATE ROLE, DROP DATABASE ve DROP ROLE'un sarmalayıcılarıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"dropdb 'database is being accessed by other users' hatası veriyor. Ne yaparsın?"**
+
+"Önce kimin bağlı olduğuna bakarım: pg_stat_activity'de o veritabanındaki oturumlar, uygulama adları ve istemci adresleri. Uygulama hâlâ çalışıyorsa önce onu durdururum; yoksa yeni bağlantılar gelmeye devam eder. Yeni bağlantıları engellemek için ALTER DATABASE ... ALLOW_CONNECTIONS false yapabilirim. Sonra dropdb -f ile kalan bağlantıları sonlandırıp silerim; -f bunu DROP DATABASE WITH (FORCE) olarak gönderir. Üretimde silmeden önce adın doğru olduğundan ve bir yedeğin olduğundan emin olurum."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüzlerce kiracı veritabanı olan bir sistemde yeni kiracı açma ve kapatmayı nasıl otomatikleştirirsin?"**
+
+"Açılışta createdb -T ile hazırlanmış bir şablon veritabanından kopyalarım; şablonda şema, eklentiler ve yetkiler hazır olur. Şablona bağlı bir oturum kalırsa createdb başarısız olur; bu yüzden şablonu ALLOW_CONNECTIONS false yapar, izleme araçlarını oradan uzak tutarım. Her kiracıya createuser ile giriş yapabilen ama başka yetkisi olmayan bir rol ve gerekirse -c ile bağlantı sınırı veririm. Kapatmada önce yedek alır, uygulama erişimini keser, sonra dropdb -f ile silerim; işlemi idempotent yapmak için --if-exists kullanırım ama silinecek adı bir envanterden doğrularım. Rolü silmeden önce REASSIGN OWNED ve DROP OWNED çalıştırırım. Bütün bu adımları SQL ile değil de bu araçlarla yapmanın avantajı yalnızca betiklemede kolaylıktır; mantık aynıdır."
+</Mulakat>
+
+<Kaynak page="app-createdb.html" label="createdb" />
+
+<Gezinti id="createdb" />

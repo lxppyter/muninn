@@ -27,7 +27,7 @@ export function Pipeline() {
           <li
             key={s.t}
             className={`relative rounded-md border p-3 ${
-              s.on ? "border-signal bg-tint shadow-[0_0_30px_#e5484d22]" : "border-rule bg-ground/60"
+              s.on ? "border-signal bg-tint shadow-[0_0_30px_color-mix(in_srgb,var(--signal)_13%,transparent)]" : "border-rule bg-ground/60"
             }`}
           >
             <div className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Adım {i + 1}</div>
@@ -237,7 +237,7 @@ export function ByteMeter() {
               className={`flex h-9 w-full items-center justify-center border-y border-l font-mono text-[13px] ${
                 x.kept
                   ? x.b > 1
-                    ? "border-tk-qident/60 bg-[#f5b97118] text-tk-qident"
+                    ? "border-tk-qident/60 bg-tk-qident/9 text-tk-qident"
                     : "border-rule bg-ground text-pale"
                   : "border-danger/40 bg-danger/10 text-danger line-through"
               }`}
@@ -325,9 +325,9 @@ const STRING_FORMS: { name: string; note: string; parts: Part[] }[] = [
 
 const PART_CLASS = {
   delim: "text-signal border-signal/60 bg-tint",
-  text: "text-tk-string border-[#8bd5a644] bg-[#8bd5a60d]",
-  escape: "text-tk-qident border-[#f5b97166] bg-[#f5b97114]",
-  prefix: "text-tk-param border-[#c39bff66] bg-[#c39bff12]",
+  text: "text-tk-string border-tk-string/27 bg-tk-string/5",
+  escape: "text-tk-qident border-tk-qident/40 bg-tk-qident/8",
+  prefix: "text-tk-param border-tk-param/40 bg-tk-param/7",
 };
 
 export function StringAnatomy() {
@@ -402,7 +402,7 @@ export function NumberLadder() {
             <div
               key={b.id}
               className={`relative rounded-md border p-4 transition-all ${
-                on ? "border-signal bg-tint shadow-[0_0_30px_#e5484d22]" : "border-rule bg-ground opacity-60"
+                on ? "border-signal bg-tint shadow-[0_0_30px_color-mix(in_srgb,var(--signal)_13%,transparent)]" : "border-rule bg-ground opacity-60"
               }`}
             >
               <div className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Basamak {i + 1}</div>
@@ -463,7 +463,7 @@ function Box({ n, step, max }: { n: Node | string; step: number; max: number }) 
   return (
     <span
       className={`inline-flex flex-wrap items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 align-middle transition-all ${
-        done ? "border-tk-string/60 bg-[#8bd5a60d]" : "border-rule bg-ground"
+        done ? "border-tk-string/60 bg-tk-string/5" : "border-rule bg-ground"
       }`}
     >
       {done && step < max + 1 && d === step ? null : null}
@@ -565,7 +565,7 @@ export function PrecedenceLadder() {
             <span className="text-right font-mono text-[11px] text-muted">{i + 1}</span>
             <div
               className="flex flex-wrap items-center gap-x-4 gap-y-0.5 rounded border border-rule bg-ground px-3 py-1.5"
-              style={{ marginRight: `${i * 1.4}%`, borderLeft: `3px solid rgba(229,72,77,${1 - i * 0.055})` }}
+              style={{ marginRight: `${i * 1.4}%`, borderLeft: `3px solid color-mix(in srgb, var(--signal) ${Math.round((1 - i * 0.055) * 100)}%, transparent)` }}
             >
               <span className="min-w-28 font-mono text-[13.5px] text-tk-operator">{r.op}</span>
               <span className="text-[13px] text-muted">{r.d}</span>

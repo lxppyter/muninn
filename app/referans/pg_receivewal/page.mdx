@@ -1,0 +1,90 @@
+export const metadata = {
+  title: "pg_receivewal",
+  description: "WAL'ı gerçek zamanlı akışla başka bir dizine almak: pg_receivewal'ın archive_command'dan farkı, --create-slot ve -S ile slot, .partial dosyası, -E ile bir LSN'de durmak, -Z lz4 sıkıştırma, --synchronous ve remote_apply uyarısı, unutulan slotun sunucuda WAL biriktirmesi ve --drop-slot; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_receivewal"
+  lead="archive_command bir WAL dosyası dolduğunda onu arşive kopyalar; dosya dolana kadar içindeki değişiklikler yalnızca sunucudadır. pg_receivewal ise replikasyon protokolüyle WAL'ı yazıldığı anda alır ve başka bir dizine yazar. Böylece sunucu kaybolsa bile, arşivde son saniyelere kadar WAL bulunur."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında bir ödemenin kaybolması kabul edilemez. DBA, birincil sunucunun diski giderse son WAL dosyasındaki ödemelerin de kaybolacağını fark etti ve WAL'ı ayrı bir makineye gerçek zamanlı akıtmaya karar verdi.
+</Senaryo>
+
+<Komut id="pg_receivewal/kur" title="Ödeme veritabanı" />
+
+## archive_command'dan farkı
+
+Doküman şöyle anlatır: pg_receivewal, `archive_command` ve `archive_library`'den farklı olarak WAL dosyalarının **dolmasını beklemez**; bu yüzden `archive_timeout` ayarlamaya gerek yoktur. Bağlantı bir replikasyon bağlantısıdır: kullanıcı REPLICATION yetkisine sahip olmalı, `pg_hba.conf` izin vermeli ve `max_wal_senders` en az bir oturuma yer bırakmalıdır.
+
+pg_receivewal WAL'ı **uygulamaz**, yalnızca saklar. Bu dizin, zamanda geri dönüş (25.3.5) için bir WAL arşivi olarak kullanılabilir.
+
+## Slot
+
+Doküman slot kullanılmasını **kuvvetle önerir**: slot olmadan sunucu, pg_receivewal'ın henüz almadığı WAL dosyalarını geri dönüştürebilir ya da silebilir. `--create-slot` slotu oluşturup çıkar:
+
+<Komut id="pg_receivewal/slot" title="--create-slot" />
+
+## WAL almak
+
+pg_receivewal durdurulana kadar çalışır. Doküman, SIGINT ya da SIGTERM ile durdurulduğunda çıkış kodunun 0 olduğunu söyler:
+
+<Komut id="pg_receivewal/akis" title="Arka planda akış, sonra SIGINT" caption="Tamamlanan WAL dosyası kendi adıyla yazıldı. Bitmemiş dosya .partial uzantısıyla kaldı. Akış başlamadan önce yazılmış WAL alınmadı: pg_receivewal sunucunun o anki konumundan başladı." />
+
+Doküman, pg_receivewal yeniden başlatıldığında nereden başlayacağını şöyle sıralar: hedef dizindeki en yeni tamamlanmış dosyadan sonraki segment; o olmazsa slotun `restart_lsn`'i; o da olmazsa sunucunun o anki konumu. `-E` (`--endpos`) belirli bir LSN'e ulaşınca kendiliğinden çıkar; doküman bu durumda çıkış kodunun 0 olduğunu söyler:
+
+<Komut id="pg_receivewal/endpos" title="-E ile bir LSN'de durmak" />
+
+Slot artık alınan konumu biliyor. pg_receivewal bağlı değilken de bu konumdan sonraki WAL'ı sunucuda tutar:
+
+<Komut id="pg_receivewal/slot-durum" title="Slotun durumu" />
+
+## Sıkıştırma ve senkron mod
+
+`-Z` WAL dosyalarını `gzip` ya da `lz4` ile sıkıştırır; dosya adına `.gz` ya da `.lz4` eklenir:
+
+<Komut id="pg_receivewal/sikistirma" title="-Z lz4" />
+
+Doküman, varsayılan olarak WAL'ın diske yalnızca bir WAL dosyası kapandığında senkronlandığını söyler. `--synchronous` alınan WAL'ı hemen diske yazar ve sunucuya hemen bildirir. `--synchronous` ile çalışan pg_receivewal `synchronous_standby_names`'e eklenirse senkron bir bekleme sunucusu olur (26.2.8): birincil bir commit'i, WAL pg_receivewal'ın makinesinde diske yazılmadan onaylamaz. Doküman bir uyarı ekler: pg_receivewal WAL'ı uygulamadığı için, `synchronous_commit` `remote_apply` iken senkron bekleme sunucusu olmasına izin verilmemelidir; bunun için `synchronous_standby_names`'i ayarlamayı, eşleşmeyen bir `application_name` kullanmayı ya da `synchronous_commit`'i değiştirmeyi önerir.
+
+<Tuzak>
+**Unutulan slot birincilin diskini doldurur.** Doküman slotun bedelini de söyler: alıcı WAL'ı almaya yetişemezse slot sunucunun diskini doldurur. pg_receivewal durursa (makine kapanır, süreç ölür, kimse fark etmez) slot o andan sonraki bütün WAL'ı tutmaya devam eder:
+
+<Komut id="pg_receivewal/unutulan" title="Kimse bağlı değilken 5 WAL dosyası" caption="Slot 5 dosyayı tutuyordu; --drop-slot ile silindi." />
+
+pg_receivewal'ı bir servis olarak çalıştır ve durduğunda alarm üret; `pg_replication_slots`'ta `active = false` olan slotları ve tuttukları WAL miktarını izle. `max_slot_wal_keep_size` bir slotun tutabileceği WAL'a üst sınır koyar (26.2.6). Artık gerekmeyen slotu `--drop-slot` ile sil.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- pg_receivewal WAL'ı yazıldığı anda alır; archive_command gibi dosyanın dolmasını beklemez.
+- WAL'ı uygulamaz, saklar; çıktısı PITR için bir WAL arşividir.
+- Slot kullan; yoksa sunucu almadığın WAL'ı silebilir. Ama slot, alıcı durursa birincilin diskini doldurur: izle.
+- Bitmemiş dosya `.partial` olarak kalır. Yeniden başlatınca dizindeki en yeni tamamlanmış dosyadan sonrasını alır.
+- SIGINT, SIGTERM ve `-E` ile ulaşılan LSN'de çıkış kodu 0.
+- Sıfır veri kaybı için `--synchronous` ve senkron bekleme sunucusu; ama `remote_apply` ile asla.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_receivewal ile archive_command arasındaki fark nedir?"**
+
+"archive_command, bir WAL dosyası dolduğunda onu arşive kopyalar; dosya dolana kadar içindeki değişiklikler yalnızca sunucudadır, bu yüzden archive_timeout ile dosya değiştirmeye zorlamak gerekebilir. pg_receivewal replikasyon protokolüyle WAL'ı yazıldığı anda alır, dosyanın dolmasını beklemez. İkisi de bir WAL arşivi üretir; pg_receivewal'da veri kaybı penceresi çok daha küçüktür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_receivewal'ı slotla kurdun. Neye dikkat edersin?"**
+
+"Slot, pg_receivewal'ın almadığı WAL'ın silinmesini önler; doküman bunu kuvvetle öneriyor. Ama bedeli var: pg_receivewal durursa slot birincilde WAL biriktirir ve diski doldurabilir. pg_receivewal'ı systemd gibi bir servis yöneticisiyle çalıştırır, durursa yeniden başlatır ve alarm üretirim. pg_replication_slots'ta slotun active durumunu ve restart_lsn ile şimdiki LSN arasındaki farkı izlerim; max_slot_wal_keep_size ile bir üst sınır koyarım. pg_receivewal'ı kaldırırsam slotu --drop-slot ile silerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ödeme sistemi için sıfır veri kaybı (RPO = 0) isteniyor ama ikinci bir tam replika için bütçe yok. Ne önerirsin?"**
+
+"pg_receivewal'ı ayrı bir makinede, slotla ve --synchronous ile çalıştırır, synchronous_standby_names'e onun application_name'ini eklerim. Böylece birincil her commit'i pg_receivewal'ın diske yazdığını onayladıktan sonra tamamlar; birincil kaybolsa bile WAL'ın son baytına kadarı elimde olur. Bu bir replika değildir, WAL'ı uygulamaz: kurtarma son base backup'tan bu WAL'la PITR yapmak demektir, yani RPO sıfır ama RTO uzun. synchronous_commit'i remote_apply yapmam; doküman pg_receivewal WAL'ı uygulamadığı için buna izin verilmemesini söylüyor. Tek bir senkron alıcı, o makine düştüğünde birincilde yazmaları bekletir; bunu ANY 1 ile iki alıcıya ya da bilinçli bir kesinti planına bağlarım. Ağ gecikmesi her commit'e eklenir; bunu pgbench ile ölçerim. Ve geri yüklemeyi gerçekten test ederim."
+</Mulakat>
+
+<Kaynak page="app-pgreceivewal.html" label="pg_receivewal" />
+
+<Gezinti id="pg_receivewal" />

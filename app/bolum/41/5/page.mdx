@@ -1,0 +1,141 @@
+export const metadata = {
+  title: "41.5 PL/pgSQL Temel Komutlar",
+  description: "PL/pgSQL'de atama, sonucu atılan sorgular için PERFORM, tek satırlık sonuç için SELECT INTO ve STRICT, FOUND ve GET DIAGNOSTICS ROW_COUNT, EXECUTE ile dinamik SQL, format() ile %I ve USING ile parametreler, string birleştirmenin açtığı SQL injection ve quote_literal'ın NULL tuzağı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.5"
+  lead="Bir PL/pgSQL fonksiyonunun gövdesi büyük ölçüde SQL komutlarından oluşur. Ama bir SQL komutunu fonksiyonun içinde çalıştırmanın kuralları, psql'de çalıştırmaktan farklıdır: sonucun nereye gideceği yazılmalıdır, satır bulunamazsa ne olacağı seçilmelidir, adı değişken olan bir tablo için dinamik SQL gerekir. Bu sonuncusu, yanlış yazılırsa SQL injection kapısıdır."
+/>
+
+<Senaryo>
+**Terzi**'nin sipariş sistemi PL/pgSQL fonksiyonlarıyla çalışıyor: bir siparişin fiyatını bulmak, bir müşterinin provadaki siparişlerini hazır yapmak, duruma göre sipariş saymak. Bir fonksiyon, olmayan bir sipariş için hata vermeden boş dönüyor; bir başkası, dışarıdan gelen bir metinle bütün siparişleri sayıyor.
+</Senaryo>
+
+<Sql id="41.5/kurulum" title="Siparişler" />
+
+## Atama
+
+```sql
+degisken := ifade;     -- ya da: degisken = ifade;
+```
+
+İfade, PostgreSQL'e bir `SELECT` olarak gönderilerek hesaplanır ve tek bir değer üretmelidir. Hedef bir değişken, bir satır ya da record alanı, bir dizi elemanı olabilir. Tip uymazsa atama dönüşümü uygulanır; o da yoksa değer metne çevrilip hedef tipe okunur. Doküman bunun çalışma zamanı hatalarına yol açabileceğini söyler.
+
+## Sonuçsuz komutlar ve PERFORM
+
+Satır döndürmeyen komutlar (`INSERT`, `UPDATE`, `CREATE TABLE`…) doğrudan yazılır. Satır döndüren bir `SELECT` ise ya `INTO` ile bir değişkene yazılmalı ya da sonucu atılacaksa `PERFORM` ile çalıştırılmalıdır. Doküman bunu açıkça söyler: sonucu atmanın kabul edilen tek yolu `PERFORM`'dur; `INTO`'su olmayan bir `SELECT` hata verir:
+
+<Sql id="41.5/select-hedefsiz" title="INTO'suz SELECT" caption="Fonksiyon oluşturuldu; hata çağrıldığında geldi ve PostgreSQL çözümü de söyledi." />
+
+`PERFORM`, `SELECT` kelimesinin yerine yazılır. Bir satır ürettiyse `FOUND` doğru olur; "böyle bir satır var mı?" sorusunun yaygın yazılışı budur:
+
+<Sql id="41.5/perform" title="PERFORM ve FOUND" />
+
+## Tek satırlık sonuç: SELECT INTO
+
+```sql
+SELECT ifadeler INTO [STRICT] hedef FROM ...;
+```
+
+`RETURNING`'li `INSERT`, `UPDATE`, `DELETE` ve `MERGE` de `INTO` ile kullanılabilir. Bu, tablo oluşturan SQL'deki `SELECT INTO` değildir; PL/pgSQL'de tablo oluşturmak için `CREATE TABLE ... AS` kullanılır.
+
+`STRICT` yazılmazsa:
+
+- Sorgu birden çok satır döndürürse **ilk** satır alınır. Doküman uyarır: `ORDER BY` yoksa "ilk satır" iyi tanımlı değildir.
+- Hiç satır yoksa hedefe NULL atanır. Satır bulunup bulunmadığını anlamak için `FOUND`'a bakılır.
+
+<Sql id="41.5/into" title="STRICT'siz INTO" caption="Olmayan sipariş için hata yok: fiyat boş, FOUND yanlış." />
+
+`STRICT` yazılırsa sorgu **tam olarak bir** satır döndürmelidir; yoksa hata verir. Fonksiyonun başına yazılan `#print_strict_params on`, hatanın DETAIL kısmına sorgunun parametrelerini ekler; hangi değerle hata alındığı hemen görülür:
+
+<Sql id="41.5/strict-yok" title="STRICT ve satır yok" />
+
+<Sql id="41.5/strict-cok" title="STRICT ve birden çok satır" />
+
+<Tuzak>
+**STRICT'siz INTO, eksik veriyi sessizce NULL'a çevirir.** Yukarıdaki `siparis_fiyati(99)` hata vermedi, fiyatı boş döndü. Bu NULL sonraki hesaplara karışırsa hata çok uzakta, yanlış bir toplam olarak ortaya çıkar. Ya `STRICT` kullan, ya da `INTO`'dan hemen sonra `IF NOT FOUND THEN RAISE EXCEPTION ...` yaz. Birden çok satır gelebilecek bir sorguda `STRICT`'siz `INTO` ise satırlardan birini rastgele seçer; tek satır bekliyorsan `STRICT` bunu hata olarak yakalar.
+</Tuzak>
+
+## Sonuç durumu: FOUND ve ROW_COUNT
+
+Son SQL komutunun kaç satırı işlediğini `GET DIAGNOSTICS ... = ROW_COUNT` verir:
+
+<Sql id="41.5/returning-satir" title="UPDATE ve ROW_COUNT" caption="Ayşe'nin provadaki tek siparişi hazır yapıldı; olmayan müşteri için 0." />
+
+`FOUND` her fonksiyon çağrısında yanlış olarak başlar ve doküman şu komutların onu değiştirdiğini sayar:
+
+| Komut | FOUND doğru olur, eğer… |
+|---|---|
+| `SELECT INTO` | Bir satır atandıysa |
+| `PERFORM` | En az bir satır üretildiyse |
+| `UPDATE`, `INSERT`, `DELETE`, `MERGE` | En az bir satır etkilendiyse |
+| `FETCH` / `MOVE` | Bir satır döndüyse / imleç yer değiştirdiyse |
+| `FOR`, `FOREACH` | Döngü en az bir kez döndüyse (döngü bittiğinde ayarlanır) |
+| `RETURN QUERY` | En az bir satır döndüyse |
+
+Diğer komutlar `FOUND`'u değiştirmez. `EXECUTE` de değiştirmez; dinamik bir komutun sonucuna `GET DIAGNOSTICS` ile bakılır.
+
+## Dinamik SQL: EXECUTE
+
+Tablo ya da kolon adı çalışma zamanında belli oluyorsa sorgu metin olarak kurulur ve `EXECUTE` ile çalıştırılır:
+
+```sql
+EXECUTE komut_metni [ INTO [STRICT] hedef ] [ USING ifade [, ...] ];
+```
+
+Doküman iki kuralı vurgular:
+
+- **Değerler `USING` ile parametre olarak verilir** (`$1`, `$2`). Bu, SQL injection'a karşı çok daha dayanıklıdır.
+- **Parametreler yalnızca veri değerleri içindir.** Tablo ve kolon adları metne yazılmalıdır; bunun en temiz yolu `format()`'ın `%I` biçimidir (ad gerekiyorsa tırnaklar). `%L` bir değeri literal olarak tırnaklar.
+
+<Sql id="41.5/dinamik" title="format('%I') ve USING" caption="Tablo adı %I ile, durum değeri USING ile verildi. Saldırı metni yalnızca bir değer olarak arandı ve hiçbir satıra uymadı." />
+
+`EXECUTE` ile çalışan komut her seferinde yeniden planlanır; plan önbelleğe alınmaz.
+
+<Tuzak>
+**Değeri metne birleştirmek, SQL injection'dır.** Aynı sayımı değeri metne ekleyerek yapalım:
+
+<Sql id="41.5/enjeksiyon" title="'... durum = ''' || p_durum || ''''" caption="Saldırı metni sorgunun bir parçası oldu: WHERE durum = 'x' OR '1'='1'. Sonuç, bütün siparişler." />
+
+Bir değeri dinamik SQL'e koymanın doğru yolu `USING`'dir. Metne koymak zorundaysan `format('%L')` ya da `quote_nullable()` kullan. Doküman `quote_literal()` konusunda da uyarır: NULL girdide NULL döndürür, bu da bütün komut metnini NULL yapar ve `EXECUTE` hata verir:
+
+<Sql id="41.5/quote-literal-null" title="quote_literal(NULL)" />
+
+Doküman NULL olabilecek değerler için `quote_nullable`'ı önerir. Ama `WHERE durum = NULL` hiçbir satırla eşleşmez; NULL'u gerçekten aramak gerekiyorsa `IS NOT DISTINCT FROM` gerekir. En sade ve dokümana göre en verimli yol yine `USING`'dir.
+</Tuzak>
+
+Hiçbir şey yapmayan bir yer tutucu gerekiyorsa `NULL;` yazılır; örneğin bir hatayı yakalayıp görmezden gelen `WHEN division_by_zero THEN NULL;` gibi.
+
+## Akılda kalsın
+
+<Ozet>
+- PL/pgSQL'de satır döndüren bir `SELECT` ya `INTO` ile bir hedefe yazılır ya da sonucu atılacaksa `PERFORM` ile çalıştırılır; `INTO`'suz `SELECT` hatadır.
+- `STRICT`'siz `INTO` satır yoksa NULL atar, birden çoksa ilkini alır; ikisi de hata vermez. Tek satır bekliyorsan `STRICT` kullan ya da hemen ardından `FOUND`'u kontrol et.
+- `#print_strict_params on`, `STRICT` hatalarına parametre değerlerini ekler; hata ayıklamayı hızlandırır.
+- Etkilenen satır sayısı için `GET DIAGNOSTICS ... = ROW_COUNT`, satır var mı için `FOUND`. `EXECUTE` `FOUND`'u değiştirmez.
+- Dinamik SQL'de değerleri `USING` ile, tablo ve kolon adlarını `format('%I')` ile ver. Değeri metne birleştirmek SQL injection'dır.
+- `quote_literal(NULL)` bütün komutu NULL yapar; NULL olabilecek değerlerde `quote_nullable` ya da daha iyisi `USING` kullan.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PL/pgSQL'de bir SELECT'in sonucunu kullanmayacaksam nasıl çalıştırırım?"**
+
+"PERFORM ile. SELECT kelimesinin yerine PERFORM yazarım; sorgu çalışır, sonucu atılır. INTO'su olmayan bir SELECT PL/pgSQL'de 'query has no destination for result data' hatası verir. PERFORM'dan sonra FOUND, sorgunun en az bir satır üretip üretmediğini söyler; 'böyle bir kayıt var mı' kontrolü için kullanışlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"SELECT INTO ile STRICT arasındaki fark nedir, hangisini ne zaman kullanırsın?"**
+
+"STRICT olmadan, sorgu hiç satır döndürmezse hedefe NULL atanır, birden çok satır döndürürse ilk satır alınır; ikisinde de hata yoktur. ORDER BY yoksa o ilk satır da belirsizdir. STRICT ile sorgu tam olarak bir satır döndürmelidir, aksi halde 'query returned no rows' ya da 'query returned more than one row' hatası verir. Birincil anahtarla tek bir kaydı okurken ve kaydın mutlaka var olması gerekirken STRICT kullanırım; #print_strict_params on ile hatada hangi parametreyle arandığını da görürüm. Kaydın olmaması normal bir durumsa STRICT'siz INTO yazar, ardından FOUND'a göre karar veririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kod incelemesinde dinamik SQL kuran bir PL/pgSQL fonksiyonu görüyorsun. Nelere bakarsın?"**
+
+"Önce değerlerin nasıl girdiğine bakarım: değerler USING ile parametre olarak mı veriliyor, yoksa || ile metne mi birleştiriliyor? Birleştirme varsa ve değer dışarıdan geliyorsa bu SQL injection'dır; USING'e çevirtirim. Tablo ve kolon adları parametre olamaz, metne girmek zorundadır; bunlar için format('%I') ya da quote_ident kullanılmalı, mümkünse izin verilen adlar bir listeyle de kısıtlanmalı. Metne literal girmesi gereken yerlerde quote_literal yerine %L ya da quote_nullable; quote_literal NULL'da bütün komutu NULL yapar. Fonksiyon SECURITY DEFINER ise injection'ın etkisi sahibin yetkileriyle çalışacağı için çok daha büyüktür; search_path'in sabitlendiğini de kontrol ederim. Son olarak, dinamik SQL'in gerçekten gerekli olup olmadığına bakarım: tablo adı sabitse statik SQL hem daha güvenli hem planı önbelleğe alınabildiği için daha hızlıdır."
+</Mulakat>
+
+<Kaynak page="plpgsql-statements.html" label="41.5 Basic Statements" />
+
+<Gezinti id="41.5" />

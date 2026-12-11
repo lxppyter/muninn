@@ -1,0 +1,147 @@
+export const metadata = {
+  title: "pg_dump, pg_restore, pg_dumpall",
+  description: "Mantıksal yedek araçlarının önemli seçenekleri: biçimler ve paralellik, -n -t --exclude-table-data ile seçim, --strict-names, arşivin içindekiler listesi (pg_restore -l) ve düzenlenmiş liste ile geri yükleme (-L), tek tablo geri yüklerken indekslerin gelmemesi, pg_restore ile arşivden SQL üretmek, -O -x, --statistics, zstd sıkıştırma, --lock-wait-timeout ve pg_dumpall -g; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_dump"
+  lead="pg_dump bir veritabanını SQL komutlarına ya da bir arşive döker; pg_restore arşivden geri yükler; pg_dumpall bütün kümeyi ve rolleri döker. Temel kullanım 25.1'de anlatıldı. Bu sayfa, bir DBA'nın gerçek işlerde ihtiyaç duyduğu seçeneklere odaklanıyor: neyin döküleceğini seçmek, arşivin içine bakmak, yalnızca bir parçayı geri yüklemek."
+/>
+
+<Derin>
+**25.1 ile ilişkisi.** Düz ve custom biçim, yeni sunucuya geri yükleme, `pg_dumpall -g` ile roller, `-1` ile tek işlemde geri yükleme ve dizin biçimiyle paralel döküm 25.1 SQL Dökümü sayfasında gerçek örneklerle var. Burada onları tekrarlamıyoruz. Doküman bir uyarıyla başlar: basit durumlar dışında pg_dump, üretim veritabanlarının düzenli yedeği için genellikle doğru araç değildir; onun için 25.3'teki sürekli arşivleme ve pg_basebackup kullanılır.
+</Derin>
+
+<Senaryo>
+**Veteriner** kliniğinin veritabanında iki şema var: hasta kayıtları ve büyük bir erişim günlüğü. Test ortamı için günlüksüz bir kopya, yanlışlıkla silinen bir tablonun geri getirilmesi ve rollerin taşınması gerekiyor.
+</Senaryo>
+
+<Komut id="pg_dump/kur" title="Klinik veritabanı" />
+
+## Biçimler
+
+| Biçim | `-F` | Geri yükleme | Paralel döküm | Paralel geri yükleme | Sıkıştırma |
+|---|---|---|---|---|---|
+| Düz SQL | `p` (varsayılan) | `psql` | Hayır | Hayır | Varsayılan yok |
+| Custom | `c` | `pg_restore` | Hayır | Evet | Varsayılan var |
+| Dizin | `d` | `pg_restore` | **Evet** (`-j`) | Evet | Varsayılan var |
+| Tar | `t` | `pg_restore` | Hayır | Hayır | Yok |
+
+Doküman, custom ve dizin biçimlerinin bütün öğelerin seçilmesine ve yeniden sıralanmasına izin verdiğini, paralel geri yüklemeyi desteklediğini ve varsayılan olarak sıkıştırıldığını söyler. Büyük ya da önemli veritabanları için bu ikisinden biri seçilir; düz SQL, okumak ya da başka bir sisteme taşımak içindir.
+
+## Arşivin içi: pg_restore -l
+
+Bir arşivin içinde ne olduğunu `pg_restore -l` gösterir: her satır bir öğedir (şema, tablo, tablonun verisi, indeks, kısıtlama, yetki). Sıra, geri yükleme sırasıdır:
+
+<Komut id="pg_dump/toc" title="pg_restore -l" caption="Önce şemalar ve tablolar, sonra veriler (TABLE DATA), en son kısıtlamalar ve indeksler. ACL satırları GRANT'lardır." />
+
+Bu sıra dokümandaki üç **bölümü** (section) gösterir: `pre-data` (tanımlar), `data` (veriler) ve `post-data` (indeksler, kısıtlamalar, trigger'lar). `--section` ile yalnızca biri dökülür ya da geri yüklenir; örneğin önce tanımları yükleyip veriyi başka bir yoldan taşımak için.
+
+## Neyi dökeceğini seçmek
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-n şema`, `-N şema` | Şemayı dahil et ya da hariç tut |
+| `-t tablo`, `-T tablo` | Tabloyu dahil et ya da hariç tut; `-t` view ve sequence tanımları için de kullanılabilir |
+| `--exclude-table-data=tablo` | Tablonun tanımını al, verisini alma |
+| `-s`, `-a` | Yalnızca tanımlar ya da yalnızca veri |
+| `--filter=dosya` | Dahil/hariç kurallarını bir dosyadan oku |
+
+Desenler psql'in `\d` desenleriyle aynı kurallara uyar (psql 2. sayfa).
+
+<Komut id="pg_dump/secim" title="-n kayit ve --exclude-table-data" caption="İkinci dökümde gunluk.erisimler tablosu oluşturuluyor ama verisi (COPY) yok: test ortamı için 5000 satırlık günlük taşınmadı." />
+
+<Tuzak>
+**Yanlış yazılmış bir desen döküm hatası vermeyebilir.** Birden çok `-t` verildiğinde, bir tanesi hiçbir tabloya uymasa bile, en az biri uyuyorsa pg_dump sessizce devam eder. Bir yedek betiğinde bir tablo adı değişirse o tablo yedekten düşer. `--strict-names` her desenin en az bir nesneye uymasını şart koşar:
+
+<Komut id="pg_dump/strict" title="-t kayit.hasta_yok, önce --strict-names olmadan" caption="Birinci komut yalnızca hastalar tablosunu döktü ve sustu; ikincisi hata verdi." />
+</Tuzak>
+
+## Seçerek geri yüklemek
+
+`pg_restore` de aynı seçim seçeneklerini alır. Yanlışlıkla silinen bir tabloyu geri getirmek için yalnızca onu yüklemek yeterli görünür; ama doküman bir farkı vurgular: `pg_restore -t`, pg_dump'ın `-t`'sinden farklı olarak tabloya bağlı **indeksler gibi yan nesneleri içermez**. Ayrıca `-n` ya da `-t` ile seçilen nesnelerin bağımlı olduğu başka nesneleri geri yüklemeye çalışmaz:
+
+<Komut id="pg_dump/tek-tablo" title="pg_restore -t muayeneler" caption="Tablo ve verisi geldi, ama birincil anahtar, tarih indeksi ve yabancı anahtar yok." />
+
+Bir tabloyu bütün parçalarıyla geri yüklemenin yolu **düzenlenmiş liste**dir. Doküman şöyle anlatır: `-l` ile alınan liste bir dosyaya yazılır, istenmeyen satırların başına `;` konur ve `-L` ile yalnızca listedeki öğeler, listedeki sırayla geri yüklenir:
+
+<Komut id="pg_dump/liste" title="pg_restore -L ile günlük verisiz geri yükleme" caption="erisimler tablosu oluşturuldu ama verisi yüklenmedi; diğer her şey, indeksler ve kısıtlamalar dahil, geldi." />
+
+`pg_restore`'a bir veritabanı yerine `-f` verilirse, arşivi veritabanına yüklemez, SQL olarak yazar. Bir arşivde bir tablonun tanımının ve yetkilerinin nasıl olduğuna bakmanın en kolay yoludur:
+
+<Komut id="pg_dump/betik" title="pg_restore -f - -t hastalar" />
+
+## Sahiplik, yetkiler ve istatistikler
+
+Döküm varsayılan olarak nesnelerin sahiplerini (`ALTER ... OWNER TO`) ve yetkilerini (`GRANT`) içerir. Hedef sunucuda aynı roller yoksa bu komutlar hata verir. `-O` (`--no-owner`) sahiplik, `-x` (`--no-privileges`) yetki komutlarını atlar; o zaman nesnelerin sahibi geri yüklemeyi yapan kullanıcı olur:
+
+<Komut id="pg_dump/sahip-yetki" title="-O -x" />
+
+pg_dump planlayıcı **istatistiklerini** de dökebilir. Doküman, pg_dump'ta varsayılanın istatistikleri **dökmemek** olduğunu (`--no-statistics`), `--statistics` ile dökülebileceğini söyler; pg_restore ise arşivde varsa istatistikleri varsayılan olarak geri yükler. Hepsi geri yüklenmediyse geri yüklenen tablolarda `ANALYZE` çalıştırmak faydalı olabilir:
+
+<Komut id="pg_dump/istatistik" title="Varsayılan ve --statistics" caption="--statistics ile 6 istatistik bölümü; varsayılan dökümde hiç yok." />
+
+İstatistiksiz bir geri yüklemeden sonra, autovacuum tabloları analiz edene kadar planlayıcının istatistiği olmaz; büyük bir geri yüklemenin ardından `ANALYZE` çalıştırmayı unutma.
+
+## Sıkıştırma ve paralellik
+
+`-Z` sıkıştırma yöntemini ve seviyesini seçer: `gzip`, `lz4`, `zstd` ya da `none`. Custom ve dizin biçimlerinde varsayılan gzip'tir. `-j` paralel iş sayısıdır ve doküman, paralel dökümün **yalnızca dizin biçiminde** yapılabildiğini söyler; pg_dump `-j` için `iş sayısı + 1` bağlantı açar:
+
+<Komut id="pg_dump/sikistirma" title="-Fd -j 2 -Z zstd" caption="Her tablonun verisi ayrı bir .dat.zst dosyasında; toc.dat içindekiler listesi." />
+
+## Kilitler
+
+pg_dump başlarken dökeceği tablolar üzerinde paylaşılan (`ACCESS SHARE`) kilitler ister. Bir tablo üzerinde başka bir oturum özel bir kilit tutuyorsa pg_dump bekler. Doküman `--lock-wait-timeout`'u şöyle tanımlar: dökümün başında paylaşılan tablo kilitlerini beklerken sonsuza kadar bekleme; kilit bu süre içinde alınamazsa döküm başarısız olur:
+
+<Komut id="pg_dump/kilit" title="--lock-wait-timeout=1s" caption="Başka bir oturum hastalar tablosunu kilitli tutuyordu; pg_dump bir saniye bekledi ve çıktı." />
+
+Gece çalışan bir döküm betiğinde bu seçenek, uzun süren bir bakım işlemi yüzünden dökümün saatlerce asılı kalmasını önler; döküm hata verir ve alarm üretir.
+
+## pg_dumpall
+
+pg_dump tek bir veritabanını döker; roller ve tablespace'ler gibi **küme geneli nesneleri** dökmez. Doküman, bunlar için pg_dumpall'ın kullanılmasını söyler. pg_dumpall bütün veritabanlarını tek bir SQL betiğine yazar ve her veritabanı için pg_dump'ı çağırır. Önemli seçenekleri:
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-g` | Yalnızca küme geneli nesneler (roller ve tablespace'ler) |
+| `-r` | Yalnızca roller |
+| `--no-role-passwords` | Rol parolalarını dökmez; geri yüklenen rollerin parolası boş olur |
+| `--exclude-database` | Bir veritabanını hariç tutar |
+
+<Komut id="pg_dump/dumpall" title="pg_dumpall -g --no-role-passwords" caption="Roller ve özellikleri; hekim rolünün parolası dökülmedi." />
+
+Yaygın düzen şudur: her veritabanını custom ya da dizin biçiminde pg_dump ile, rolleri ve tablespace'leri `pg_dumpall -g` ile ayrı ayrı dökmek. Böylece her veritabanı seçerek ve paralel geri yüklenebilir, roller de kaybolmaz.
+
+## Akılda kalsın
+
+<Ozet>
+- Önemli dökümler için custom (`-Fc`) ya da dizin (`-Fd`) biçimi: seçerek ve paralel geri yüklenebilir, varsayılan olarak sıkıştırılır. Paralel **döküm** yalnızca dizin biçiminde.
+- `pg_restore -l` arşivin içindekiler listesini verir; listeyi düzenleyip (`;` ile satırı kapatıp) `-L` ile geri yüklemek, en esnek seçerek geri yükleme yoludur.
+- `pg_restore -t` tabloya bağlı indeksleri ve kısıtlamaları getirmez; bir tabloyu eksiksiz geri getirmek için düzenlenmiş liste kullan.
+- Yedek betiklerinde `--strict-names`: yanlış ya da eskimiş bir desen sessizce bir tabloyu yedekten düşürmesin.
+- Hedefte aynı roller yoksa `-O -x`. pg_dump istatistikleri varsayılan olarak dökmez; geri yüklemeden sonra `ANALYZE`.
+- `--lock-wait-timeout` dökümün bir kilit arkasında sonsuza kadar beklemesini önler.
+- Roller ve tablespace'ler pg_dump'ta yoktur: `pg_dumpall -g` ile ayrıca al.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_dump ile pg_dumpall arasındaki fark nedir?"**
+
+"pg_dump tek bir veritabanını döker; roller ve tablespace'ler gibi küme geneli nesneleri içermez. pg_dumpall bütün veritabanlarını ve bu küme geneli nesneleri tek bir SQL betiğine döker. Pratikte her veritabanını pg_dump ile custom biçimde, rolleri de pg_dumpall -g ile ayrıca alırım; böylece hem seçerek geri yükleyebilirim hem de roller kaybolmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Biri üretimde bir tabloyu yanlışlıkla sildi. Dünkü custom formatlı pg_dump arşivinden yalnızca o tabloyu nasıl geri getirirsin?"**
+
+"pg_restore -t ile yalnızca tabloyu geri yükleyebilirim ama doküman bunun indeksleri gibi yan nesneleri getirmediğini söylüyor; birincil anahtar, indeksler ve yabancı anahtarlar eksik kalır. Bunun yerine pg_restore -l ile arşivin listesini bir dosyaya alır, o tabloyla ilgili satırlar dışında hepsini ; ile kapatırım: TABLE, TABLE DATA, CONSTRAINT, INDEX, FK CONSTRAINT ve ACL satırları kalır. Sonra pg_restore -L ile geri yüklerim. Önce bir test veritabanına yükleyip kontrol eder, sonra üretime alırım. Arşiv dünkü olduğu için aradaki değişiklikler kayıptır; bunu uygulama ekibine söylerim ve gerekirse PITR ile daha yakın bir ana dönmeyi değerlendiririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"5 TB'lık bir veritabanı için pg_dump tabanlı bir yedek süreci isteniyor. Neler söylersin?"**
+
+"Önce dokümanın uyarısını hatırlatırım: basit durumlar dışında pg_dump üretimin düzenli yedeği için genellikle doğru araç değildir; bu boyutta asıl yedek pg_basebackup ve sürekli WAL arşivlemesi olmalı, pg_dump tamamlayıcı olarak kalmalı. Yine de mantıksal döküm gerekiyorsa dizin biçimi ve -j ile paralel alırım; pg_dump iş sayısı + 1 bağlantı açar, max_connections'a dikkat ederim. Döküm boyunca tek bir anlık görüntü tutulduğu için uzun süren bir işlem gibi davranır; bu sürede VACUUM ölü satırları temizleyemez, şişme ve wraparound riskini izlerim. Mümkünse dökümü bir replikadan alırım. --lock-wait-timeout ile bir DDL'in arkasında sonsuza kadar beklemesini önlerim, --strict-names ile desen hatalarını yakalarım, zstd ile sıkıştırırım. Geri yüklemeyi de düzenli olarak test ederim: paralel pg_restore süresi, iş sürekliliği hedefleriyle uyumlu mu? Rolleri pg_dumpall -g ile ayrıca alırım."
+</Mulakat>
+
+<Kaynak page="app-pgdump.html" label="pg_dump" />
+
+<Gezinti id="pg_dump" />

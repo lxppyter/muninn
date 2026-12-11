@@ -1,12 +1,17 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
+import { Familjen_Grotesk, Instrument_Serif, JetBrains_Mono, Noto_Sans_Runic } from "next/font/google";
 import "./globals.css";
 import { Sidebar } from "@/components/sidebar";
 import { MobileNav } from "@/components/mobile-nav";
+import { ThemeToggle } from "@/components/theme-toggle";
 
-const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter" });
-const playfair = Playfair_Display({ subsets: ["latin", "latin-ext"], variable: "--font-playfair", style: ["normal", "italic"] });
+// Familjen Grotesk (Familjen, Stockholm) for all text; Instrument Serif, upright,
+// marks emphasis in place of italics.
+const familjen = Familjen_Grotesk({ subsets: ["latin", "latin-ext"], variable: "--font-familjen" });
+const instrument = Instrument_Serif({ subsets: ["latin", "latin-ext"], weight: "400", variable: "--font-instrument" });
+// Only for the ᛗ (Mannaz, M) rune next to the name.
+const runic = Noto_Sans_Runic({ subsets: ["runic"], weight: "400", variable: "--font-runic" });
 const mono = JetBrains_Mono({ subsets: ["latin", "latin-ext"], variable: "--font-jetbrains" });
 
 export const metadata: Metadata = {
@@ -18,19 +23,22 @@ export const metadata: Metadata = {
 // The site is built for screens at least 768px wide; phones get a scaled-down 768px page.
 export const viewport: Viewport = { width: 768, initialScale: undefined };
 
+const THEME_INIT = `try{if(localStorage.getItem("theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}`;
 const SIDEBAR_INIT = `try{if(localStorage.getItem("sidebar")==="closed")document.documentElement.dataset.sidebar="closed"}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="tr" className={`${inter.variable} ${playfair.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang="tr" className={`${familjen.variable} ${instrument.variable} ${runic.variable} ${mono.variable}`} suppressHydrationWarning>
       <body className="min-h-screen">
-        {/* Runs before the first paint, so a sidebar the reader hid does not flash open. */}
+        {/* Run before the first paint, so a chosen light theme or a hidden sidebar does not flash. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
         <script dangerouslySetInnerHTML={{ __html: SIDEBAR_INIT }} />
           <header className="sticky top-0 z-40 border-b border-rule bg-ground/75 backdrop-blur-md">
             <div className="flex h-16 items-center gap-4 px-5">
               <MobileNav />
-              <Link href="/" className="font-serif text-xl font-semibold tracking-tight text-pale">
-                Muninn<span className="text-rose">.</span>
+              <Link href="/" className="flex items-baseline gap-2 font-serif text-xl font-semibold tracking-tight text-pale">
+                <span aria-hidden="true" className="font-rune text-[1.35rem] leading-none font-normal text-signal">ᛗ</span>
+                Muninn
               </Link>
               <span className="hidden rounded border border-signal/50 bg-tint px-2 py-0.5 font-mono text-[10.5px] tracking-[0.16em] text-signal sm:inline">
                 POSTGRESQL 19
@@ -44,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 >
                   Resmi doküman ↗
                 </a>
+                <ThemeToggle />
               </div>
             </div>
           </header>

@@ -1,0 +1,114 @@
+export const metadata = {
+  title: "41.9 PL/pgSQL Hatalar ve Mesajlar",
+  description: "PL/pgSQL'de RAISE: mesaj seviyeleri ve hangilerinin istemciye ulaştığı, % yer tutucuları ve %%, USING ile DETAIL, HINT ve ERRCODE, varsayılan P0001 kodu, kendi SQLSTATE kodunu tanımlamak, işleyicide çıplak RAISE ile hatayı yeniden fırlatmak ve ASSERT ile plpgsql.check_asserts; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.9"
+  lead="RAISE, PL/pgSQL'in hem konuşma hem hata verme aracıdır. Seviyesine göre bir bilgi notu, bir uyarı ya da işlemi durduran bir hata üretir. İyi yazılmış bir hata mesajı; ne olduğunu, neden olduğunu ve ne yapılacağını söyler ve uygulamanın yakalayabileceği bir kod taşır. ASSERT ise programcının kendi hatalarını yakalamak içindir."
+/>
+
+<Senaryo>
+**Otel**'in rezervasyon fonksiyonları dolu bir odaya rezervasyon gelince yalnızca "hata" diyor. Resepsiyon uygulaması hangi hatanın ne anlama geldiğini ayırt edemiyor, geliştiriciler de hataların nerede oluştuğunu bulmakta zorlanıyor.
+</Senaryo>
+
+<Sql id="41.9/kurulum" title="Odalar ve rezervasyonlar" />
+
+## Seviyeler
+
+```sql
+RAISE [ seviye ] 'biçim' [, ifade [, ...]] [ USING seçenek = ifade [, ...] ];
+```
+
+Seviyeler `DEBUG`, `LOG`, `INFO`, `NOTICE`, `WARNING` ve `EXCEPTION`'dır. Varsayılan `EXCEPTION`'dır: bir hata fırlatır ve normalde o anki işlemi iptal eder. Diğer seviyeler yalnızca farklı öncelikte mesajlar üretir. Bir mesajın istemciye mi, sunucu günlüğüne mi, ikisine birden mi yazılacağını `client_min_messages` ve `log_min_messages` ayarları belirler:
+
+<Sql id="41.9/seviyeler" title="Beş seviye, varsayılan ayarlarla" caption="DEBUG ve LOG istemciye ulaşmadı; INFO, NOTICE ve WARNING ulaştı." />
+
+## Biçim dizgisi
+
+Biçim basit bir metin sabiti olmalıdır. Her `%`, sıradaki ifadenin değeriyle değiştirilir; düz bir `%` yazmak için `%%` kullanılır:
+
+<Sql id="41.9/bicim" title="% ve %%" />
+
+Yer tutucu ile ifade sayısı uyuşmazsa hata, fonksiyon çağrıldığında değil, **derlenirken** verilir; burada `CREATE FUNCTION` sırasında:
+
+<Sql id="41.9/arguman-sayisi" title="İki %, bir ifade" />
+
+## USING: ayrıntı, ipucu ve hata kodu
+
+`USING` ile hataya ek bilgi eklenir:
+
+| Seçenek | Ne verir |
+|---|---|
+| `MESSAGE` | Mesaj metni (biçim dizgisi yazılmadıysa) |
+| `DETAIL` | Ayrıntı mesajı |
+| `HINT` | İpucu mesajı |
+| `ERRCODE` | Hata kodu: bir koşul adı (`unique_violation`) ya da beş karakterli bir SQLSTATE (`'23505'`) |
+| `COLUMN`, `CONSTRAINT`, `DATATYPE`, `TABLE`, `SCHEMA` | İlgili nesnenin adı |
+
+<Sql id="41.9/using" title="Dolu oda: mesaj, ayrıntı, ipucu" caption="Mesaj ne olduğunu, DETAIL nedenini, HINT ne yapılacağını söylüyor. ERRCODE ile hata, bir unique_violation gibi yakalanabilir." />
+
+## Hata kodları: SQLSTATE
+
+Uygulamalar hataları mesaj metnine göre değil, **SQLSTATE koduna** göre ayırt etmelidir; mesaj değişebilir, kod değişmez. Doküman şunu söyler: `RAISE EXCEPTION` bir koşul ya da SQLSTATE belirtilmeden yazılırsa `raise_exception` (`P0001`) kullanılır. Kendi kodunu da tanımlayabilirsin: `00000` dışında, rakam ve büyük ASCII harflerden oluşan beş karakter. Doküman, üç sıfırla biten kodlardan kaçınılmasını önerir; bunlar kategori kodlarıdır ve yalnızca bütün kategori yakalanarak yakalanabilir.
+
+<Sql id="41.9/sqlstate" title="P0001 ve kendi kodumuz OT001" caption="Olmayan oda varsayılan P0001 ile, pahalı oda kendi kodumuzla geldi ve ayrı bir dalda yakalandı." />
+
+`RAISE division_by_zero;` gibi yalnızca bir koşul adı ya da `RAISE SQLSTATE '22012';` gibi yalnızca bir kod da yazılabilir; mesaj verilmezse koşul adı ya da kod mesaj olarak kullanılır.
+
+<Tuzak>
+**Hatayı yakalayıp yutmak, onu yok etmez; yalnızca gizler.** Bir `EXCEPTION` dalında hatayı kayda geçip devam etmek istiyorsan, ardından onu yeniden fırlat. Parametresiz `RAISE;` yalnızca bir `EXCEPTION` dalının içinde yazılabilir ve o an işlenen hatayı **aynı kodu, mesajı ve ayrıntısıyla** yeniden fırlatır:
+
+<Sql id="41.9/yeniden-firlat" title="Kayda geç, sonra RAISE;" caption="Önce NOTICE yazıldı, sonra asıl yabancı anahtar hatası değişmeden çağırana ulaştı." />
+
+Hatayı `RAISE EXCEPTION 'iptal başarısız'` gibi yeni bir mesajla fırlatmak ise asıl kodu ve ayrıntıyı kaybettirir; çağıran artık `P0001`'den başka bir şey görmez.
+</Tuzak>
+
+## ASSERT
+
+```sql
+ASSERT koşul [, mesaj];
+```
+
+Koşul yanlış ya da NULL ise `ASSERT_FAILURE` hatası fırlatılır. Mesaj verilirse varsayılan "assertion failed" metninin yerine geçer:
+
+<Sql id="41.9/assert" title="Çıkış girişten sonra mı?" />
+
+`ASSERT`, `plpgsql.check_asserts` ayarıyla (varsayılan açık) kapatılabilir. Kapalıyken koşul hiç denetlenmez:
+
+<Sql id="41.9/assert-kapali" title="check_asserts = off" caption="Ters tarihler -3 gece, boş çıkış tarihi NULL döndürdü; ikisi de sessizce geçti." />
+
+Doküman bunu açıkça ayırır: `ASSERT` program hatalarını yakalamak içindir, sıradan hata durumlarını bildirmek için değil; onlar için `RAISE` kullanılır. Kullanıcıdan gelen ters bir tarih sıradan bir hata durumudur. Bu yüzden yukarıdaki kontrol aslında bir `RAISE EXCEPTION` olmalıdır: `ASSERT`'ler kapatılabilir ve kapatıldığında veri doğrulaması da kaybolur.
+
+## Akılda kalsın
+
+<Ozet>
+- `RAISE`'in varsayılan seviyesi `EXCEPTION`'dır ve işlemi iptal eder; diğer seviyeler yalnızca mesajdır. Mesajın nereye gittiğini `client_min_messages` ve `log_min_messages` belirler.
+- `%` sıradaki ifadeyi yerleştirir, `%%` düz bir yüzde işareti yazar. Sayı uyuşmazlığı fonksiyon oluşturulurken hata verir.
+- İyi bir hata: ne olduğunu söyleyen mesaj, nedenini söyleyen `DETAIL`, çözümü söyleyen `HINT` ve uygulamanın yakalayabileceği bir `ERRCODE`.
+- Kod verilmeyen `RAISE EXCEPTION` her zaman `P0001`'dir. Uygulamanın ayırt etmesi gereken hatalara kendi SQLSTATE kodunu ver; üç sıfırla biten kodlardan kaçın.
+- Bir hatayı kayda geçip yukarı iletmek için işleyicide parametresiz `RAISE;` kullan; asıl kod ve ayrıntı korunur.
+- `ASSERT` program hataları içindir ve kapatılabilir; kullanıcı verisinin doğrulamasını `ASSERT`'e bırakma.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"RAISE NOTICE ile RAISE EXCEPTION arasındaki fark nedir?"**
+
+"RAISE NOTICE yalnızca bir mesaj üretir; fonksiyon çalışmaya devam eder. RAISE EXCEPTION ise bir hata fırlatır ve normalde işlemi iptal eder; seviye yazılmazsa varsayılan da budur. NOTICE'ı hata ayıklarken ya da bilgi vermek için kullanırım. Bir kural ihlal edildiğinde, örneğin bakiye eksiye düşecekse, işlemin durması gerektiği için EXCEPTION kullanırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Uygulama, veritabanı fonksiyonunun fırlattığı farklı iş kuralı hatalarını ayırt etmek istiyor. Nasıl tasarlarsın?"**
+
+"Mesaj metnine göre ayırt etmek kırılgandır; mesaj değişebilir ya da çevrilebilir. Her iş kuralı hatasına RAISE ... USING ERRCODE ile kendi beş karakterli SQLSTATE kodunu veririm, örneğin OT001 'onay gerekli', OT002 'oda dolu'. Kod verilmezse hepsi P0001 olur ve ayırt edilemez. Üç sıfırla biten kodlardan kaçınırım, çünkü bunlar kategori kodudur. Bu kodları bir listede belgeler, uygulamada SQLSTATE'e göre dallanırım. Mesaja ek olarak DETAIL'de bağlamı, HINT'te kullanıcıya önerilecek çözümü veririm. PL/pgSQL içinde de aynı kodları WHEN SQLSTATE 'OT001' ile yakalayabilirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip PL/pgSQL kodunda giriş doğrulamasını ASSERT ile yapıyor. Ne dersin?"**
+
+"Doküman ASSERT'in program hatalarını yakalamak için olduğunu, sıradan hata durumlarını bildirmek için olmadığını açıkça söyler. Asıl risk, ASSERT'in plpgsql.check_asserts ayarıyla kapatılabilmesidir: biri performans için ya da bir oturumda bu ayarı kapatırsa bütün doğrulama sessizce ortadan kalkar ve ters tarih ya da eksi tutar gibi geçersiz veri içeri girer. Kullanıcıdan ya da uygulamadan gelen veriyi her zaman RAISE EXCEPTION ile, anlamlı bir ERRCODE, DETAIL ve HINT ile doğrulatırım; mümkünse tablo düzeyinde CHECK kısıtlamalarıyla, çünkü onlar hangi yoldan gelirse gelsin veriyi korur. ASSERT'i yalnızca 'buraya asla gelinmemeli' türü iç tutarlılık kontrolleri için bırakırım; ASSERT_FAILURE hatası da bu yüzden bir iş kuralı hatası gibi değil, bir hata raporu gibi ele alınmalı."
+</Mulakat>
+
+<Kaynak page="plpgsql-errors-and-messages.html" label="41.9 Errors and Messages" />
+
+<Gezinti id="41.9" />

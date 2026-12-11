@@ -1,0 +1,78 @@
+export const metadata = {
+  title: "37.2 Değişikliklerin Görünürlüğü",
+  description: "Trigger fonksiyonunun içindeki bir sorgu, onu tetikleyen komutun yaptığı değişiklikleri görür mü? Komut ve satır düzeyindeki BEFORE ve AFTER trigger'larının üç satırlık bir INSERT sırasında tabloda kaç satır gördüğü ve STABLE trigger fonksiyonunun hiçbir değişikliği görmemesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="37.2"
+  lead="Trigger fonksiyonu kendi tablosunu sorgularsa ne görür? Onu tetikleyen satırı görür mü, aynı komutun az önce eklediği satırları görür mü? Cevap trigger'ın türüne göre değişir. Kontrol amaçlı yazılan trigger'lar, örneğin 'bu odada çakışan rezervasyon var mı?', bu kurala dayanır."
+/>
+
+<Senaryo>
+**Otel**'de bir rezervasyon trigger'ı tablonun kendisine bakarak karar veriyor. Tek satırlık eklemelerde doğru çalışıyor, ama acentenin gönderdiği çok satırlı INSERT'lerde beklenmedik sonuçlar çıkıyor. Trigger, aynı komutun eklediği diğer satırları görüyor mu?
+</Senaryo>
+
+## Dört trigger, üç satır
+
+Aynı fonksiyonu dört farklı trigger olarak bağlayalım. Fonksiyon her çalıştığında tablodaki satır sayısını bir kayıt tablosuna yazıyor. Trigger adları alfabetik sırayla çalışacak şekilde seçildi:
+
+<Sql id="37.2/kurulum" title="Tablo ve sayan fonksiyon" />
+
+<Sql id="37.2/gorunurluk" title="Üç satırlık INSERT sırasında tabloda kaç satır var?" caption="BEFORE komut: 0. BEFORE satır: 0, 1, 2. AFTER satır ve AFTER komut: her seferinde 3." />
+
+Doküman kuralları şöyle verir:
+
+| Trigger | İçindeki sorgu neyi görür |
+|---|---|
+| BEFORE, komut düzeyi | Komutun yaptığı hiçbir değişikliği görmez |
+| BEFORE, satır düzeyi | Kendisini tetikleyen değişikliği **görmez**, çünkü henüz yapılmadı. Aynı komutta **daha önce işlenmiş** satırlardaki değişiklikleri görür |
+| AFTER, satır düzeyi | Komutun bütün değişiklikleri tamamlanmıştır ve görünürdür |
+| AFTER, komut düzeyi | Komutun bütün değişikliklerini görür |
+| INSTEAD OF, satır düzeyi | Aynı komutta daha önce çalışmış INSTEAD OF trigger'larının değişikliklerini görür |
+
+AFTER satır trigger'ının üç çalışmada da 3 görmesinin nedeni, AFTER satır trigger'larının komutun sonunda, bütün satırlar yazıldıktan sonra çalışmasıdır (37.1).
+
+<Tuzak>
+**BEFORE satır trigger'ının gördüğü şey, satırların işlenme sırasına bağlıdır.** Yukarıda ikinci satır birinciyi, üçüncü satır ilk ikisini gördü. Çakışma kontrolü yapan bir BEFORE trigger'ı bu yüzden aynı komuttaki iki çakışan satırdan birincisini geçirir, ikincisini yakalar. Doküman burada dikkatli olunmasını ister, çünkü satırların hangi sırayla işleneceği genel olarak tahmin edilemez. Aynı komuttaki bütün satırları birlikte değerlendirmesi gereken bir kontrol için AFTER trigger'ı (ya da mümkünse bir kısıtlama, örneğin bir exclusion constraint) kullan.
+</Tuzak>
+
+## Fonksiyonun değişkenlik kategorisi de önemli
+
+Doküman bir koşul daha ekler: yukarıdaki kurallar, standart bir prosedürel dilde yazılmış trigger fonksiyonu **VOLATILE** ise geçerlidir. STABLE ya da IMMUTABLE fonksiyonlar, onları çağıran komutun yaptığı değişiklikleri hiçbir durumda görmez (36.7).
+
+İki BEFORE satır trigger'ı, aynı sayımı yapıp sonucu satırın kendi kolonuna yazıyor; yalnızca fonksiyonların kategorisi farklı:
+
+<Sql id="37.2/stable" title="VOLATILE ve STABLE trigger fonksiyonu" caption="VOLATILE fonksiyon önceki satırları gördü: 0, 1, 2. STABLE fonksiyon her satırda komutun başındaki tabloyu gördü: 0." />
+
+STABLE ve IMMUTABLE fonksiyonlarda `SELECT` dışında SQL komutu da kullanılamaz (36.7); bu yüzden kayıt tablosuna yazan bir trigger fonksiyonu zaten VOLATILE olmak zorundadır. Kategori yazılmazsa fonksiyon VOLATILE'dır.
+
+## Akılda kalsın
+
+<Ozet>
+- BEFORE komut trigger'ı komutun hiçbir değişikliğini görmez; AFTER trigger'ları (satır ve komut) bütün değişiklikleri görür.
+- BEFORE satır trigger'ı kendi satırını görmez, ama aynı komutta daha önce işlenmiş satırları görür. Sonuç, satırların işlenme sırasına bağlıdır ve bu sıra tahmin edilemez.
+- Aynı komuttaki bütün satırları birlikte kontrol etmen gerekiyorsa BEFORE satır trigger'ına güvenme; AFTER trigger'ı ya da bir kısıtlama kullan.
+- Bu kurallar trigger fonksiyonu VOLATILE ise geçerlidir. STABLE ya da IMMUTABLE trigger fonksiyonu, çağıran komutun hiçbir değişikliğini görmez.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"BEFORE INSERT satır trigger'ının içinde aynı tabloyu sorgularsam, eklenmekte olan satırı görür müyüm?"**
+
+"Hayır. BEFORE satır trigger'ı satır yazılmadan önce çalışır, bu yüzden onu tetikleyen satır tabloda henüz yoktur. O satırın değerlerine sorgu yerine NEW üzerinden erişirim. Aynı komutla daha önce eklenmiş satırları ise görürüm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Çakışan rezervasyonu engelleyen bir BEFORE trigger'ı, tek tek eklemelerde çalışıyor ama aynı INSERT'teki iki çakışan satırdan birini kaçırıyor. Neden?"**
+
+"BEFORE satır trigger'ı, aynı komutta kendisinden önce işlenmiş satırları görür, sonrakileri görmez. Birinci satır kontrol edilirken ikincisi henüz tabloda yoktur, bu yüzden geçer; ikincisi kontrol edilirken birincisi görünür ve yakalanır. Hangisinin yakalanacağı işlenme sırasına bağlıdır. Ayrıca aynı anda çalışan iki oturum birbirinin işlenmemiş satırlarını hiç göremez, trigger bunu da yakalamaz. Doğru çözüm bir exclusion constraint'tir, örneğin oda için eşitlik ve tarih aralığı için çakışma koşuluyla; hem aynı komuttaki hem eşzamanlı oturumlardaki çakışmaları veritabanı garanti eder."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir trigger fonksiyonunu performans için STABLE işaretlemek iyi bir fikir mi?"**
+
+"Genellikle hayır. Trigger fonksiyonu zaten her olayda bir kez çağrılır; planlayıcının STABLE işaretinden kazanacağı bir optimizasyon yoktur. Buna karşılık davranış değişir: doküman, STABLE ya da IMMUTABLE bir trigger fonksiyonunun, onu çağıran komutun yaptığı değişiklikleri hiçbir durumda görmediğini söyler, çünkü çağıran sorgunun başındaki snapshot'ı kullanır. Tabloya bakarak kontrol yapan bir trigger böylece aynı komutun eklediği satırları göremez ve kontrol sessizce zayıflar. Ayrıca STABLE fonksiyonda SELECT dışında komut çalıştırılamaz. Trigger fonksiyonlarını VOLATILE bırakırım; kategori yazılmazsa varsayılan zaten budur."
+</Mulakat>
+
+<Kaynak page="trigger-datachanges.html" label="37.2 Visibility of Data Changes" />
+
+<Gezinti id="37.2" />

@@ -1,0 +1,107 @@
+export const metadata = {
+  title: "pgbench",
+  description: "PostgreSQL'in yük testi aracı pgbench: -i ile test tablolarını oluşturmak ve ölçek faktörü, -c -j -t ile çalıştırmak, çıktıdaki tps ve gecikme satırları, kendi senaryonu -f ile yazmak, \\set random() ve :scale, -r ile komut başına gecikme, -b ile yerleşik senaryoları ağırlıkla karıştırmak, -s'nin özel senaryolardaki tuzağı ve dokümanın iyi uygulama önerileri; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pgbench"
+  lead="Bir ayarı değiştirmeden, bir indeks eklemeden ya da sunucuyu büyütmeden önce ölçmek gerekir. pgbench, PostgreSQL ile gelen yük testi aracıdır: aynı SQL komutlarını birçok eşzamanlı oturumdan tekrar tekrar çalıştırır ve saniyede kaç işlem yapıldığını, ortalama gecikmeyi raporlar."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun DBA'i `shared_buffers`'ı değiştirmeyi düşünüyor. Önce bugünkü durumu ölçecek, sonra değişikliği yapıp aynı testi tekrar çalıştıracak. Gerçek iş yükü için de gönderi sorgularından oluşan kendi senaryosunu yazacak.
+</Senaryo>
+
+<Komut id="pgbench/kur" title="Test veritabanı" />
+
+<Derin>
+**Bu sayfadaki sayılar.** tps ve gecikme her çalışmada değişir; makineye, o anki yüke, önbelleğe bağlıdır. Bu yüzden örneklerde bu sayılar `N` ile gizlendi. İşlem sayıları ve tablo boyutları gerçek çıktıdır. Kendi sunucunda çalıştırdığında gerçek sayıları görürsün; anlamlı olan tek bir sayı değil, aynı testin değişiklikten önce ve sonraki karşılaştırmasıdır.
+</Derin>
+
+## Test tablolarını oluşturmak: -i
+
+pgbench'in varsayılan senaryosu, doküman deyişiyle TPC-B'ye gevşekçe dayanan bir bankacılık işlemidir. `-i` (initialize) bunun için dört tablo oluşturur ve doldurur. Doküman uyarır: bu adlarda var olan tablolar **silinir**.
+
+`-s` ölçek faktörüdür ve satır sayılarını çarpar: her ölçek birimi için 1 şube (`pgbench_branches`), 10 kasiyer (`pgbench_tellers`) ve 100.000 hesap (`pgbench_accounts`):
+
+<Komut id="pgbench/init" title="pgbench -i -s 5" caption="Ölçek 5: 5 şube, 50 kasiyer, 500.000 hesap. Adımlar: tabloları sil, oluştur, veriyi üret, vacuum, birincil anahtarlar." />
+
+`-I` ile bu adımlar seçilebilir; varsayılan `dtgvp`'dir (drop, tables, generate, vacuum, primary keys). `g` veriyi istemcide üretip `COPY` ile gönderir; `G` veriyi sunucuda üretir, uzaktaki bir sunucu için ağ trafiğini azaltır. Yabancı anahtarlar (`f`, ya da `--foreign-keys`) varsayılan olarak oluşturulmaz.
+
+## Testi çalıştırmak
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-c` | Eşzamanlı istemci (oturum) sayısı, varsayılan 1 |
+| `-j` | pgbench'in iş parçacığı sayısı; istemciler bunlara dağıtılır |
+| `-t` | Her istemcinin çalıştıracağı işlem sayısı |
+| `-T` | Saniye cinsinden süre; `-t` ile birlikte kullanılamaz |
+| `-P` | Belirtilen saniyede bir ara rapor |
+| `-M` | Sorgu protokolü: `simple` (varsayılan), `extended`, `prepared` |
+| `-n` | Testten önce vacuum yapma |
+
+<Komut id="pgbench/calistir" title="pgbench -c 4 -j 2 -t 200" caption="4 istemci × 200 = 800 işlem, hepsi başarılı. tps bağlantı kurma süresi hariç saniyedeki işlem sayısıdır." />
+
+Çıktıdaki önemli satırlar: **`number of failed transactions`** (seri hale getirme ya da deadlock hatası alan işlemler; `--max-tries` verilmezse tekrar denenmez), **`latency average`** (bir işlemin ortalama süresi) ve **`tps`**. Varsayılan senaryo her işlemde `pgbench_accounts`, `pgbench_tellers` ve `pgbench_branches`'ı günceller, bir `SELECT` çalıştırır ve `pgbench_history`'ye bir satır ekler.
+
+## Kendi senaryonu yazmak: -f
+
+Gerçek bir sistemi ölçmek için kendi sorgularını kullanmak gerekir. Senaryo dosyası SQL komutları ve ters bölü ile başlayan meta komutlar içerir. `\set` bir değişken tanımlar; `random(alt, üst)` bu aralıkta eşit dağılımlı rastgele bir tam sayı üretir; değişken SQL'e `:ad` ile konur. `:scale` pgbench'in kendi değişkenidir: o anki ölçek faktörü.
+
+`-r` her komutun ortalama gecikmesini ayrı ayrı raporlar:
+
+<Komut id="pgbench/script" title="-f okuma.sql -r" caption="Sondaki tabloda her satırın ortalama gecikmesi ve hata sayısı. Ama dikkat: scaling factor: 1." />
+
+<Tuzak>
+**Özel senaryolarda `:scale` kendiliğinden doğru gelmez.** Doküman şöyle açıklar: yerleşik testlerde ölçek faktörü `pgbench_branches`'taki satırlar sayılarak bulunur; ama yalnızca özel senaryolar (`-f`) çalıştırılırken, `-s` verilmedikçe ölçek **1** olarak raporlanır. Yukarıdaki senaryoda `random(1, :scale)` bu yüzden hep 1 üretti: 5 şube varken bütün istemciler aynı şubeyi sordu. Bu tür bir hata testi gerçekte olduğundan daha "önbellek dostu" yapar ve sonuçları yanıltır.
+
+<Komut id="pgbench/script-olcek" title="-s 5 ile" caption="Şimdi :scale 5 ve sorgular beş şubeye dağılıyor." />
+</Tuzak>
+
+## Senaryoları karıştırmak
+
+Üç yerleşik senaryo vardır: `tpcb-like` (varsayılan), `simple-update` (kasiyer ve şube güncellemeleri olmadan) ve `select-only` (yalnızca `SELECT`). `-S`, `-b select-only`'nin, `-N` de `-b simple-update`'in kısaltmasıdır. Birden çok senaryo `@ağırlık` ile karıştırılır; her işlemde senaryo ağırlığa göre rastgele seçilir. Aynı şey `-f dosya@ağırlık` ile özel senaryolar için de geçerlidir:
+
+<Komut id="pgbench/karisik" title="select-only@8, tpcb-like@2" caption="İşlemlerin hedef olarak %80'i okuma, %20'si yazma: okuma ağırlıklı bir uygulamaya daha yakın bir yük." />
+
+## İyi uygulamalar
+
+Dokümanın "Good Practices" bölümü, sonuçlara güvenebilmek için şunları söyler:
+
+- **Yalnızca birkaç saniye süren bir teste asla inanma.** `-t` ya da `-T` ile testi en az birkaç dakika sürdür ki gürültü ortalansın.
+- **Ölçek faktörü (`-s`), test etmek istediğin en yüksek istemci sayısı (`-c`) kadar olmalı.** `pgbench_branches`'ta yalnızca `-s` kadar satır vardır ve her işlem bunlardan birini günceller; ölçek küçükse istemciler aynı satırları kilitlemek için birbirini bekler ve ölçtüğün şey kilit yarışı olur.
+- **Testler arasında tablolar değişir:** biriken ölü satırlar sonucu etkiler; autovacuum açıksa ölçülen performansta öngörülemeyen değişikliklere yol açabilir. Testi birkaç kez tekrarlayıp sayıların tekrarlanabilir olup olmadığına bak.
+- **pgbench'in kendisi darboğaz olabilir.** Çok sayıda istemciyle test ederken pgbench'i sunucudan başka bir makinede çalıştırmak çözümdür; ama ağ gecikmesi düşük olmalıdır. `-j` ile birden çok iş parçacığı kullanmak da pgbench'in yükünü dağıtır.
+
+## Akılda kalsın
+
+<Ozet>
+- pgbench, değişiklikten önce ve sonra aynı testi çalıştırıp karşılaştırmak içindir; tek başına bir tps sayısı bir şey anlatmaz.
+- `-i` test tablolarını **siler ve yeniden oluşturur**; üretim veritabanında asla çalıştırma, ayrı bir test veritabanı kullan.
+- Ölçek faktörü, en yüksek istemci sayısından küçük olmasın; yoksa şube satırları üzerindeki kilit yarışını ölçersin.
+- Özel senaryolarda (`-f`) `-s` ver; yoksa `:scale` 1 olur.
+- `-r` komut başına gecikmeyi gösterir: senaryonun hangi adımının yavaş olduğunu bulmak için.
+- Testler en az birkaç dakika sürsün ve birkaç kez tekrarlansın.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pgbench ne işe yarar?"**
+
+"PostgreSQL ile gelen bir yük testi aracıdır. -i ile dört test tablosu oluşturur, sonra -c ile belirttiğim sayıda eşzamanlı oturumdan bir senaryoyu tekrar tekrar çalıştırır ve saniyedeki işlem sayısını (tps) ve ortalama gecikmeyi raporlar. Bir ayar değişikliğinin ya da donanım değişikliğinin etkisini görmek için değişiklikten önce ve sonra aynı testi çalıştırıp sonuçları karşılaştırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pgbench sonuçların her çalıştırmada çok farklı çıkıyor. Neye bakarsın?"**
+
+"Önce test süresine: doküman birkaç saniyelik testlere asla güvenmememi, en az birkaç dakika çalıştırmamı söylüyor. Sonra ölçek faktörüne: istemci sayısından küçükse şube satırlarındaki kilit yarışı sonucu belirler. Testler arasında tablolarda biriken ölü satırlar ve autovacuum'un ne zaman çalıştığı da sonucu değiştirir; her testten önce aynı başlangıç durumunu sağlarım, örneğin yeniden -i ile oluşturur ya da vacuum yaparım. Çok istemcide pgbench'in kendisi darboğaz olabilir; -j'yi artırır ya da pgbench'i başka bir makineden çalıştırırım. -P ile ara raporlara bakıp tps'in zaman içinde dalgalanıp dalgalanmadığını, örneğin checkpoint anlarında düşüp düşmediğini görürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yeni bir sunucuya geçmeden önce kapasite testi yapmak istiyorsun. Varsayılan pgbench testi yeterli mi?"**
+
+"Varsayılan TPC-B benzeri test, donanımın ve yapılandırmanın kabaca karşılaştırılması için iyidir ama bizim iş yükümüzü temsil etmez. Gerçek bir kapasite testi için pg_stat_statements'tan en sık ve en pahalı sorguları alıp -f ile özel senaryolar yazarım; sorgu oranlarını @ağırlık ile gerçek dağılıma yaklaştırırım. Gerçek veri dağılımı önemliyse random_zipfian ya da random_exponential gibi eşit olmayan dağılımlar kullanırım; çünkü gerçek sistemlerde bazı satırlar çok daha sık okunur. -s'yi vermeyi unutmam. Kapasite sınırını bulmak için -R ile sabit bir hız verip gecikmenin nasıl değiştiğine, -L ile belirli bir sürenin üstündeki işlemlerin sayısına bakarım; en yüksek tps'ten çok, kabul edilebilir gecikmede sürdürülebilen hız önemlidir. Testleri yeterince uzun, tekrarlı ve pgbench'i ayrı bir makineden çalıştırarak yaparım."
+</Mulakat>
+
+<Kaynak page="pgbench.html" label="pgbench" />
+
+<Gezinti id="pgbench" />

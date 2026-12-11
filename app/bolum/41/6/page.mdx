@@ -1,0 +1,140 @@
+export const metadata = {
+  title: "41.6 PL/pgSQL Kontrol Yapıları",
+  description: "PL/pgSQL'de RETURN ve unutulan RETURN, RETURN NEXT ve RETURN QUERY, prosedürü INOUT ile çağırmak, IF/ELSIF ve ELSE'siz CASE hatası, FOR döngüleri (aralık, REVERSE, BY, sorgu), FOREACH, EXIT ve CONTINUE, EXCEPTION ile hata yakalamak, yerel değişkenlerin korunup veritabanı değişikliklerinin geri alınması ve GET STACKED DIAGNOSTICS; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.6"
+  lead="PL/pgSQL'i SQL'den ayıran şey kontrol yapılarıdır: koşullar, döngüler, fonksiyondan dönmek ve hataları yakalamak. Çoğu, başka dillerden bildiğin gibi çalışır. Farklı olanlar ise sessiz değil yüksek sesli hatalar üretir: unutulan bir RETURN, ELSE'i olmayan bir CASE. Hata yakalamanın da bir bedeli vardır."
+/>
+
+<Senaryo>
+**Berber**'in randevu sistemi gün planını, hizmet sürelerini ve ödemeleri PL/pgSQL ile hesaplıyor. Bazı fonksiyonlar beklenmedik hizmetlerde hata veriyor, bazıları hatayı yakalayıp devam etmeli.
+</Senaryo>
+
+<Sql id="41.6/kurulum" title="Randevular" />
+
+## RETURN
+
+`RETURN ifade;` fonksiyonu bitirir ve değeri döndürür. Doküman bir fonksiyonun dönüş değerinin tanımsız bırakılamayacağını söyler: en dıştaki bloğun sonuna `RETURN`'e rastlamadan ulaşılırsa çalışma zamanı hatası alınır. OUT parametreli ve `void` döndüren fonksiyonlar bunun dışındadır.
+
+<Sql id="41.6/return-yok" title="Yalnızca bir dalda RETURN" caption="Fonksiyon oluşturuldu; 15 dakikalık randevu IF'e girmeyince fonksiyon RETURN'süz bitti." />
+
+## RETURN NEXT ve RETURN QUERY
+
+Küme döndüren fonksiyonlarda `RETURN NEXT ifade;` sonuca bir satır, `RETURN QUERY sorgu;` bir sorgunun bütün satırlarını ekler. İkisi de fonksiyondan **çıkmaz**; fonksiyon, argümansız bir `RETURN` ile ya da sonuna gelerek biter. `RETURN QUERY`'den sonra `FOUND`, sorgunun satır döndürüp döndürmediğini söyler:
+
+<Sql id="41.6/return-query" title="RETURN QUERY ve FOUND" caption="Randevusu olmayan müşteri için boş sonuç ve bir bilgi notu." />
+
+Doküman bir uyarı ekler: `RETURN NEXT` ve `RETURN QUERY`, sonucun tamamını fonksiyondan dönmeden önce biriktirir. Sonuç büyükse veri, bellek tükenmesin diye diske yazılır (sınırı `work_mem` belirler), ama fonksiyon bütün sonuç üretilene kadar dönmez. Yani milyonlarca satır döndüren bir PL/pgSQL fonksiyonunun ilk satırı, son satırı üretildikten sonra gelir.
+
+## Prosedürü çağırmak
+
+Prosedür (36.4) değer döndürmez; `RETURN` yalnızca erken çıkmak için kullanılır. PL/pgSQL'den `CALL` ile çağrılırken her OUT ya da INOUT parametresinin yerine bir **değişken** yazılmalıdır; prosedür bittiğinde değişken yeni değeri alır:
+
+<Sql id="41.6/call-inout" title="CALL sureyi_uzat(d)" caption="DO bloğu, tek seferlik adsız bir PL/pgSQL bloğu çalıştırır. d 30 idi, 45 oldu." />
+
+## Koşullar: IF ve CASE
+
+<Sql id="41.6/if" title="IF ... ELSIF ... ELSE" caption="NULL süre, ELSE dalına düştü." />
+
+Doküman, `ELSE` dalının koşul NULL olduğunda da çalıştığını belirtir: `NULL < 20` doğru değildir. NULL'u ayrı ele almak istiyorsan ilk dalda `IS NULL` kontrol et.
+
+`CASE` iki biçimde yazılır: `CASE ifade WHEN deger THEN ...` ve `CASE WHEN kosul THEN ...`. İkincisi `IF ... ELSIF` ile tamamen aynıdır, bir fark dışında:
+
+<Tuzak>
+**ELSE'i olmayan bir PL/pgSQL CASE'i, hiçbir dal tutmazsa hata verir.** SQL'deki `CASE` ifadesi eşleşme olmayınca NULL döndürür; PL/pgSQL'in `CASE` komutu ise `CASE_NOT_FOUND` hatası fırlatır:
+
+<Sql id="41.6/case-else-yok" title="Listede olmayan hizmet" />
+
+Yeni bir hizmet eklendiğinde bu tür fonksiyonlar üretimde hata vermeye başlar. Beklenmeyen değerler için ya bilinçli bir `ELSE` yaz ya da hatanın istenen davranış olduğundan emin ol.
+</Tuzak>
+
+## Döngüler
+
+| Döngü | Ne yapar |
+|---|---|
+| `LOOP ... END LOOP` | `EXIT` ya da `RETURN`'e kadar döner |
+| `WHILE kosul LOOP` | Koşul her turdan önce kontrol edilir |
+| `FOR i IN [REVERSE] a..b [BY adim] LOOP` | Tamsayı aralığı; `i` kendiliğinden tanımlanır ve yalnızca döngüde yaşar |
+| `FOR hedef IN sorgu LOOP` | Sorgunun her satırı için |
+| `FOREACH x IN ARRAY dizi LOOP` | Dizinin her elemanı için |
+
+`EXIT [etiket] [WHEN kosul]` döngüden çıkar; `CONTINUE [etiket] [WHEN kosul]` sonraki tura geçer.
+
+Tamsayı aralığında sınırlar ve adım döngüye girerken bir kez hesaplanır. Doküman, alt sınır üst sınırdan büyükse (REVERSE'te küçükse) döngünün hiç çalışmadığını ve hata da verilmediğini söyler:
+
+<Sql id="41.6/for-aralik" title="REVERSE 10..1 BY 2 ve 5..1" caption="İkinci döngü hiç dönmedi; uyarı da yok." />
+
+Sorgu üzerinde döngü, `CONTINUE` ve `EXIT` ile:
+
+<Sql id="41.6/for-sorgu" title="Gün planı" caption="Sakal randevusu CONTINUE ile atlandı; saat 10:30'u geçince EXIT ile çıkıldı." />
+
+<Sql id="41.6/foreach" title="FOREACH ... IN ARRAY" />
+
+Satır satır işlemek her zaman en iyi yol değildir: yukarıdaki toplam, tek bir `SELECT sum(x) FROM unnest(...)` ile de bulunur. Bir döngünün içinde her satır için ayrı bir `UPDATE` çalıştırmak yerine, tek bir set tabanlı `UPDATE` yazmak çoğu zaman çok daha hızlıdır.
+
+## Hataları yakalamak: EXCEPTION
+
+Varsayılan olarak bir PL/pgSQL fonksiyonundaki her hata fonksiyonu ve onu saran işlemi durdurur. Bir bloğa `EXCEPTION` kısmı eklenirse hatalar yakalanabilir:
+
+```sql
+BEGIN
+    komutlar
+EXCEPTION
+    WHEN hata_adi [OR hata_adi ...] THEN
+        isleyici_komutlar
+END;
+```
+
+Hata adları Ek A'daki listeden gelir (`division_by_zero`, `unique_violation`…); `SQLSTATE '22012'` gibi kodla da yazılabilir. `OTHERS`, iptal ve `ASSERT` hataları dışında her şeyi yakalar. İşleyicinin içinde `SQLSTATE` hata kodunu, `SQLERRM` mesajı verir.
+
+Doküman, hata yakalandığında ne olduğunu şöyle söyler: PL/pgSQL fonksiyonunun **yerel değişkenleri** hatanın oluştuğu andaki değerlerinde kalır, ama blok içinde **veritabanında** yapılan bütün değişiklikler geri alınır:
+
+<Sql id="41.6/exception" title="Önce INSERT, sonra sıfıra bölme" caption="adim değişkeni 'kayıt eklendi' olarak kaldı; ama kasa tablosuna eklenen satır geri alındı." />
+
+Hatanın ayrıntıları `GET STACKED DIAGNOSTICS` ile alınır; hangi tablo, hangi kısıtlama, hangi mesaj:
+
+<Sql id="41.6/stacked" title="unique_violation ayrıntıları" />
+
+<Tuzak>
+**EXCEPTION'lı blok pahalıdır.** Doküman bunu bir ipucu olarak açıkça yazar: `EXCEPTION` kısmı olan bir bloğa girip çıkmak, olmayan bir bloğa göre belirgin şekilde daha pahalıdır; bu yüzden gerekmedikçe `EXCEPTION` kullanma. Böyle bir blok bir alt işlem (subtransaction) açar (41.2); bir döngünün içinde her satır için açmak hem yavaşlatır hem çok sayıda alt işlem kimliği tüketir.
+
+Doküman, eklemeyi deneyip `unique_violation`'ı yakalayınca güncelleyen klasik örneği de verir, ama hemen ardından bunun yerine `INSERT ... ON CONFLICT DO UPDATE` kullanılmasını önerir. Bir hatayı yakalamak yerine, mümkünse hatanın oluşmasını önle.
+</Tuzak>
+
+Çağrı yığınını görmek için `GET DIAGNOSTICS degisken = PG_CONTEXT` kullanılır; ilk satır o anki fonksiyonu, sonrakiler onu çağıranları gösterir.
+
+## Akılda kalsın
+
+<Ozet>
+- Fonksiyonun her yolu bir `RETURN`'e varmalıdır; yoksa "control reached end of function without RETURN". OUT parametreli ve `void` fonksiyonlar hariç.
+- `RETURN NEXT` ve `RETURN QUERY` fonksiyondan çıkmaz, satır ekler. Sonucun tamamı biriktirilip fonksiyon bitince döner; dev sonuçlar diske yazılır.
+- PL/pgSQL'in `CASE`'i hiçbir dal tutmazsa hata verir (SQL'in `CASE` ifadesi NULL döndürür). Beklenmeyen değerler için bilinçli bir `ELSE` yaz.
+- `IF`'in `ELSE`'i koşul NULL olduğunda da çalışır. Ters sınırlı bir `FOR` aralığı hata vermeden hiç dönmez.
+- Prosedürü PL/pgSQL'den `CALL` ile çağırırken OUT/INOUT parametrelerinin yerine değişken yaz.
+- Hata yakalandığında yerel değişkenler korunur, bloktaki veritabanı değişiklikleri geri alınır. Ayrıntılar için `GET STACKED DIAGNOSTICS`.
+- `EXCEPTION`'lı blok pahalı bir alt işlemdir: döngüde kullanma, hatayı önlemenin bir yolu varsa (örneğin `ON CONFLICT`) onu seç.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PL/pgSQL'de RETURN NEXT ile RETURN arasındaki fark nedir?"**
+
+"RETURN fonksiyonu bitirir ve değeri döndürür. RETURN NEXT ise küme döndüren bir fonksiyonda sonuca bir satır ekler ama fonksiyondan çıkmaz; döngü devam eder. Bir sorgunun bütün satırlarını eklemek için RETURN QUERY kullanılır. Fonksiyon sonunda argümansız bir RETURN ile ya da sona gelerek biter ve biriken satırların hepsi o zaman döner."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir PL/pgSQL fonksiyonu yeni eklenen bir ürün tipinde 'case not found' hatası vermeye başladı. Ne oldu?"**
+
+"Fonksiyonda ELSE'i olmayan bir PL/pgSQL CASE komutu var. SQL'deki CASE ifadesi hiçbir dal tutmazsa NULL döndürür, ama PL/pgSQL'in CASE komutu CASE_NOT_FOUND hatası fırlatır. Yeni ürün tipi hiçbir WHEN'e uymadığı için hata alınıyor. Çözüm yeni tipi CASE'e eklemek ve beklenmeyen değerler için bilinçli bir ELSE yazmak: ya varsayılan bir davranış, ya da anlamlı bir mesajla RAISE EXCEPTION."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir toplu yükleme fonksiyonu her satırı EXCEPTION'lı bir blokta ekliyor ve hatalı satırları atlıyor. Çok yavaş. Nasıl iyileştirirsin?"**
+
+"Her EXCEPTION'lı blok bir alt işlem açar; doküman bunun belirgin şekilde pahalı olduğunu ve gereksiz kullanılmamasını söyler. Milyonlarca satırda hem süre hem alt işlem kimliği tüketimi büyür. Önce hataların türüne bakarım. Tekrarlanan anahtarlar için INSERT ... ON CONFLICT DO NOTHING ya da DO UPDATE, hatayı hiç oluşturmadan çözer; doküman da yakala-güncelle örneğinin yerine bunu önerir. Geçersiz veriler için veriyi önce bir ara tabloya alır, set tabanlı sorgularla geçersiz satırları ayırır, kalanları tek bir INSERT ... SELECT ile eklerim. Satır başına hata yakalamak gerçekten gerekiyorsa bunu yalnızca toplu eklemenin başarısız olduğu küçük gruplarda yaparım: önce bin satırlık grubu tek seferde dener, hata alırsam yalnızca o grubu satır satır işlerim."
+</Mulakat>
+
+<Kaynak page="plpgsql-control-structures.html" label="41.6 Control Structures" />
+
+<Gezinti id="41.6" />

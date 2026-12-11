@@ -1,0 +1,107 @@
+export const metadata = {
+  title: "36.12 Kullanıcı Tanımlı Aggregate'ler",
+  description: "CREATE AGGREGATE ile kendi aggregate'ini yazmak: durum tipi (stype), geçiş fonksiyonu (sfunc), başlangıç değeri (initcond) ve son fonksiyon (finalfunc). NULL başlangıç değeriyle STRICT geçiş fonksiyonunun davranışı, dizi tipinde durum ve aggregate'i pencere fonksiyonu olarak kullanmak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="36.12"
+  lead="sum, avg, max gibi aggregate'ler birçok satırı tek bir değere indirir. PostgreSQL'de kendi aggregate'ini de tanımlayabilirsin. Bunun için yazman gereken çoğu zaman tek bir küçük fonksiyondur: bir önceki durumu ve yeni satırı alıp yeni durumu döndüren fonksiyon."
+/>
+
+<Senaryo>
+**Market**'te bir ürüne art arda indirim uygulanabiliyor: önce %10, sonra %5. Toplam indirim yüzdeleri toplanarak değil, çarpanlar çarpılarak bulunur: 0.90 × 0.95 = 0.855. SQL'de `sum` var ama `product` yok.
+</Senaryo>
+
+<Sql id="36.12/kurulum" title="İndirim çarpanları" caption="NULL çarpan: indirim henüz kararlaştırılmadı." />
+
+## Durum ve geçiş fonksiyonu
+
+Bir aggregate bir **durum değeri** (state) taşır ve her satırda onu günceller. Tanımlamak için üç şey gerekir:
+
+| Parametre | Ne | Çarpım için |
+|---|---|---|
+| `stype` | Durumun veri tipi | `numeric` |
+| `sfunc` | Geçiş fonksiyonu: önceki durum + bu satırın değeri → yeni durum | `numeric_mul` (çarpma) |
+| `initcond` | Başlangıç durumu (isteğe bağlı) | yazılmadı |
+
+Doküman, geçiş fonksiyonlarının sıradan fonksiyonlar olduğunu söyler. Bu yüzden numeric çarpmasının arkasındaki yerleşik fonksiyonu doğrudan kullanabiliriz:
+
+<Sql id="36.12/carpim" title="CREATE AGGREGATE carpim" caption="Çay için NULL çarpan atlandı. Hiç çarpanı olmayan şeker için sonuç NULL." />
+
+Burada iki kural birlikte çalışıyor. `initcond` yazılmadığı için başlangıç durumu NULL'dır. `numeric_mul` ise STRICT bir fonksiyondur. Doküman bu durumda şöyle davranıldığını söyler:
+
+- İlk NULL olmayan girdi başlangıç durumu olur; geçiş fonksiyonu ikinci NULL olmayan girdiden itibaren çağrılır.
+- NULL bir girdi geldiğinde durum değişmeden kalır; yani NULL'lar yok sayılır.
+
+`sum`, `max` ve `min` de bu şekilde çalışır. NULL'ları başka türlü ele almak istersen geçiş fonksiyonunu STRICT olmayan şekilde tanımlayıp NULL kontrolünü kendin yazarsın.
+
+## initcond: hiç satır yoksa ne döner?
+
+`initcond` verilirse, durum o değerle başlar. Fark, hiç NULL olmayan girdi olmadığında görünür:
+
+<Sql id="36.12/initcond" title="initcond yok ve initcond = '1'" caption="Değeri olan ürünlerde iki aggregate aynı sonucu verdi. Şekerde biri NULL, diğeri 1 döndürdü." />
+
+Hangisi doğru? Doküman, `sum`'ı bu yüzden başlangıç değeri vermeden tanımladığını söyler: SQL standardı, NULL olmayan girdi yokken `sum`'ın NULL döndürmesini bekler. Market için "çarpan 1" "indirim yok" demektir; "henüz bilinmiyor" ile karıştırılmasın diye NULL dönmesi daha dürüsttür.
+
+## Son fonksiyon: durumdan sonuca
+
+Bazen durumda tutulan şey, istenen sonuçla aynı değildir. Ortalama buna örnektir: toplamı ve sayıyı tutmak gerekir; sonuç en sonda toplam / sayı ile bulunur. Doküman yerleşik `avg(float8)`'in de durumunu bir dizide tuttuğunu gösterir.
+
+Ürün başına "adım başına ortalama indirim çarpanını" (geometrik ortalama) bulalım. Durum `{çarpım, adım sayısı}` dizisi; son fonksiyon çarpımın kökünü alıyor:
+
+<Sql id="36.12/final" title="stype = numeric[], finalfunc = geo_son" caption="Kahve: 0.80 × 0.50 = 0.40; iki adımda bu, adım başına yaklaşık 0.6325 eder." />
+
+`finalfunc` yalnızca bir kez, son durumla çağrılır. Geçiş fonksiyonunu `STRICT` tanımladığımız için NULL çarpanlar yine atlandı. Şekerde girdi olmadığı için durum `{1,0}` kaldı ve son fonksiyon NULL döndürdü.
+
+## Pencere fonksiyonu olarak
+
+Kendi yazdığın aggregate, yerleşikler gibi `OVER` ile pencere fonksiyonu olarak da kullanılabilir:
+
+<Sql id="36.12/pencere" title="carpim(carpan) OVER (PARTITION BY urun ORDER BY sira)" caption="Her satırda, o satıra kadar uygulanan indirimlerin toplam çarpanı." />
+
+Pencerenin başlangıç noktası kayıyorsa (örneğin "son 3 satır"), PostgreSQL her pencere için aggregate'i baştan hesaplar. Doküman bunun için isteğe bağlı bir **hareketli aggregate** modu tanımlar: `sum` için çıkarma gibi bir ters geçiş fonksiyonu (`minvfunc`) verilirse, pencereden çıkan satır durumdan geri alınır. Ama doküman uyarır: ters fonksiyon durumu **tam olarak** geri kurmalıdır. Örneğin float8 toplamında kayan nokta hassasiyeti yüzünden bu sağlanamaz ve yanlış sonuç alınır.
+
+## Başka neler var?
+
+Doküman ayrıca şunları anlatır; ayrıntıları için doküman sayfasına bak:
+
+- **Polimorfik ve VARIADIC aggregate'ler**: `anycompatible` gibi tiplerle birçok tip için tek tanım.
+- **Ordered-set aggregate'ler**: `percentile_disc(0.5) WITHIN GROUP (ORDER BY gelir)` gibi, girdisi sıralı olan aggregate'ler. Genellikle C ile yazılır.
+- **Kısmi aggregation**: girdiyi parçalara bölüp parçaların durumlarını birleştiren bir birleştirme (combine) fonksiyonu. Paralel sorgularda kullanılır; bunun için aggregate'in `PARALLEL SAFE` işaretlenmesi gerekir.
+
+<Tuzak>
+**Aggregate çağrısında ORDER BY'dan sonrası argüman değildir.** Doküman bunu birden çok argüman alan aggregate'ler için uyarır: `aggr(a ORDER BY a, b, c)` tek argümanlı bir çağrıdır, `b` ve `c` yalnızca sıralama anahtarıdır. Kastedilen çoğu zaman `aggr(a, b, c ORDER BY a)`'dır. Aynı adla farklı sayıda argüman alan aggregate'ler varsa, yanlış yazılan çağrı hata vermeden başka bir aggregate'i çalıştırabilir. Doküman bu yüzden böyle aggregate'leri tanımlamadan önce iki kez düşünmeyi önerir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Bir aggregate için en az `stype` (durum tipi) ve `sfunc` (önceki durum + girdi → yeni durum) gerekir. Durum sonuçtan farklıysa `finalfunc` en sonda bir kez çalışır.
+- `initcond` yazılmaz ve `sfunc` STRICT ise: ilk NULL olmayan girdi başlangıç durumu olur, NULL girdiler atlanır, hiç girdi yoksa sonuç NULL'dır. `sum`, `max`, `min` böyle çalışır.
+- `initcond` verilirse hiç girdi olmayan grupta o değer (ya da onun son fonksiyondan geçmiş hâli) döner. "Bilinmiyor" ile "sıfır/etkisiz" değerini karıştırma.
+- Yerleşik fonksiyonlar geçiş fonksiyonu olarak kullanılabilir; çoğu zaman yeni bir fonksiyon yazmak gerekmez.
+- Kendi aggregate'in `OVER` ile pencere fonksiyonu olarak da çalışır. Kayan pencereler için ters geçiş fonksiyonu yazılacaksa durumu tam olarak geri kurmalıdır.
+- Paralel sorguda çalışması için aggregate `PARALLEL SAFE` işaretlenmeli ve bir birleştirme fonksiyonu olmalıdır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Kendi aggregate fonksiyonunu nasıl tanımlarsın?"**
+
+"CREATE AGGREGATE ile. En az bir durum tipi (stype) ve bir geçiş fonksiyonu (sfunc) veririm. Geçiş fonksiyonu önceki durumu ve o satırın değerini alıp yeni durumu döndürür. İsteğe bağlı olarak initcond ile başlangıç durumunu, finalfunc ile durumu sonuca çeviren son fonksiyonu tanımlarım. Örneğin çarpım için stype numeric, sfunc numeric_mul yeterli."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yazdığın aggregate, hiç satırı olmayan grupta NULL yerine 0 döndürüyor. Neden olabilir?"**
+
+"Büyük ihtimalle initcond '0' verilmiş. Başlangıç durumu verildiğinde, hiç girdi gelmese de aggregate o değeri döndürür. initcond yazılmazsa başlangıç durumu NULL olur; geçiş fonksiyonu STRICT ise ilk NULL olmayan girdi başlangıç durumu olur ve hiç girdi yoksa sonuç NULL kalır. SQL standardı sum için bunu bekler. Hangisinin istendiğine iş kuralı karar verir: 'veri yok' ile 'değer sıfır' aynı şey değildir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kendi yazdığınız bir aggregate büyük tablolarda paralel çalışmıyor. Neye bakarsın?"**
+
+"Paralel aggregation için iki şey gerekir. Birincisi, aggregate'in kendisinin PARALLEL SAFE işaretlenmesi; doküman, yardımcı fonksiyonların işaretlerine bakılmadığını, aggregate'in işaretinin esas alındığını söyler. İkincisi, işçilerin ayrı ayrı ürettiği kısmi durumları birleştiren bir birleştirme (combine) fonksiyonu. Durum tipi internal ise işçiler arasında taşınabilmesi için serileştirme ve geri çevirme fonksiyonları da gerekir; bunlar yoksa paralel aggregation yapılamaz. Ayrıca girdi sırasına bağlı bir aggregate'te birleştirme fonksiyonu genellikle yazılamaz, çünkü parçaların hangi sırayla birleşeceği belli değildir. Sonra EXPLAIN'de Partial Aggregate ve Finalize Aggregate düğümlerini görerek doğrularım."
+</Mulakat>
+
+<Kaynak page="xaggr.html" label="36.12 User-Defined Aggregates" />
+
+<Gezinti id="36.12" />

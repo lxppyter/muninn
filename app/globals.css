@@ -1,34 +1,100 @@
 @import "tailwindcss";
 
-/* Palette taken from lxppyter.github.io */
+/* Palette after Sanzo Wada (A Dictionary of Color Combinations), chosen for
+   Muninn the raven. Dark "kuzgun tüyü" is the default: blue-black ground,
+   silver text, and the violet and petrol green a raven's feathers show in
+   the light. Light "kuzey sisi" is a misty grey-green page with raven-black
+   text and petrol blue. */
+:root {
+  --ground: #0f1216;
+  --raised: #151a1f;
+  --raised-2: #1b2128;
+  --rule: #262d35;
+  --rule-strong: #38424d;
+  --muted: #8f99a3;
+  --pale: #dde2e6;
+  --prose: #c8cfd6;
+  --bright: #f1f4f6;
+  --signal: #9a8cf0;
+  --signal-deep: #7566d8;
+  --tint: #17162a;
+  --rose: #a99cf5;
+  --sea: #4fb3a6;
+  --danger: #e8778a;
+  --code: #0a0c0f;
+  --tk-keyword: #a99cf5;
+  --tk-ident: #dde2e6;
+  --tk-qident: #d4b86a;
+  --tk-string: #6cc4b6;
+  --tk-number: #7fb0d6;
+  --tk-bits: #a3c9a8;
+  --tk-operator: #d39fc2;
+  --tk-special: #8f99a3;
+  --tk-param: #e0b3d0;
+  --tk-comment: #5f6a74;
+}
+[data-theme="light"] {
+  --ground: #e3e6e2;
+  --raised: #eceeea;
+  --raised-2: #d9ded9;
+  --rule: #c2c8c3;
+  --rule-strong: #a5aea8;
+  --muted: #535c60;
+  --pale: #15191c;
+  --prose: #283034;
+  --bright: #0b0d0f;
+  --signal: #1f5a6e;
+  --signal-deep: #16444f;
+  --tint: #d2dfe2;
+  --rose: #245f74;
+  --sea: #4f6e41;
+  --danger: #a3303f;
+  --code: #eef1ed;
+  --tk-keyword: #4a3da6;
+  --tk-ident: #15191c;
+  --tk-qident: #76570f;
+  --tk-string: #256a5e;
+  --tk-number: #255d88;
+  --tk-bits: #3b6a48;
+  --tk-operator: #86386a;
+  --tk-special: #535c60;
+  --tk-param: #7a4a6c;
+  --tk-comment: #6e777b;
+}
+
 @theme inline {
-  --color-ground: #0b0c0e;
-  --color-raised: #14161a;
-  --color-raised-2: #1a1d22;
-  --color-rule: #2b2f36;
-  --color-muted: #9299a3;
-  --color-pale: #e8eaed;
-  --color-signal: #e5484d;
-  --color-signal-deep: #b3262b;
-  --color-tint: #180d10;
-  --color-rose: #e5484d;
-  --color-danger: #ff8a8e;
+  --color-ground: var(--ground);
+  --color-raised: var(--raised);
+  --color-raised-2: var(--raised-2);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-muted: var(--muted);
+  --color-pale: var(--pale);
+  --color-prose: var(--prose);
+  --color-bright: var(--bright);
+  --color-signal: var(--signal);
+  --color-signal-deep: var(--signal-deep);
+  --color-tint: var(--tint);
+  --color-rose: var(--rose);
+  --color-sea: var(--sea);
+  --color-danger: var(--danger);
+  --color-code: var(--code);
+  --color-tk-keyword: var(--tk-keyword);
+  --color-tk-ident: var(--tk-ident);
+  --color-tk-qident: var(--tk-qident);
+  --color-tk-string: var(--tk-string);
+  --color-tk-number: var(--tk-number);
+  --color-tk-bits: var(--tk-bits);
+  --color-tk-operator: var(--tk-operator);
+  --color-tk-special: var(--tk-special);
+  --color-tk-param: var(--tk-param);
+  --color-tk-comment: var(--tk-comment);
 
-  /* token colours for SQL visuals */
-  --color-tk-keyword: #e5484d;
-  --color-tk-ident: #e8eaed;
-  --color-tk-qident: #f5b971;
-  --color-tk-string: #8bd5a6;
-  --color-tk-number: #7fb4ff;
-  --color-tk-bits: #6fd3d3;
-  --color-tk-operator: #ff9e64;
-  --color-tk-special: #9299a3;
-  --color-tk-param: #c39bff;
-  --color-tk-comment: #5f6672;
-
-  --font-serif: var(--font-playfair);
-  --font-sans: var(--font-inter);
+  --font-serif: var(--font-familjen);
+  --font-sans: var(--font-familjen);
+  --font-accent: var(--font-instrument);
   --font-mono: var(--font-jetbrains);
+  --font-rune: var(--font-runic);
 }
 
 html {
@@ -55,18 +121,18 @@ kbd {
 }
 
 ::selection {
-  background: #e5484d55;
+  background: color-mix(in srgb, var(--signal) 33%, transparent);
 }
 
-/* Scrollbars: a thin dark track with a dim thumb that turns red on hover,
-   instead of the system's light grey bar. */
+/* Scrollbars: a thin dark track with a dim thumb that takes the signal colour on hover,
+   instead of the system's bar. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2b2f36 transparent;
+  scrollbar-color: var(--rule) transparent;
 }
 html {
   scrollbar-width: thin;
-  scrollbar-color: #3a3f47 var(--color-ground);
+  scrollbar-color: var(--rule-strong) var(--ground);
 }
 /* Safari and older Chromium ignore scrollbar-color. */
 ::-webkit-scrollbar {
@@ -77,13 +143,13 @@ html {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2b2f36;
+  background: var(--rule);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #e5484d;
+  background: var(--signal);
   background-clip: padding-box;
 }
 
@@ -105,8 +171,8 @@ html[data-sidebar="closed"] .site-sidebar {
 /* Subtle grid, like a blueprint */
 .bg-grid {
   background-image:
-    linear-gradient(to right, #2b2f3633 1px, transparent 1px),
-    linear-gradient(to bottom, #2b2f3633 1px, transparent 1px);
+    linear-gradient(to right, color-mix(in srgb, var(--rule) 20%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--rule) 20%, transparent) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
@@ -115,13 +181,13 @@ html[data-sidebar="closed"] .site-sidebar {
 .prose-lesson {
   font-size: 1.0625rem;
   line-height: 1.8;
-  color: #d4d7dc;
+  color: var(--prose);
 }
 .prose-lesson > * + * {
   margin-top: 1.1rem;
 }
 .prose-lesson h2 {
-  font-family: var(--font-serif), serif;
+  font-family: var(--font-serif), system-ui, sans-serif;
   font-size: 2.1rem;
   line-height: 1.15;
   color: var(--color-pale);
@@ -130,7 +196,7 @@ html[data-sidebar="closed"] .site-sidebar {
   border-top: 1px solid var(--color-rule);
 }
 .prose-lesson h3 {
-  font-family: var(--font-serif), serif;
+  font-family: var(--font-serif), system-ui, sans-serif;
   font-size: 1.5rem;
   color: var(--color-pale);
   margin-top: 2.75rem;
@@ -154,8 +220,10 @@ html[data-sidebar="closed"] .site-sidebar {
   font-weight: 600;
 }
 .prose-lesson em {
-  font-family: var(--font-serif), serif;
-  font-style: italic;
+  /* Emphasis is a change of typeface, not a slant. */
+  font-family: var(--font-accent), Georgia, serif;
+  font-style: normal;
+  font-size: 1.08em;
   color: var(--color-pale);
 }
 .prose-lesson ul:not(.not-prose *) {
@@ -196,7 +264,7 @@ html[data-sidebar="closed"] .site-sidebar {
   border: 1px solid var(--color-rule);
   border-radius: 4px;
   padding: 0.1em 0.35em;
-  color: #f0f1f3;
+  color: var(--bright);
   overflow-wrap: break-word;
 }
 .prose-lesson table:not(.not-prose *) {
@@ -217,7 +285,7 @@ html[data-sidebar="closed"] .site-sidebar {
 }
 .prose-lesson td:not(.not-prose *) {
   padding: 0.6rem 0.75rem;
-  border-bottom: 1px solid #2b2f3688;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 53%, transparent);
   vertical-align: top;
 }
 /* Three text columns must still fit a 375px phone. */

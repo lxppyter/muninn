@@ -1,0 +1,98 @@
+export const metadata = {
+  title: "41.2 PL/pgSQL'in Yapısı",
+  description: "PL/pgSQL blok yapısı: DECLARE, BEGIN, END, etiketler ve noktalı virgüller. İç blokta aynı adlı değişkenin dıştakini gizlemesi ve etiketle dıştakine erişmek, fonksiyon adıyla adlandırılmış gizli dış blok, BEGIN'den sonra noktalı virgül hatası ve PL/pgSQL'deki BEGIN/END'in işlem başlatmaması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.2"
+  lead="Bir PL/pgSQL fonksiyonunun gövdesi bloklardan oluşur: değişkenlerin tanımlandığı DECLARE kısmı ve komutların yazıldığı BEGIN ... END kısmı. Yapı basittir, ama iki noktası yeni başlayanları sürekli yanıltır: noktalı virgüllerin nereye konduğu ve buradaki BEGIN'in bir işlem başlatmadığı."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun yeni geliştiricisi ilk PL/pgSQL fonksiyonunu yazıyor. `BEGIN;` yazınca sözdizimi hatası alıyor, sonra fonksiyonun içindeki `BEGIN`'in kendi işlemini başlatıp başlatmadığını merak ediyor.
+</Senaryo>
+
+<Sql id="41.2/kurulum" title="Gönderiler" />
+
+## Gövde bir metindir
+
+`CREATE FUNCTION` açısından fonksiyonun gövdesi yalnızca bir metin sabitidir. İçinde tek tırnak geçtiği için gövdeyi dolar tırnaklarıyla (`$$ ... $$`) yazmak çoğu zaman en kolayıdır (4.1). Dokümandaki örneklerin hemen hepsi böyle yazılır.
+
+## Blok
+
+Gövdenin tamamı bir blok olmalıdır:
+
+```sql
+[ <<etiket>> ]
+[ DECLARE
+    tanımlamalar ]
+BEGIN
+    komutlar
+END [ etiket ];
+```
+
+Kurallar:
+
+- Bloktaki her tanımlama ve her komut **noktalı virgülle** biter.
+- Başka bir bloğun içindeki bloğun `END`'inden sonra noktalı virgül gerekir. Fonksiyon gövdesini bitiren son `END`'den sonra gerekmez.
+- Anahtar kelimelerde büyük/küçük harf fark etmez. Tanımlayıcılar, SQL'deki gibi, çift tırnak içinde yazılmadıkça küçük harfe çevrilir.
+- Yorumlar SQL'deki gibidir: `--` satır sonuna kadar, `/* ... */` blok yorumu. Blok yorumları iç içe yazılabilir.
+- Etiket yalnızca bloğu `EXIT` ile tanımlamak ya da blokta tanımlanan değişkenleri nitelemek için gerekir. `END`'den sonra yazılan etiket, baştakiyle aynı olmalıdır.
+
+## İç bloklar ve etiketler
+
+Bir bloğun içindeki her komut bir iç blok olabilir. İç blokta tanımlanan bir değişken, dıştaki aynı adlı değişkeni iç blok boyunca gizler. Dıştakine bloğun etiketiyle erişilir. Dokümandaki örneğin aynısı:
+
+<Sql id="41.2/bloklar" title="disblok ve iç blok" caption="İç blokta adet 80; dıştaki 50'ye disblok.adet ile erişildi. İç blok bitince dıştaki adet yine görünür." />
+
+## Gizli dış blok
+
+Doküman, her fonksiyon gövdesinin etrafında görünmeyen bir **dış blok** olduğunu söyler. Bu blok fonksiyonun parametrelerini ve `FOUND` gibi özel değişkenleri tanımlar ve **fonksiyonun adıyla** etiketlenmiştir. Bu yüzden bir parametre, fonksiyon adıyla nitelenebilir:
+
+<Sql id="41.2/gizli-blok" title="teslim_say.durum" caption="Parametrenin adı kolon adıyla aynı (durum); fonksiyon adıyla nitelenince hangisinin kastedildiği açık." />
+
+<Tuzak>
+**PL/pgSQL'deki BEGIN, işlem başlatmaz.** Doküman bunu ayrıca uyarır: PL/pgSQL'in `BEGIN` ve `END`'i yalnızca komutları gruplar; SQL'in işlem kontrol komutlarıyla karıştırılmamalıdır. Bir işlem başlatmaz ya da bitirmez.
+
+İlk fark, noktalı virgüldür. SQL'de `BEGIN;` yazılır; PL/pgSQL'de `BEGIN`'den hemen sonra noktalı virgül yazmak sözdizimi hatasıdır:
+
+<Sql id="41.2/noktali-virgul" title="BEGIN;" />
+
+İkinci fark, işlemdir. Fonksiyon, onu çağıran işlemin parçası olarak çalışır. Çağıran işlem geri alınırsa fonksiyonun yaptığı her şey de geri alınır:
+
+<Sql id="41.2/islem-degil" title="Fonksiyon içinde UPDATE, dışarıda ROLLBACK" caption="Fonksiyon gönderiyi teslim edildi yaptı; ROLLBACK'ten sonra gönderi yine yolda." />
+
+Fonksiyonun kendi `BEGIN ... END`'i bunu değiştirmez. Doküman şunu da ekler: `EXCEPTION` kısmı olan bir blok, dıştaki işlemi etkilemeden geri alınabilen bir alt işlem (subtransaction) oluşturur (41.6). Bir işlemi gerçekten bitirmek gerekiyorsa bu, yalnızca prosedürlerde `COMMIT` ile yapılabilir (36.4, 41.8).
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Gövdenin tamamı bir bloktur: `[<<etiket>>] [DECLARE ...] BEGIN ... END [etiket]`. Gövdeyi `$$ ... $$` ile yaz.
+- Her tanımlama ve komut noktalı virgülle biter. İç bloğun `END`'inden sonra noktalı virgül gerekir; `BEGIN`'den sonra yazmak hatadır.
+- İç bloktaki değişken dıştaki aynı adlı değişkeni gizler; dıştakine `etiket.degisken` ile ulaşılır.
+- Parametreler, fonksiyon adıyla etiketlenmiş gizli bir dış blokta tanımlıdır: `fonksiyon_adi.parametre` ile nitelenebilir.
+- PL/pgSQL'in `BEGIN`/`END`'i işlem başlatmaz ya da bitirmez; fonksiyon çağıranın işleminde çalışır. `EXCEPTION`'lı blok bir alt işlem oluşturur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PL/pgSQL fonksiyonundaki BEGIN ile SQL'deki BEGIN aynı şey mi?"**
+
+"Hayır. SQL'deki BEGIN bir işlem başlatır. PL/pgSQL'deki BEGIN ise yalnızca bir bloğun komut kısmını başlatır, komutları gruplar; işlem başlatmaz ya da bitirmez. Fonksiyon onu çağıran işlemin içinde çalışır; o işlem geri alınırsa fonksiyonun yaptıkları da geri alınır. Bir fark da yazımda: PL/pgSQL'de BEGIN'den sonra noktalı virgül yazılmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir PL/pgSQL fonksiyonunda parametre adı bir kolon adıyla aynı. Bunu nasıl yönetirsin?"**
+
+"Parametreler, fonksiyonun adıyla etiketlenmiş gizli bir dış blokta tanımlıdır. Bu yüzden parametreyi fonksiyon_adi.parametre biçiminde nitelerim, kolonu da tablo adı ya da takma adıyla nitelerim; böylece hangisinin kastedildiği açık olur. Yeni yazdığım fonksiyonlarda ise baştan çakışmayan adlar seçerim, örneğin parametrelere p_ öneki veririm. PL/pgSQL bu tür bir belirsizliği varsayılan olarak hata sayar, bunu 41.11'de görüyoruz."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir fonksiyonun bir kısmının hata verse bile geri alınmamasını, diğer kısmının ise geri alınmasını istiyorsun. PL/pgSQL'in blok yapısıyla bunu nasıl kurarsın?"**
+
+"Fonksiyon tek bir işlemde çalıştığı için, işlemin bir kısmını kalıcı olarak commit edemez; bu yalnızca prosedürlerde COMMIT ile mümkün. Fonksiyonda yapabileceğim, hata verebilecek kısmı EXCEPTION kısmı olan bir iç bloğa koymak: doküman böyle bir bloğun dıştaki işlemi etkilemeden geri alınabilen bir alt işlem oluşturduğunu söyler. İç blok hata verirse yalnızca onun değişiklikleri geri alınır, hata yakalanır ve fonksiyon devam eder. Ama alt işlemlerin bir maliyeti vardır: döngü içinde her satır için EXCEPTION'lı blok açmak yavaştır ve çok sayıda alt işlem kimliği tüketir. Bu yüzden satır başına hata yakalamayı, gerçekten tek tek satırları kurtarmam gerekiyorsa kullanırım; aksi halde önce veriyi kontrol edip hatayı hiç oluşturmamayı tercih ederim."
+</Mulakat>
+
+<Kaynak page="plpgsql-structure.html" label="41.2 Structure of PL/pgSQL" />
+
+<Gezinti id="41.2" />

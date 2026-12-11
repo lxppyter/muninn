@@ -46,7 +46,7 @@ export function Komut({ id, title, caption }: { id: string; title?: string; capt
         <CommandLines commands={splitCommands(ex.command)} />
       </div>
 
-      <div className="bg-[#0f1013] px-4 py-3">
+      <div className="bg-code px-4 py-3">
         <div className="mb-2 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
           <span className={failed ? "text-danger" : "text-tk-string"}>{failed ? "✕" : "✓"}</span>
           PostgreSQL {PG_VERSION} · çıkış kodu {ex.exitCode}

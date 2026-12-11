@@ -1,0 +1,119 @@
+export const metadata = {
+  title: "41.10 PL/pgSQL Trigger Fonksiyonları",
+  description: "PL/pgSQL ile trigger fonksiyonu yazmak: argümansız tanım ve TG_ARGV, NEW ve OLD, TG_ değişkenleri, BEFORE trigger'da satırı kontrol edip değiştirmek, NULL döndürerek satırı atlamak, AFTER trigger'ın dönüş değerinin yok sayılması, geçiş tablolarıyla komut düzeyinde denetim ve event trigger fonksiyonları; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.10"
+  lead="Trigger'ların ne zaman ve nasıl tetiklendiğini 37. bölümde, event trigger'ları 38. bölümde gördük. Bu bölüm madalyonun öbür yüzü: tetiklenen fonksiyonun içinde ne vardır? PL/pgSQL bir trigger fonksiyonuna NEW, OLD ve bir dizi TG_ değişkeni verir; fonksiyonun döndürdüğü değer de satırın kaderini belirler."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasının hesap tablosu, kuralları uygulamadan bağımsız olarak veritabanında korumak istiyor: bakiye eksiye düşmemeli, her değişiklik denetim kaydına geçmeli, açık hesaplar silinmemeli, toplu güncellemeler özetlenmeli.
+</Senaryo>
+
+<Sql id="41.10/kurulum" title="Hesaplar ve denetim kaydı" />
+
+## Tanım
+
+Veri değişikliği trigger'ının fonksiyonu **argümansız** tanımlanır ve `trigger` tipi döndürür. Doküman, `CREATE TRIGGER` argüman verse bile fonksiyonun argümansız tanımlanması gerektiğini söyler; argümanlar `TG_ARGV` ile okunur:
+
+<Sql id="41.10/arguman" title="Argümanlı trigger fonksiyonu" />
+
+## Özel değişkenler
+
+| Değişken | Ne verir |
+|---|---|
+| `NEW` | Satır düzeyi `INSERT`/`UPDATE`'te yeni satır. Komut düzeyinde ve `DELETE`'te NULL |
+| `OLD` | Satır düzeyi `UPDATE`/`DELETE`'te eski satır. Komut düzeyinde ve `INSERT`'te NULL |
+| `TG_NAME` | Trigger'ın adı |
+| `TG_WHEN` | `BEFORE`, `AFTER` ya da `INSTEAD OF` |
+| `TG_LEVEL` | `ROW` ya da `STATEMENT` |
+| `TG_OP` | `INSERT`, `UPDATE`, `DELETE` ya da `TRUNCATE` |
+| `TG_RELID`, `TG_TABLE_NAME`, `TG_TABLE_SCHEMA` | Tablonun OID'si, adı ve şeması |
+| `TG_NARGS`, `TG_ARGV[]` | `CREATE TRIGGER`'daki argümanların sayısı ve kendileri (0'dan başlar) |
+
+Doküman, geçersiz bir `TG_ARGV` indeksinin (eksi ya da `TG_NARGS`'tan büyük veya eşit) NULL döndürdüğünü söyler. Aynı fonksiyon hem satır hem komut düzeyinde bağlandığında:
+
+<Sql id="41.10/degiskenler" title="Bir fonksiyon, iki trigger" caption="Satır düzeyi trigger iki satır için iki kez, komut düzeyi bir kez çalıştı. Komut düzeyinde NEW boş, argüman yok; olmayan TG_ARGV[5] her yerde NULL." />
+
+## Dönüş değeri
+
+Trigger fonksiyonu ya NULL ya da tablonun yapısında bir satır döndürmelidir. Döndürülen değerin anlamı trigger'ın türüne göre değişir:
+
+| Trigger | Dönüş değeri |
+|---|---|
+| Satır düzeyi `BEFORE` | NULL: bu satır için işlem atlanır. Satır: işlem o satırla devam eder; `NEW`'i değiştirip döndürmek kaydedilecek satırı değiştirir |
+| Satır düzeyi `INSTEAD OF` (yalnızca view) | NULL: hiçbir şey yapılmadı, satır sayılmaz. Değilse `INSERT`/`UPDATE` için `NEW`, `DELETE` için `OLD` |
+| Satır düzeyi `AFTER`, komut düzeyi `BEFORE`/`AFTER` | Yok sayılır; NULL döndürmek yeterlidir. İşlemi yine de hata fırlatarak durdurabilirler |
+
+## BEFORE: kontrol et ve değiştir
+
+Dokümandaki `emp_stamp` örneğinin aynı fikri: kuralı kontrol et, satırı tamamla, `NEW`'i döndür.
+
+<Sql id="41.10/before" title="Kontrol, düzeltme ve sürüm" caption="Adlar baş harfi büyük yazıldı, her değişiklikte sürüm arttı. Uygulama bunları göndermedi." />
+
+<Sql id="41.10/before-hata" title="Bakiye eksiye düşerse" />
+
+`DELETE` için `BEFORE` trigger'ında dönüş değerinin yalnızca NULL olmaması gerekir; alışkanlık `OLD` döndürmektir. NULL döndürmek o satırın silinmesini **sessizce** atlar:
+
+<Sql id="41.10/null-atla" title="Açık hesap silinmez" caption="DELETE hata vermedi; satır yerinde duruyor." />
+
+## AFTER: denetim kaydı
+
+Dokümandaki `emp_audit` örneğinde olduğu gibi `AFTER` trigger, satır kaydedildikten sonra çalışır ve bir denetim tablosuna yazar. Aşağıdaki fonksiyon ayrıca `NEW.bakiye`'yi sıfırlıyor; ama `AFTER` trigger'ın dönüş değeri yok sayıldığı için bunun hiçbir etkisi yok:
+
+<Sql id="41.10/after" title="AFTER trigger ile denetim" caption="Bakiye 451, sıfır değil. Denetim tablosunda güncelleme ve ekleme kayıtlı." />
+
+<Tuzak>
+**Bir satırı değiştirecek mantığı AFTER trigger'a yazmak hiçbir şey yapmaz.** Satır `AFTER` trigger çalıştığında zaten kaydedilmiştir; `NEW`'e yapılan değişiklik ve dönüş değeri yok sayılır, hata da verilmez. Satırı düzeltmek, tamamlamak ya da reddetmek `BEFORE` trigger'ın işidir; başka tablolara yazmak, yani denetim ve özet gibi yan etkiler `AFTER`'ın.
+
+`BEFORE` trigger'da NULL döndürmek de aynı ölçüde sessizdir: komut başarılı görünür ama satır eklenmez, güncellenmez ya da silinmez. Bir kuralı ihlal eden işlemi durdurmak istiyorsan NULL döndürme; `RAISE EXCEPTION` ile hata fırlat ki çağıran bunu görsün.
+</Tuzak>
+
+## Geçiş tabloları
+
+Satır düzeyi denetim, bir `UPDATE` bir milyon satırı değiştirdiğinde bir milyon kez çalışır. Komut düzeyinde bir `AFTER` trigger, `REFERENCING OLD TABLE AS ... NEW TABLE AS ...` ile değişen bütün satırları iki tablo olarak görebilir. Doküman, çok satır değiştiğinde bunun belirgin şekilde daha hızlı olabileceğini söyler:
+
+<Sql id="41.10/gecis-tablosu" title="Komut başına bir özet" caption="Üç hesap tek bir UPDATE ile değişti; fonksiyon bir kez çalıştı ve değişikliği tek sorguyla özetledi." />
+
+## Event trigger fonksiyonları
+
+Event trigger'ın fonksiyonu da argümansızdır ama `event_trigger` tipi döndürür. İki özel değişkeni vardır: `TG_EVENT` olayın, `TG_TAG` komut etiketinin adıdır. Dokümandaki `snitch` örneği, desteklenen her komutta bir NOTICE yazar:
+
+<Sql id="41.10/olay" title="Her DDL komutunda bir not" />
+
+Event trigger'ların ayrıntıları ve tehlikeleri 38. bölümde.
+
+## Akılda kalsın
+
+<Ozet>
+- Trigger fonksiyonu argümansız tanımlanır ve `trigger` (event trigger'da `event_trigger`) döndürür; `CREATE TRIGGER`'ın argümanları `TG_NARGS` ve `TG_ARGV` ile okunur.
+- `NEW` satır düzeyi `INSERT`/`UPDATE`'te, `OLD` satır düzeyi `UPDATE`/`DELETE`'te dolu; komut düzeyinde ikisi de NULL. Aynı fonksiyonu farklı işlemler için `TG_OP` ile dallandır.
+- Satırı kontrol etmek ve değiştirmek `BEFORE` trigger'ın işidir: `NEW`'i değiştir ve döndür.
+- `BEFORE` trigger'da NULL döndürmek o satırı **sessizce** atlar. Bir kural ihlalini bildirmek için `RAISE EXCEPTION` kullan.
+- `AFTER` trigger'ın dönüş değeri yok sayılır ve `NEW`'e yapılan değişiklik kaydedilmez; `AFTER` yan etkiler (denetim, özet) içindir.
+- Çok satırlı değişiklikler için komut düzeyinde geçiş tabloları (`REFERENCING ... TABLE`), satır başına çalışan trigger'dan çok daha hızlı olabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Trigger fonksiyonunda NEW ve OLD nedir?"**
+
+"Satır düzeyi bir trigger'da NEW, INSERT ya da UPDATE ile yazılacak yeni satırı, OLD ise UPDATE ya da DELETE öncesindeki eski satırı tutar. INSERT'te OLD, DELETE'te NEW NULL'dur; komut düzeyindeki trigger'larda ikisi de NULL'dur. BEFORE trigger'da NEW'in alanlarını değiştirip döndürerek kaydedilecek satırı değiştirebilirim; örneğin bir sürüm numarasını artırabilir ya da bir adı düzeltebilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Uygulama ekibi 'DELETE başarılı dönüyor ama satır silinmiyor' diyor. Neye bakarsın?"**
+
+"İlk şüphem, tablodaki bir BEFORE DELETE trigger'ın NULL döndürmesi. Satır düzeyi BEFORE trigger NULL döndürürse o satır için işlem hata vermeden atlanır; komut başarılı görünür ama etkilenen satır sayısı beklenenden azdır. psql'de \d tablo ile trigger'ları, pg_trigger'dan da tanımlarını görürüm, fonksiyonun kaynağını okurum. Bu davranış bilinçliyse, örneğin açık hesapların silinmesini engellemek için, sessizce atlamak yerine RAISE EXCEPTION ile anlamlı bir hata fırlatılmasını öneririm; böylece uygulama neden silinmediğini bilir. Aynı durum view'lardaki INSTEAD OF trigger'larında da olabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir tabloda satır düzeyi AFTER denetim trigger'ı toplu güncellemeleri çok yavaşlatıyor. Ne yaparsın?"**
+
+"Satır düzeyi trigger her satır için fonksiyonu ayrı çağırır ve denetim tablosuna her seferinde tek satır ekler; milyon satırlık bir UPDATE milyon çağrı demektir. Komut düzeyinde bir AFTER trigger'a REFERENCING OLD TABLE ve NEW TABLE ile geçiş tabloları eklerim; fonksiyon komut başına bir kez çalışır ve denetim kaydını tek bir INSERT ... SELECT ile, eski ve yeni tabloları birleştirerek yazar. Doküman da çok satır değiştiğinde bunun belirgin şekilde daha hızlı olabileceğini söyler. Gerekirse INSERT, UPDATE ve DELETE için ayrı trigger'lar yazarım; geçiş tabloları her işlem için ayrı tanımlanır. Ardından denetim tablosunun kendisine bakarım: gereksiz indeksler eklemeyi yavaşlatır; çok büyüyorsa tarihe göre bölümlerim. Değişiklik tutarı çok büyükse denetimi tamamen veritabanı dışına, mantıksal replikasyon ya da değişiklik yakalama ile almak da bir seçenektir."
+</Mulakat>
+
+<Kaynak page="plpgsql-trigger.html" label="41.10 Trigger Functions" />
+
+<Gezinti id="41.10" />

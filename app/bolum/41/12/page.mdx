@@ -1,0 +1,102 @@
+export const metadata = {
+  title: "41.12 PL/pgSQL Geliştirme İpuçları",
+  description: "PL/pgSQL geliştirirken: CREATE OR REPLACE ve \\i ile çalışmak, tek tırnakla yazılan fonksiyon gövdelerindeki tırnak çoğaltma derdi ve dolar tırnağı, ek derleme ve çalışma zamanı kontrolleri: plpgsql.extra_warnings ve extra_errors ile shadowed_variables, strict_multi_assignment ve too_many_rows; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.12"
+  lead="41. bölümün son sayfası, PL/pgSQL kodunu yazmayı ve hatasız tutmayı kolaylaştıran pratik öneriler içerir: fonksiyonu bir dosyada geliştirmek, tırnak işaretleriyle boğuşmamak ve PostgreSQL'in sıradan kodda sessiz kalan şüpheli durumları yakalayan ek kontrollerini açmak."
+/>
+
+<Senaryo>
+**Veteriner** kliniğinin geliştiricisi hasta kayıtları için fonksiyonlar yazıyor. Eski fonksiyonlar tek tırnakla yazılmış ve okunması zor; yenilerinde ise bir parametreyi gölgeleyen bir değişken ve eksik bir atama, hiçbir hata vermeden yanlış sonuç üretiyor.
+</Senaryo>
+
+<Sql id="41.12/kurulum" title="Hastalar" />
+
+## Geliştirme düzeni
+
+Doküman şu çalışma biçimini önerir: fonksiyonu bir metin düzenleyicide yaz, yanında açık bir psql penceresinde dene. Fonksiyonu `CREATE OR REPLACE FUNCTION` ile yazarsan, dosyayı her değiştirdiğinde psql'de yeniden yüklemek yeterlidir:
+
+```sql
+\i hastalar.sql
+```
+
+Prosedürel dilleri destekleyen pgAdmin gibi bir grafik araç da kullanılabilir; doküman bu araçların tırnakları kaçırmak gibi işleri kolaylaştırdığını söyler.
+
+## Tırnak işaretleri
+
+Fonksiyonun gövdesi, `CREATE FUNCTION` için bir metin sabitidir. Gövde tek tırnak arasına yazılırsa içindeki her tek tırnağın **ikilenmesi** gerekir. Doküman bunu "en iyi ihtimalle sıkıcı" diye niteler ve dolar tırnağını önerir (4.1.2.4). İki yazım aynı fonksiyonu üretir:
+
+<Sql id="41.12/tirnak" title="Tek tırnak ile dolar tırnağı" caption="Birincisinde her metin sabiti ''...'' yazılmak zorunda; ikincisi düz SQL gibi okunuyor." />
+
+Tek tırnakla yazılmış eski kodu çevirirken dokümanın tablosu işe yarar: gövdenin içindeki bir metin sabiti 2 tırnakla, o sabitin içindeki tek bir tırnak 4 tırnakla, sabitin sonuna bitişik bir tırnak 6 tırnakla yazılır; başka fonksiyonlar üreten fonksiyonlarda bu 10'a çıkar. İç içe yapılarda her seviye için farklı bir dolar sınırlayıcısı seç: dış gövde `$PROC$`, metin olarak kurulan SQL parçaları `$$`, içinde `$$` geçen metin için `$Q$` gibi.
+
+## Ek kontroller
+
+PL/pgSQL sıradan kodda bazı şüpheli durumlara izin verir. İki ayar, bunları derleme ya da çalışma sırasında bildirir:
+
+- `plpgsql.extra_warnings`: bulunan durumu WARNING olarak bildirir.
+- `plpgsql.extra_errors`: bulunan durumu ERROR olarak bildirir.
+
+Değerleri virgülle ayrılmış bir kontrol listesi, `none` (varsayılan) ya da `all`'dur. Doküman, geliştirme ve test ortamlarında `all` yapılmasını teşvik eder. Üç kontrol vardır:
+
+| Kontrol | Neyi yakalar |
+|---|---|
+| `shadowed_variables` | Bir tanımın, daha önce tanımlanmış bir değişkeni gölgelemesi |
+| `strict_multi_assignment` | `SELECT INTO` gibi çoklu atamalarda kaynak ve hedef sayısının uyuşmaması |
+| `too_many_rows` | `INTO`'lu bir sorgunun birden çok satır döndürmesi |
+
+### shadowed_variables
+
+Bir parametreyle aynı adda bir değişken tanımlamak, parametreyi gölgeler: fonksiyonun içinde artık parametreye değil, değişkene erişilir. Uyarı fonksiyon oluşturulurken gelir:
+
+<Sql id="41.12/golge" title="kilo parametresi ve kilo değişkeni" caption="Fonksiyon 4.2 ile çağrıldı ama 0 döndürdü: gövde, parametreyi değil gölgeleyen değişkeni görüyor." />
+
+### strict_multi_assignment
+
+Doküman, kaynak ve hedef sayısının eşleşmesi gerektiğini ama PL/pgSQL'in eksik değerlere NULL atayıp fazla değişkenleri yok saydığını söyler. Bu kontrol farkı bildirir; uyarı fonksiyon çalışırken gelir:
+
+<Sql id="41.12/coklu-atama" title="Bir kolon, iki değişken" caption="Sorgu yalnızca ad seçti; v_tur sessizce NULL kaldı ve sonuç 'tür yok' dedi." />
+
+### too_many_rows
+
+`STRICT`'siz `INTO`, birden çok satır gelirse ilkini alır (41.5). Doküman bunun genellikle verimsiz ya da belirsiz olduğunu, dolayısıyla büyük ihtimalle bir hata olduğunu söyler. Kontrol açılınca aynı fonksiyon hata verir:
+
+<Sql id="41.12/cok-satir" title="İki kedi, bir değişken" caption="Kontrol kapalıyken ilk kedinin kilosu sessizce döndü; açılınca aynı çağrı hata verdi." />
+
+<Tuzak>
+**WARNING alan bir fonksiyon yine de çalışır ve sonraki çalışmalarında bir daha uyarı vermeyebilir.** Doküman bu yüzden ayrı bir geliştirme ortamında test edilmesini önerir: uyarılar bir kez, oluşturma anında ekrandan kayıp gider ve gölgelenen değişken üretime ulaşır. Geliştirme ve test ortamında, hatta CI'da `plpgsql.extra_errors = 'all'` ayarlamak, bu şüpheli durumları görmezden gelinemeyecek hatalara çevirir.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Fonksiyonları bir dosyada `CREATE OR REPLACE` ile yaz, psql'de `\i` ile yeniden yükle.
+- Gövdeyi her zaman dolar tırnağıyla yaz; iç içe yapılarda her seviyeye farklı bir sınırlayıcı (`$PROC$`, `$$`, `$Q$`) ver.
+- Geliştirme ve test ortamlarında `plpgsql.extra_warnings` ya da daha iyisi `plpgsql.extra_errors`'ı `all` yap.
+- `shadowed_variables` parametreyi gölgeleyen değişkeni, `strict_multi_assignment` eksik ya da fazla atamayı, `too_many_rows` tek satır beklenen yerde gelen birden çok satırı yakalar.
+- Uyarılar yalnızca bir kez görünür; fonksiyon uyarıya rağmen oluşturulur ve çalışır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Fonksiyon gövdesini neden $$ arasına yazarız?"**
+
+"Fonksiyon gövdesi CREATE FUNCTION için bir metin sabitidir. Tek tırnak arasına yazarsam gövdenin içindeki her tek tırnağı ikilemem gerekir; iç içe metinlerde bu dört, altı tırnağa çıkar ve kod okunmaz hale gelir. Dolar tırnağıyla gövdenin içi normal SQL gibi yazılır. İçeride de $$ geçiyorsa dışarıda $fn$ gibi farklı bir sınırlayıcı kullanırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"plpgsql.extra_errors'ı neden açarsın, hangi ortamlarda?"**
+
+"PL/pgSQL bazı şüpheli durumlarda hata vermez: parametreyi gölgeleyen bir değişken, sorgunun döndürdüğünden fazla ya da az değişkene atama, tek satır beklenen INTO'ya birden çok satır gelmesi. Bunlar sessizce yanlış sonuç üretir. extra_errors'ı geliştirme ve test ortamlarında, ve CI'da all yaparım; böylece bu durumlar test sırasında hata olarak ortaya çıkar. Doküman da bunu geliştirme ve test ortamları için teşvik ediyor. Üretimde açmadan önce mevcut fonksiyonların bu kontrollerden geçtiğinden emin olurum, yoksa çalışan bir kod birden hata vermeye başlayabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip için PL/pgSQL kod kalitesi süreci kuruyorsun. Neler koyarsın?"**
+
+"Kaynak kontrolü: her fonksiyon bir dosyada, CREATE OR REPLACE ile ve dolar tırnağıyla; şema değişiklikleri bir migration aracıyla uygulanır. İsimlendirme: parametrelere p_, değişkenlere v_ öneki, böylece kolonlarla çakışma olmaz. CI'da test veritabanı plpgsql.extra_errors = all ile çalışır, böylece gölgeleme, uyuşmayan atama ve çok satırlı INTO derleme ya da test sırasında hata olur. PL/pgSQL komutları ilk çalıştıklarında hazırlandığı için her dalı çalıştıran testler yazılır; beklenen sonuçları karşılaştıran SQL testleri yeterlidir, yeter ki her dal en az bir kez çalışsın. Kod incelemesinde dinamik SQL'in USING ve format('%I') ile yazıldığına, EXCEPTION bloklarının döngülerde kullanılmadığına ve SECURITY DEFINER fonksiyonlarda search_path'in sabitlendiğine bakılır."
+</Mulakat>
+
+<Kaynak page="plpgsql-development-tips.html" label="41.12 Tips for Developing in PL/pgSQL" />
+
+<Gezinti id="41.12" />

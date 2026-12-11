@@ -1,0 +1,77 @@
+export const metadata = {
+  title: "38.5 Giriş (Login) Event Trigger'ı",
+  description: "login olayına bağlı event trigger: her bağlantıyı kaydetmek, bir rolün girişini reddetmek, standby sunucuda yazmamak için pg_is_in_recovery kontrolü ve hatalı bir login trigger'ı yüzünden kimse bağlanamazsa event_triggers=off ile kurtarmak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="38.5"
+  lead="login olayı, kimliği doğrulanmış bir kullanıcı veritabanına bağlandığında çalışır. Girişleri kaydetmek, bağlantıyı koşullara göre kabul etmek ya da reddetmek, oturumu hazırlamak için kullanılır. Gücü ile tehlikesi aynı yerden gelir: login trigger'ındaki bir hata, o veritabanına kimsenin bağlanamaması demektir."
+/>
+
+<Senaryo>
+**Kitapçı** kasada çalışanların veritabanına ne zaman bağlandığını kaydetmek istiyor. Stajyer hesabıyla ise veritabanına doğrudan bağlanılmamalı.
+</Senaryo>
+
+<Sql id="38.5/kurulum" title="Roller ve giriş kaydı" caption="Yeni bağlantıları bu sayfada dblink eklentisiyle açıyoruz; her biri gerçek bir giriştir ve trigger'ı tetikler." />
+
+## Login trigger'ı
+
+Doküman, login olayının girişleri kaydetmek, bağlantıyı doğrulamak ve koşullara göre rol atamak ya da oturum verisini hazırlamak için yararlı olabileceğini söyler. Dokümandaki örneği Kitapçı'ya uyarlayalım:
+
+<Sql id="38.5/tetik" title="CREATE EVENT TRIGGER ... ON login" />
+
+Fonksiyondaki üç noktayı dokümandaki örnek de aynı şekilde yapar:
+
+- **SECURITY DEFINER:** bağlanan kullanıcının kayıt tablosuna yazma yetkisi olmasa da fonksiyon, sahibinin yetkileriyle çalışır (21.6).
+- **pg_is_in_recovery():** doküman bunun çok önemli olduğunu söyler. Login olayı standby sunucularda da çalışır. Standby'da yazmaya çalışmak sunucuyu erişilemez hâle getirir; bu yüzden herhangi bir yazmadan önce veritabanının recovery'de olup olmadığı kontrol edilmelidir.
+- **ENABLE ALWAYS:** `ALTER EVENT TRIGGER`'ın bu biçimi, trigger'ın `session_replication_role` ayarı ne olursa olsun çalışmasını sağlar.
+
+Kasa hesabıyla bağlanalım:
+
+<Sql id="38.5/kasa" title="kitapci_kasa bağlanıyor" caption="Bağlantı kuruldu ve giriş, kasa rolünün tabloya yazma yetkisi olmadan kaydedildi." />
+
+Stajyer hesabıyla bağlanmaya çalışınca trigger hata fırlatır ve bağlantı kurulmaz:
+
+<Sql id="38.5/stajyer" title="kitapci_stajyer bağlanıyor" caption="Trigger'daki RAISE EXCEPTION, istemciye FATAL olarak döndü." />
+
+<Tuzak>
+**Hatalı bir login trigger'ı herkesi dışarıda bırakır.** Doküman açıkça uyarır: bu olaydaki trigger fonksiyonundaki herhangi bir hata, sisteme başarılı giriş yapılmasını engelleyebilir. Yukarıdaki fonksiyonda `IF` koşulu yanlış yazılsaydı, superuser dahil herkes stajyer gibi reddedilirdi. Doküman ayrıca login trigger'larında uzun süren sorgulardan kaçınılmasını önerir; psql'de bağlantıyı iptal etmek, devam eden login trigger'ını iptal etmez.
+
+Kurtarmanın iki yolu var. Birincisi, `event_triggers` parametresini bağlantı dizesinde ya da yapılandırma dosyasında `false` yapmak. Bu parametreyi bağlantıda yalnızca superuser değiştirebilir:
+
+<Sql id="38.5/kurtarma" title="event_triggers=off ile bağlan, trigger'ı kapat" caption="Bu bağlantıda event trigger'lar çalışmadı; trigger devre dışı bırakıldı (durum D)." />
+
+psql'den aynı şey şöyle yapılır: `psql "dbname=kitapci options=-cevent_triggers=off"`. İkinci yol, sunucuyu event trigger'ların kapalı olduğu **single-user** modda başlatmaktır. Login trigger'ını üretime almadan önce, bu kurtarma yolunu ve superuser'ın bağlanabildiğini test ortamında dene.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Login trigger'ı her başarılı kimlik doğrulamasından sonra çalışır. Hata fırlatırsa bağlantı kurulmaz; girişi reddetmenin yolu budur.
+- Login trigger'ındaki bir hata herkesi dışarıda bırakabilir. Kurtarma: superuser olarak `options=-cevent_triggers=off` ile bağlan ya da single-user modda başlat, sonra `ALTER EVENT TRIGGER ... DISABLE`.
+- Login olayı standby'larda da çalışır. Yazmadan önce mutlaka `pg_is_in_recovery()` kontrol et; standby'da yazmaya çalışmak sunucuyu erişilemez yapar.
+- Login trigger'ını kısa tut: uzun sorgular her bağlantıyı yavaşlatır ve iptal edilemez.
+- Kayıt tablosuna yazan fonksiyonu `SECURITY DEFINER` yap, ama search_path'i ve yetkileri 21.6'daki gibi güvenli tut.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Login event trigger'ı ne işe yarar?"**
+
+"Bir kullanıcı veritabanına başarıyla bağlandığında çalışan bir event trigger'dır. Girişleri bir tabloya kaydetmek, belirli koşullarda girişi reddetmek ya da oturum için geçici tablolar gibi hazırlıklar yapmak için kullanılır. Fonksiyon hata fırlatırsa bağlantı kurulmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir login trigger'ı ekledikten sonra hiç kimse veritabanına bağlanamıyor. Ne yaparsın?"**
+
+"Trigger fonksiyonu her girişte hata veriyor olmalı. Superuser olarak bağlantı dizesinde event_triggers parametresini kapatarak bağlanırım: psql \"dbname=ad options=-cevent_triggers=off\". Bu bağlantıda event trigger'lar çalışmaz. ALTER EVENT TRIGGER ad DISABLE ile trigger'ı kapatır, sunucu logundaki hatadan sorunu bulur, fonksiyonu düzeltir ve test ettikten sonra yeniden etkinleştiririm. Bu da mümkün değilse son çare sunucuyu single-user modda başlatmaktır; orada event trigger'lar kapalıdır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Primary'de sorunsuz çalışan bir login trigger'ı, failover'dan sonra standby'lara bağlanmayı engelledi. Neden ve nasıl önlenir?"**
+
+"Login olayı standby sunucularda da çalışır. Trigger fonksiyonu girişi bir tabloya yazıyorsa, standby'da bu yazma hata verir ve hata login trigger'ında olduğu için bağlantı reddedilir; doküman bunun standby'ı erişilemez yaptığını söyler. Önlemek için fonksiyon, herhangi bir yazmadan önce pg_is_in_recovery() ile kontrol yapıp standby'da yazmadan dönmelidir. Standby'larda da giriş kaydı gerekiyorsa bunu veritabanına yazmak yerine log_connections ile sunucu loglarından toplarım. Login trigger'larını yükseltme ve failover testlerine dahil eder, her değişiklikten sonra hem primary hem standby'a superuser ve normal kullanıcıyla bağlanmayı denerim."
+</Mulakat>
+
+<Kaynak page="event-trigger-database-login-example.html" label="38.5 A Database Login Event Trigger Example" />
+
+<Gezinti id="38.5" />

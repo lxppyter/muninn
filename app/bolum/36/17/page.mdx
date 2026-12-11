@@ -1,0 +1,134 @@
+export const metadata = {
+  title: "36.17 Eklentiler",
+  description: "Eklenti (extension) nedir: birbirine bağlı nesnelerin tek paket olarak kurulması, CREATE EXTENSION, pg_extension ve pg_depend ile eklentinin nesneleri, bir üye nesnenin tek başına silinememesi, pg_dump'ın yalnızca CREATE EXTENSION yazması, control ve script dosyaları, güncelleme yolları ve superuser olmayan kullanıcının kurabildiği güvenilir (trusted) eklentiler; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="36.17"
+  lead="Bir veri tipi, onun fonksiyonları, operatörleri ve indeks desteği birlikte anlam taşır. Eklenti, bunları tek bir paket olarak kurmanı sağlar. citext, pg_trgm, pgcrypto, pg_stat_statements gibi her gün kullanılan araçlar birer eklentidir. Kurmak tek komuttur, ama kurduğun şeyin içinde ne olduğunu ve kimin kurabileceğini bilmek gerekir."
+/>
+
+<Senaryo>
+**Market**'te ürün kodları bazen büyük, bazen küçük harfle giriliyor: `CAY-01`, `cay-01`. Aynı ürün iki kez kaydedilmesin ve aramalar harf farkına takılmasın diye büyük/küçük harfe duyarsız bir metin tipi isteniyor. Bu, `citext` eklentisinin işi.
+</Senaryo>
+
+## Hangi eklentiler kurulabilir?
+
+Sunucuya kurulmuş eklenti dosyaları `pg_available_extensions` görünümünde listelenir. `installed_version` doluysa eklenti bu veritabanında kuruludur:
+
+<Sql id="36.17/mevcut" title="pg_available_extensions" caption="plpgsql her veritabanında hazır kurulu gelir; diğerleri yalnızca kurulabilir durumda." />
+
+Eklenti **veritabanı başına** kurulur. Bir veritabanında `CREATE EXTENSION` çalıştırmak, diğerlerine bir şey eklemez.
+
+## Kurmak
+
+<Sql id="36.17/kur" title="CREATE EXTENSION citext" caption="Kayıt CAY-01 olarak girildi, cay-01 aramasıyla bulundu." />
+
+`CREATE EXTENSION`, eklentinin **script dosyasını** çalıştırır. Bu dosya yeni tipi, fonksiyonları, operatörleri, cast'leri tanımlayan sıradan SQL komutlarından oluşur. Kurulan eklentiler `pg_extension` kataloğunda durur (psql'de `\dx`):
+
+<Sql id="36.17/uyeler" title="Kurulu eklentiler ve citext'in nesneleri" caption="citext tek komutla 47 fonksiyon, 26 operatör, 8 cast, operatör sınıfları ve 2 tip kurdu." />
+
+İkinci sorgu `pg_depend`'de `deptype = 'e'` olan bağımlılıkları sayıyor: bunlar eklentiye **üye** olan nesnelerdir.
+
+## Neden paket?
+
+Doküman eklenti kullanmanın getirdiği şeyleri şöyle sayar:
+
+- PostgreSQL nesnelerin birbirine ait olduğunu bilir. **DROP EXTENSION** hepsini birden siler; ayrı bir "kaldırma" scriptine gerek kalmaz.
+- **pg_dump** üye nesneleri tek tek yazmaz; yalnızca `CREATE EXTENSION` yazar. Yeni bir sürüme geçişi kolaylaştıran budur. Bunun sonucu olarak, dump'ın yükleneceği sunucuda eklentinin dosyaları da kurulu olmalıdır.
+- Bir üye nesne, eklentinin tamamı silinmeden tek başına silinemez:
+
+<Sql id="36.17/uye-silme" title="Eklentinin bir fonksiyonunu silmek" />
+
+Eklentiyi silmeye çalışınca da PostgreSQL, eklentiye bağlı kendi nesnelerini korur:
+
+<Sql id="36.17/eklenti-silme" title="DROP EXTENSION citext" caption="urunler.kod kolonu citext tipinde. CASCADE yazılsaydı kolon da silinirdi." />
+
+<Tuzak>
+**Eklentinin bir nesnesini elle değiştirirsen, değişikliğin dump'a girmez.** Doküman şunu söyler: bir üye nesnede yapılan değişiklik (örneğin bir fonksiyonu `CREATE OR REPLACE FUNCTION` ile değiştirmek), aynı değişiklik eklentinin script dosyasında da yoksa pg_dump tarafından yazılmaz. Dump'tan dönen veritabanında `CREATE EXTENSION` çalışır ve fonksiyon eski hâliyle gelir. Üretimdeki değişiklikler için doküman bir güncelleme scripti yazılmasını önerir.
+</Tuzak>
+
+## Bir eklentinin dosyaları
+
+Bir eklenti en az iki dosyadan oluşur; ikisi de sunucunun `SHAREDIR/extension` dizinine kurulur:
+
+| Dosya | Adı | İçinde ne var |
+|---|---|---|
+| Control dosyası | `eklenti.control` | Eklentinin temel özellikleri |
+| Script dosyası | `eklenti--1.0.sql` | Nesneleri oluşturan SQL komutları |
+
+C ile yazılmış eklentilerde ayrıca bir paylaşımlı kütüphane (shared library) vardır. Control dosyası `postgresql.conf` gibi `ad = değer` satırlarından oluşur. Dokümandaki örnek eklentinin control dosyası:
+
+```ini
+# pair extension
+comment = 'A key/value pair data type'
+default_version = '1.0'
+# cannot be relocatable because of use of @extschema@
+relocatable = false
+```
+
+En sık görülen parametreler:
+
+| Parametre | Ne yapar |
+|---|---|
+| `default_version` | `CREATE EXTENSION`'da `VERSION` yazılmazsa kurulacak sürüm |
+| `comment` | Eklentinin açıklaması |
+| `requires` | Önce kurulu olması gereken eklentiler: `requires = 'foo, bar'` |
+| `superuser` | Varsayılan `true`: yalnızca superuser kurabilir |
+| `trusted` | Varsayılan `false`. `true` ise, `superuser = true` olsa bile veritabanında CREATE yetkisi olan kullanıcı kurabilir |
+| `relocatable` | Kurulduktan sonra `ALTER EXTENSION ... SET SCHEMA` ile başka şemaya taşınabilir mi |
+| `schema` | Taşınamayan eklentiyi tam olarak bu şemaya kurar |
+| `module_pathname` | Scriptteki `MODULE_PATHNAME` yerine yazılır; genellikle kütüphanenin adı |
+
+Script dosyası bir işlem bloğu içinde çalışır. Bu yüzden içinde `BEGIN`, `COMMIT` gibi işlem kontrol komutları ve `VACUUM` gibi işlem bloğunda çalışamayan komutlar olamaz.
+
+## Güncelleme
+
+Yeni bir sürüm, bir **güncelleme scripti** ile gelir: `eklenti--1.0--1.1.sql`. `ALTER EXTENSION eklenti UPDATE` bunu çalıştırır. Doküman, scriptlerin zincirlenebildiğini söyler: yalnızca `1.0--1.1` ve `1.1--2.0` varsa, 1.0'dan 2.0'a ikisi sırayla uygulanır. PostgreSQL sürüm adlarını yorumlamaz; en kısa yolu seçer. Hangi sürümden hangisine hangi yolla gidileceğini `pg_extension_update_paths` gösterir:
+
+<Sql id="36.17/yollar" title="citext için güncelleme yolları" caption="1.4'ten 1.8'e dört güncelleme scripti sırayla çalışır." />
+
+## Güvenilir eklentiler
+
+Normalde eklenti kurmak superuser ister. Control dosyasında `trusted = true` olan eklentileri ise, veritabanında CREATE yetkisi olan bir kullanıcı da kurabilir:
+
+<Sql id="36.17/guvenilir" title="Hangi eklenti güvenilir?" caption="Hepsinin scripti superuser ister; ama citext, pg_trgm ve pgcrypto güvenilir işaretli." />
+
+<Sql id="36.17/guvenilir-kur" title="Superuser olmayan kullanıcı pg_trgm kuruyor" caption="Eklentinin sahibi, kuran kullanıcı oldu." />
+
+Doküman bunun nasıl çalıştığını anlatır: script, kuran kullanıcı adına değil, **bootstrap superuser** adına çalışır. Bu yüzden dosya erişimi gibi yalnızca superuser'a açık yetenekler verebilecek eklentiler güvenilir işaretlenmemelidir. Dış sunucuya bağlanan `postgres_fdw` bunlardan biri:
+
+<Sql id="36.17/guvenilmez" title="Güvenilir olmayan eklenti" />
+
+## Akılda kalsın
+
+<Ozet>
+- Eklenti, birbirine ait nesneleri tek paket olarak kurar: `CREATE EXTENSION` ile kurulur, `DROP EXTENSION` ile tamamı silinir. Kurulumu veritabanı başınadır.
+- pg_dump eklentinin nesnelerini değil, yalnızca `CREATE EXTENSION` komutunu yazar. Dump'ı yükleyeceğin sunucuda eklentinin dosyaları (ve aynı sürümleri) kurulu olmalıdır.
+- Eklentinin bir nesnesini elle değiştirme: değişiklik dump'a girmez, geri yüklemede kaybolur. Bir üye nesne tek başına da silinemez.
+- Bir eklenti en az bir `.control` dosyası ve bir `eklenti--sürüm.sql` script dosyasından oluşur. Yeni sürümler `eklenti--eski--yeni.sql` güncelleme scriptleriyle gelir; `ALTER EXTENSION ... UPDATE` en kısa yolu izler.
+- Hangi eklentilerin kurulabildiğini `pg_available_extensions`, nelerin kurulu olduğunu `pg_extension` (psql'de `\dx`) gösterir.
+- `trusted = true` eklentiyi, superuser olmayan ama veritabanında CREATE yetkisi olan kullanıcı kurabilir; script superuser yetkisiyle çalışır. Hangi rollerin veritabanında CREATE yetkisi olduğunu bu yüzden takip et.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de eklenti nedir, nasıl kurulur?"**
+
+"Bir veri tipi, fonksiyonlar, operatörler gibi birbirine ait nesnelerin tek bir paket olarak kurulmuş hâli. Örneğin citext, pg_trgm, pgcrypto. Sunucuda eklentinin dosyaları varsa CREATE EXTENSION ad; ile o veritabanına kurulur. Kurulu eklentileri psql'de \dx ile, kurulabilecekleri pg_available_extensions görünümüyle görürüm. DROP EXTENSION eklentinin bütün nesnelerini birlikte siler."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir dump'ı yeni bir sunucuya yüklerken 'extension ... is not available' hatası alıyorsun. Neden?"**
+
+"pg_dump eklentinin nesnelerini tek tek yazmaz, yalnızca CREATE EXTENSION komutunu yazar. Bu komut, hedef sunucuda eklentinin control ve script dosyalarını arar. Hata, eklentinin hedef sunucuya kurulmadığını gösterir: contrib paketi ya da üçüncü parti eklentinin paketi eksiktir. Çözüm, önce eklentinin paketini hedef sunucuya kurmaktır. Sürümlerin de uyumlu olmasına dikkat ederim; kaynakta hangi sürümün kurulu olduğunu pg_extension'daki extversion'dan görürüm ve gerekirse yükledikten sonra ALTER EXTENSION ... UPDATE çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Güvenilir (trusted) eklentiler güvenlik açısından ne anlama gelir, nasıl yönetirsin?"**
+
+"trusted = true olan bir eklentiyi, superuser olmayan ama veritabanında CREATE yetkisi olan her kullanıcı kurabilir ve kurulum scripti bootstrap superuser yetkisiyle çalışır. Yani CREATE ON DATABASE yetkisi, pratikte 'listedeki güvenilir eklentileri kurabilir' anlamına da gelir. Doküman güvenilir eklentilerin güvenlik açısından çok açıkta olduğunu söyler, çünkü kurulacağı şemayı kuran kullanıcı seçebilir; bu yüzden scriptlerinin her komutunun dikkatle yazılması gerekir. Yönetimde CREATE ON DATABASE yetkisini yalnızca gereken rollere veririm, sunucuya yalnızca kullanılan eklenti paketlerini kurarım, kendi yazdığımız eklentiyi trusted işaretlemeden önce scriptini search_path saldırılarına karşı incelerim ve pg_extension'ı düzenli olarak kontrol edip kimin neyi kurduğunu izlerim."
+</Mulakat>
+
+<Kaynak page="extend-extensions.html" label="36.17 Packaging Related Objects into an Extension" />
+
+<Gezinti id="36.17" />

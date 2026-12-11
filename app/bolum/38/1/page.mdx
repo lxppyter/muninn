@@ -1,0 +1,124 @@
+export const metadata = {
+  title: "38.1 Event Trigger'ın Davranışı",
+  description: "Event trigger: tabloya değil veritabanına bağlı, DDL olaylarını yakalayan trigger'lar. ddl_command_start, ddl_command_end, sql_drop, table_rewrite ve login olayları; şema değişikliklerini kaydetmek, DROP TABLE'ı yasaklamak, yeniden yazılan tabloyu yakalamak; rollerin bu olayları tetiklememesi ve event trigger'ı yalnızca superuser'ın oluşturabilmesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="38.1"
+  lead="37. bölümdeki trigger'lar bir tabloya bağlıdır ve INSERT, UPDATE, DELETE gibi veri değişikliklerini yakalar. Event trigger ise bir veritabanının tamamına bağlıdır ve CREATE, ALTER, DROP gibi şema değişikliklerini (DDL) yakalar. Kim hangi tabloyu oluşturdu, hangi tabloyu sildi, hangi komut koca bir tabloyu baştan yazdı: bunları veritabanının kendisi kaydedebilir."
+/>
+
+<Senaryo>
+**Kitapçı**'nın veritabanında birkaç geliştirici şema değişikliği yapabiliyor. Geçen ay biri yanlışlıkla bir tabloyu sildi; ne zaman ve hangi komutla olduğunu kimse bilmiyor. Ekip, bütün şema değişikliklerinin kaydını tutmak ve `DROP TABLE`'ı tamamen yasaklamak istiyor.
+</Senaryo>
+
+<Sql id="38.1/kurulum" title="DDL kayıt tablosu" />
+
+## Olaylar
+
+Doküman, event trigger'ların bağlı olduğu veritabanında desteklenen beş olayı sayar:
+
+| Olay | Ne zaman | Fonksiyonun içinden ne öğrenilir |
+|---|---|---|
+| `ddl_command_start` | Bir DDL komutu çalışmadan hemen önce | Komutun adı (`TG_TAG`) |
+| `ddl_command_end` | Aynı komutlar çalıştıktan hemen sonra, işlem commit edilmeden önce | `pg_event_trigger_ddl_commands()`: değişen nesneler |
+| `sql_drop` | Nesne silen her işlemde, `ddl_command_end`'den hemen önce | `pg_event_trigger_dropped_objects()`: silinen nesneler |
+| `table_rewrite` | `ALTER TABLE` ya da `ALTER TYPE` bir tabloyu yeniden yazmadan hemen önce | Tablonun OID'i ve yeniden yazma nedeni |
+| `login` | Kimliği doğrulanmış bir kullanıcı giriş yaptığında | 38.5 |
+
+DDL olaylarının kapsadığı komutlar: `CREATE`, `ALTER`, `DROP`, `COMMENT`, `GRANT`, `IMPORT FOREIGN SCHEMA`, `REINDEX`, `REFRESH MATERIALIZED VIEW`, `REVOKE`, `SECURITY LABEL`; ayrıca `CREATE TABLE AS` ile aynı işi yaptığı için `SELECT INTO`.
+
+## Fonksiyon: RETURNS event_trigger
+
+Event trigger fonksiyonu `event_trigger` tipini döndürür. Doküman bunun bir işaret olduğunu söyler: fonksiyon değer döndürmez, döndüremez de; tip yalnızca fonksiyonun event trigger olarak çağrılacağını belirtir. Event trigger'lar event trigger desteği olan bir prosedürel dille ya da C ile yazılabilir, düz SQL ile yazılamaz:
+
+<Sql id="38.1/sql-dil" title="LANGUAGE sql ile event trigger fonksiyonu" />
+
+## ddl_command_end: her değişikliği kaydetmek
+
+`ddl_command_end` olayında komut zaten çalışmıştır; sistem katalogları değişmiş olarak okunabilir. `pg_event_trigger_ddl_commands()` komutun oluşturduğu ya da değiştirdiği nesneleri döndürür:
+
+<Sql id="38.1/ddl-end" title="Bütün DDL'i kaydet" caption="CREATE TABLE iki satır bıraktı: tablo ve PRIMARY KEY'in indeksi. ALTER TABLE ve CREATE INDEX de kaydedildi." />
+
+## sql_drop: silinenleri kaydetmek
+
+`sql_drop`, nesne silen her işlemde çalışır. `pg_event_trigger_dropped_objects()` silinen her nesneyi listeler. Bu olay nesneler sistem kataloglarından silindikten **sonra** çalıştığı için, silinen nesneler artık katalogda aranamaz; bilgileri yalnızca bu fonksiyondan alınır:
+
+<Sql id="38.1/sql-drop" title="DROP TABLE neyi sildi?" caption="Tek bir DROP TABLE; tablonun yanında satır tipi, dizi tipi, kısıtlamalar ve indeks de silindi. (TOAST tablosu ve indeksi de vardı; çıktıdan çıkarıldı.)" />
+
+## ddl_command_start: bir komutu yasaklamak
+
+`ddl_command_start` komut çalışmadan önce çalışır. Bu olaydaki trigger hata verirse, doküman komutun hiç çalıştırılmayacağını söyler. `WHEN` koşuluyla trigger'ı belirli komutlarla sınırlamak mümkündür; doküman, bunun yaygın bir kullanımının kullanıcıların yapabileceği DDL işlemlerini kısıtlamak olduğunu söyler:
+
+<Sql id="38.1/yasak" title="WHEN TAG IN ('DROP TABLE')" />
+
+<Sql id="38.1/yasak-dene" title="DROP TABLE kitaplar" />
+
+<Sql id="38.1/yasak-sonra" title="Tablo yerinde; event trigger'lar pg_event_trigger'da" caption="durum O: trigger normal çalışıyor (origin). psql'de \dy aynı listeyi verir." />
+
+`ddl_command_start` anında nesnenin var olup olmadığı kontrol edilmez; trigger, var olmayan bir tablo için yazılmış `DROP TABLE`'da da çalışır.
+
+## table_rewrite: tabloyu baştan yazan komutlar
+
+Bazı `ALTER TABLE` komutları tablonun bütün satırlarını yeniden yazar; büyük bir tabloda bu, uzun süren ve tabloyu kilitleyen bir iştir. `table_rewrite` olayı tam bu anda, yeniden yazmadan hemen önce çalışır:
+
+<Sql id="38.1/rewrite" title="Hangi ALTER TABLE tabloyu yeniden yazdı?" caption="Üç ALTER TABLE'dan yalnızca int → bigint değişikliği tabloyu yeniden yazdı. Sabit varsayılanla kolon eklemek ve numeric'in hassasiyetini artırmak yazmadı." />
+
+`pg_event_trigger_table_rewrite_reason()` yeniden yazma nedenini bir kod olarak verir (9.31). Doküman, tabloyu yeniden yazan `CLUSTER` ve `VACUUM` gibi komutların bu olayı tetiklemediğini söyler.
+
+<Tuzak>
+**Event trigger her şeyi görmez.** DDL olayları, bütün veritabanı kümesinde ortak olan (paylaşılan) nesnelere yönelik komutlarda çalışmaz: veritabanları, roller (rol tanımları ve rol üyelikleri), tablespace'ler, parametre yetkileri ve `ALTER SYSTEM`. Event trigger'ları hedef alan komutlarda da çalışmaz:
+
+<Sql id="38.1/paylasimli" title="CREATE ROLE ve CREATE SCHEMA" caption="İkisi de çalıştı; ama kayda yalnızca şema düştü." />
+
+DDL denetimini yalnızca event trigger'lara bırakırsan, rol ve yetki değişiklikleri kayda girmez. Bunlar için sunucu loglarını kullan: `log_statement = 'ddl'` (19.8) bu komutları da loglar.
+</Tuzak>
+
+## Hata ve işlem
+
+Event trigger'lar, diğer fonksiyonlar gibi, iptal edilmiş (aborted) bir işlemde çalışamaz. Doküman şu kuralları verir:
+
+- DDL komutu hata verirse, onun `ddl_command_end` trigger'ları çalışmaz.
+- `ddl_command_start` trigger'ı hata verirse, başka event trigger çalışmaz ve komut hiç çalıştırılmaz.
+- `ddl_command_end` trigger'ı hata verirse, DDL komutunun etkileri geri alınır.
+
+Aynı olaya bağlı birden çok event trigger, adlarının alfabetik sırasıyla çalışır.
+
+## Kim oluşturabilir?
+
+Event trigger bütün veritabanını etkilediği için yalnızca superuser oluşturabilir:
+
+<Sql id="38.1/yetki" title="Superuser olmayan rol" />
+
+## Akılda kalsın
+
+<Ozet>
+- Event trigger tabloya değil veritabanına bağlıdır ve DDL olaylarını yakalar. Fonksiyonu `RETURNS event_trigger` ile, PL/pgSQL gibi bir dille yazılır; düz SQL ile yazılamaz. Yalnızca superuser oluşturabilir.
+- Değişen nesneleri `ddl_command_end`'de `pg_event_trigger_ddl_commands()`, silinenleri `sql_drop`'ta `pg_event_trigger_dropped_objects()` ile oku. Silinmiş nesneler katalogda artık aranamaz.
+- Bir DDL komutunu engellemek için `ddl_command_start` trigger'ında hata fırlat; `WHEN TAG IN (...)` ile yalnızca istenen komutlarla sınırla.
+- `table_rewrite`, tabloyu yeniden yazan `ALTER TABLE`'ları yakalar; büyük tablolarda kilit ve süre sürprizlerini önceden görmenin yoludur.
+- Roller, veritabanları, tablespace'ler ve `ALTER SYSTEM` DDL event trigger'larını tetiklemez. Tam bir DDL denetimi için sunucu loglarını da kullan.
+- `ddl_command_end` trigger'ı hata verirse DDL geri alınır; event trigger'daki bir hata, şema değişikliklerinin tamamını durdurabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Normal trigger ile event trigger arasındaki fark nedir?"**
+
+"Normal trigger tek bir tabloya bağlıdır ve INSERT, UPDATE, DELETE, TRUNCATE gibi veri değişikliklerinde çalışır. Event trigger ise bir veritabanının tamamına bağlıdır ve CREATE, ALTER, DROP gibi DDL komutlarında, ayrıca kullanıcı girişinde (login) çalışır. Fonksiyonu trigger yerine event_trigger tipini döndürür ve yalnızca superuser oluşturabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Üretim veritabanında bütün şema değişikliklerinin kaydını tutmak istiyorsun. Nasıl yaparsın, nelere dikkat edersin?"**
+
+"ddl_command_end olayına bir event trigger bağlarım; fonksiyon pg_event_trigger_ddl_commands()'ın döndürdüğü her satırı komut adı, nesne tipi ve nesne kimliğiyle, session_user ve zamanla bir kayıt tablosuna yazar. Silinen nesneler için sql_drop olayında pg_event_trigger_dropped_objects()'i kullanırım, çünkü silinen nesneler katalogda artık bulunamaz. Dikkat ettiğim noktalar: roller, veritabanları, tablespace'ler ve ALTER SYSTEM bu olayları tetiklemez, bu yüzden log_statement = 'ddl' ile sunucu loglarını da açarım. Trigger fonksiyonu hata verirse DDL geri alınır; kayıt tablosunda bir sorun bütün şema değişikliklerini durdurabilir, bu yüzden fonksiyonu basit tutar ve test ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir event trigger yüzünden hiçbir DDL çalışmıyor ve trigger'ı silmeye çalışınca da hata alıyorsun. Ne yaparsın?"**
+
+"Önce hangi trigger olduğunu pg_event_trigger'dan bulurum. Event trigger'ları hedef alan komutlar DDL event trigger'larını tetiklemez; bu yüzden ALTER EVENT TRIGGER ad DISABLE ya da DROP EVENT TRIGGER normalde çalışmalıdır. Bu da mümkün değilse, örneğin sorun bir login trigger'ı yüzünden bağlanamamaksa, doküman iki yol gösterir: bağlantı dizesinde ya da yapılandırma dosyasında event_triggers parametresini false yapmak ya da sunucuyu event trigger'ların kapalı olduğu single-user modda başlatmak. Superuser olarak event_triggers=off ile bağlanır, trigger'ı devre dışı bırakır, fonksiyonu düzeltir ve önce bir test ortamında denedikten sonra yeniden etkinleştiririm."
+</Mulakat>
+
+<Kaynak page="event-trigger-definition.html" label="38.1 Overview of Event Trigger Behavior" />
+
+<Gezinti id="38.1" />

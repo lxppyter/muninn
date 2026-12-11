@@ -1,0 +1,116 @@
+export const metadata = {
+  title: "psql: Script Yazmak",
+  description: "psql ile güvenilir SQL betikleri: hatadan sonra devam eden varsayılan davranış ve 0 çıkış kodu, ON_ERROR_STOP ve çıkış kodu 3, -1 ile bütün dosyayı tek işlem yapmak, -f'nin satır numaralı hata mesajları, \\i ve \\ir, sunucu sürümüne göre \\if, AUTOCOMMIT off ve ON_ERROR_ROLLBACK; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="psql.6"
+  lead="Bir SQL dosyasını psql ile çalıştırmak kolaydır; zor olan, bir şey ters gittiğinde ne olacağını bilmektir. psql'in varsayılan davranışı hatayı yazıp bir sonraki komuta geçmektir. Bu, etkileşimli bir oturumda kullanışlıdır ama bir göç (migration) ya da gece işi için çoğu zaman yanlıştır."
+/>
+
+<Senaryo>
+**Kitapçı**'nın gece çalışan zam betiği üç kitabın fiyatını güncelliyor. Bir gece ikinci adım hata veriyor. Betik "başarılı" bitiyor, fiyatların bir kısmı güncellenmiş, bir kısmı güncellenmemiş.
+</Senaryo>
+
+<Komut id="psql.6/kur" title="Kitaplar ve zam betiği" />
+
+## Varsayılan: hata yaz, devam et
+
+Doküman açıkça söyler: varsayılan olarak, bir hatadan sonra komutların işlenmesi devam eder. Betiğin ikinci adımı CHECK kısıtlamasını ihlal ediyor:
+
+<Komut id="psql.6/devam" title="psql -f zam.sql" caption="İkinci adım başarısız oldu, ama üçüncü adım çalıştı ve psql 0 çıkış koduyla bitti. Kitap 1 ve 3 zamlandı, kitap 2 zamlanmadı." />
+
+Betiği çalıştıran zamanlayıcı (cron, CI) çıkış koduna bakıyorsa her şeyin yolunda olduğunu sanır.
+
+## ON_ERROR_STOP
+
+`ON_ERROR_STOP` açıkken psql ilk hatada durur. Doküman ne olacağını söyler: etkileşimli oturumda komut istemine döner; aksi halde çıkar ve ölümcül hatalardan (1) ayırt edilsin diye **3** çıkış kodunu döndürür:
+
+<Komut id="psql.6/dur" title="-v ON_ERROR_STOP=1" caption="Üçüncü adım çalışmadı ve çıkış kodu 3. Ama birinci adımın zammı kaldı: her komut kendi işleminde commit edilmişti." />
+
+## -1: bütün dosya tek işlem
+
+`-1` (`--single-transaction`), `-c` ve `-f` ile verilen komutların hepsini bir `BEGIN` ve `COMMIT` arasına alır. Doküman, komutlardan biri başarısız olursa ve `ON_ERROR_STOP` ayarlıysa `COMMIT` yerine `ROLLBACK` gönderildiğini söyler. Böylece betik ya tamamen uygulanır ya da hiç uygulanmaz:
+
+<Komut id="psql.6/tek-islem" title="-1 -v ON_ERROR_STOP=1" caption="Hata sonrası bütün işlem geri alındı: kitap 1 de eski fiyatında." />
+
+Doküman iki uyarı ekler: komutların kendisi `BEGIN`, `COMMIT` ya da `ROLLBACK` içeriyorsa `-1` istenen etkiyi vermez; ve bir işlem bloğunda çalışamayan bir komut (örneğin `CREATE INDEX CONCURRENTLY`, `VACUUM`) varsa bütün işlem başarısız olur.
+
+<Tuzak>
+**`-1` tek başına yetmez.** `ON_ERROR_STOP` olmadan psql hatadan sonra kalan komutları da göndermeye devam eder:
+
+<Komut id="psql.6/tek-islem-durmadan" title="-1, ON_ERROR_STOP yok" caption="İşlem bozulduğu için üçüncü komut reddedildi ve hiçbir değişiklik kaydedilmedi. Ama çıkış kodu 0: betiği çalıştıran zamanlayıcı her şeyin yolunda olduğunu sanır." />
+
+Bir göç betiği için güvenilir kalıp şudur:
+
+```bash
+psql -X -1 -v ON_ERROR_STOP=1 -f goc.sql
+```
+
+ve ardından çıkış koduna bakmak: 0 başarı, 3 betik hatası, 2 bağlantı sorunu, 1 psql'in kendi hatası (örneğin dosya bulunamadı).
+</Tuzak>
+
+## -f mi, yönlendirme mi?
+
+Bir dosya `psql < dosya.sql` ile de verilebilir. Doküman `-f`'yi tercih etmenin bir nedenini söyler: hata mesajlarına satır numarası ekler. Aynı hata, yönlendirmeyle:
+
+<Komut id="psql.6/yonlendirme" title="psql < zam.sql" caption="Mesajda dosya adı ve satır numarası yok; -f ile 'psql:/srv/kitap/zam.sql:2:' yazıyordu." />
+
+## \i ve \ir: betikleri birleştirmek
+
+`\i dosya` bir dosyayı okur ve sanki klavyeden yazılmış gibi çalıştırır. `\ir` aynısını yapar ama göreli yolları farklı çözer: bir betiğin içinden çağrıldığında, yolu **o betiğin bulunduğu dizine** göre yorumlar; `\i` ise psql'in çalışma dizinine göre. Betikleri parçalara bölüyorsan `\ir` kullan, betik nereden çalıştırılırsa çalıştırılsın parçalarını bulur:
+
+<Komut id="psql.6/ir" title="ana.sql içinde \ir rapor.sql" caption="psql /tmp'den çalıştırıldı; \ir alt betiği ana betiğin dizininde buldu." />
+
+## Sunucuya göre davranmak
+
+5. sayfadaki `\gset` ve `\if` ile betik, sunucunun sürümüne ya da veritabanının durumuna göre dallanabilir:
+
+<Komut id="psql.6/surum" title="SERVER_VERSION_NUM ile \if" />
+
+## AUTOCOMMIT ve ON_ERROR_ROLLBACK
+
+İki özel değişken işlem davranışını değiştirir.
+
+**AUTOCOMMIT.** Varsayılan `on`'dır: her SQL komutu başarıyla bitince commit edilir. `off` olunca doküman, psql'in bir işlem bloğunda olmayan her komuttan önce senin yerine örtük bir `BEGIN` gönderdiğini, değişikliklerin ancak açıkça `COMMIT` ile kaydedildiğini ve oturumdan commit etmeden çıkarsan çalışmanın kaybolacağını söyler:
+
+<Komut id="psql.6/autocommit" title="AUTOCOMMIT off ve COMMIT'siz çıkış" caption="Oturumun içinde fiyat 999 göründü; yeni oturumda eski fiyat duruyor. Güncelleme hiç kaydedilmedi." />
+
+**ON_ERROR_ROLLBACK.** Açık bir işlem bloğunda bir komut hata verirse, normalde bütün işlem iptal olur. `on` olunca psql, işlem bloğundaki her komuttan önce örtük bir `SAVEPOINT` koyar ve komut başarısız olursa yalnızca o noktaya geri döner; işlem devam eder. `interactive` değeri bunu yalnızca etkileşimli oturumlarda yapar, betik dosyalarında yapmaz:
+
+<Komut id="psql.6/on-error-rollback" title="ON_ERROR_ROLLBACK on" caption="İkinci UPDATE başarısız oldu ama işlem iptal olmadı; birinci ve üçüncü güncelleme commit edildi." />
+
+`ON_ERROR_ROLLBACK interactive`, elle çalışırken bir yazım hatasının bütün işlemi bozmasını önlemek için `.psqlrc`'ye konabilecek kullanışlı bir ayardır (7. sayfa). Betiklerde ise `on` yapmak, hatalı adımları sessizce atlayıp gerisini commit etmek demektir; bir göç betiğinde istediğin bu değildir.
+
+## Akılda kalsın
+
+<Ozet>
+- Varsayılan olarak psql hatadan sonra devam eder ve sonunda 0 çıkış koduyla bitebilir. Betiklerde her zaman `-v ON_ERROR_STOP=1`.
+- `ON_ERROR_STOP` ile psql ilk hatada durur ve 3 döndürür; ama önceki komutlar kendi işlemlerinde commit edilmiş olabilir.
+- Ya hep ya hiç için `-1` ve `ON_ERROR_STOP` birlikte. İçinde `BEGIN`/`COMMIT` olan ya da işlem bloğunda çalışamayan komutlar içeren betiklerde `-1` kullanılamaz.
+- Dosyaları `-f` ile ver: hata mesajlarında dosya adı ve satır numarası olur. `-X` ile `.psqlrc`'yi devre dışı bırak.
+- Betikleri bölerken `\ir` kullan; yol, çağıran betiğin dizinine göre çözülür.
+- `AUTOCOMMIT off` her şeyi açık bir işlemde tutar; `COMMIT` etmeden çıkarsan değişiklikler kaybolur. `ON_ERROR_ROLLBACK on` hatalı komutu atlar ve işleme devam eder; betiklerde dikkat.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"psql ile bir SQL dosyasını çalıştırdım, ortadaki bir komut hata verdi. Diğer komutlar ne oldu?"**
+
+"Varsayılan olarak psql hatayı yazar ve sonraki komutlarla devam eder; hata verenden önceki ve sonraki komutlar çalışmış ve her biri kendi işleminde commit edilmiş olur. İlk hatada durmak için -v ON_ERROR_STOP=1 kullanırım. Dosyanın tamamının ya uygulanmasını ya da hiç uygulanmamasını istiyorsam buna -1 de eklerim; o zaman hata olursa her şey geri alınır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir göç betiğini CI'da çalıştırıyorsun. psql'i nasıl çağırırsın ve sonucu nasıl değerlendirirsin?"**
+
+"psql -X -1 -v ON_ERROR_STOP=1 -f goc.sql ile çağırırım. -X kişisel .psqlrc'nin betiği etkilemesini önler, -1 bütün betiği tek işlem yapar, ON_ERROR_STOP ilk hatada durdurup ROLLBACK gönderilmesini sağlar, -f de hata mesajlarına dosya ve satır numarası ekler. Sonra çıkış koduna bakarım: 0 başarılı, 3 betik hatası, 2 bağlantı sorunu, 1 psql'in kendi hatası. Betik CREATE INDEX CONCURRENTLY gibi işlem bloğunda çalışamayan bir komut içeriyorsa onu -1'li betikten ayırıp kendi adımında çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir geliştiricinin .psqlrc dosyasında \set AUTOCOMMIT off ve \set ON_ERROR_ROLLBACK on var. Üretimde bunun riskleri neler?"**
+
+"AUTOCOMMIT off ile her komut örtük bir BEGIN ile açık bir işlemde başlar. Geliştirici bir sorguya bakıp COMMIT ya da ROLLBACK yazmayı unutursa oturum 'idle in transaction' durumunda kalır: tuttuğu kilitler başkalarını bekletir ve VACUUM bu işlemden sonra ölen satırları temizleyemez. Oturumdan commit etmeden çıkarsa da yaptığı değişiklikler sessizce kaybolur. ON_ERROR_ROLLBACK on ise her komuttan önce bir SAVEPOINT koyar; hatalı bir komut atlanır ve işlem devam eder, yani bir dizi değişikliğin bir kısmı başarısız olsa bile kalanı commit edilebilir. Üstelik bu ayarlar .psqlrc'deyse aynı kullanıcının çalıştırdığı betikleri de etkiler. Önerim: ON_ERROR_ROLLBACK'i interactive yapmak, AUTOCOMMIT'i varsayılan bırakmak, betikleri her zaman -X ile çalıştırmak ve sunucuda idle_in_transaction_session_timeout ayarlayarak unutulan işlemleri sınırlamak."
+</Mulakat>
+
+<Kaynak page="app-psql.html" label="psql" />
+
+<Gezinti id="psql.6" />

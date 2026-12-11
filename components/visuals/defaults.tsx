@@ -28,9 +28,9 @@ const DEFAULTS: Record<string, string | null> = { adet: "1", durum: "'yeni'", no
 
 type Source = "default" | "nodefault" | "null" | "value";
 const SOURCE_STYLE: Record<Source, string> = {
-  default: "border-tk-string/60 bg-[#8bd5a60d]",
+  default: "border-tk-string/60 bg-tk-string/5",
   nodefault: "border-dashed border-muted/60 bg-ground",
-  null: "border-tk-qident/60 bg-[#f5b97110]",
+  null: "border-tk-qident/60 bg-tk-qident/6",
   value: "border-signal/60 bg-tint",
 };
 const SOURCE_TEXT: Record<Source, string> = {

@@ -76,11 +76,11 @@ export function TemporalCoverage() {
             <div className="flex w-12 shrink-0 items-center font-mono text-[11.5px] text-pale">{oda}</div>
             <div className="flex-1 space-y-1">
               {/* oda: service periods. Gaps show as a hatched band. */}
-              <div className="relative h-6 rounded-sm bg-[repeating-linear-gradient(135deg,#2b2f36_0_4px,transparent_4px_8px)]">
+              <div className="relative h-6 rounded-sm bg-[repeating-linear-gradient(135deg,var(--rule)_0_4px,transparent_4px_8px)]">
                 {t.rooms
                   .filter((r) => r.oda_no === oda)
                   .map((r) => (
-                    <Bar key={r.bas} bas={r.bas} bit={r.bit} className="border border-tk-string/40 bg-[#1a2a22] text-tk-string">
+                    <Bar key={r.bas} bas={r.bas} bit={r.bit} className="border border-tk-string/40 bg-tk-string/15 text-tk-string">
                       {r.tip}
                     </Bar>
                   ))}
@@ -90,7 +90,7 @@ export function TemporalCoverage() {
                 {t.bookings
                   .filter((b) => b.oda_no === oda)
                   .map((b) => (
-                    <Bar key={b.misafir} bas={b.bas} bit={b.bit} className="border border-muted/40 bg-[#2b2f36] text-pale">
+                    <Bar key={b.misafir} bas={b.bas} bit={b.bit} className="border border-muted/40 bg-rule text-pale">
                       {b.misafir}
                     </Bar>
                   ))}
@@ -102,7 +102,7 @@ export function TemporalCoverage() {
                     bit={c.bit}
                     className={
                       c.ok
-                        ? "border border-dashed border-tk-string bg-[#8bd5a61a] text-tk-string"
+                        ? "border border-dashed border-tk-string bg-tk-string/10 text-tk-string"
                         : "border border-dashed border-signal bg-signal/15 text-signal"
                     }
                   >
@@ -129,7 +129,7 @@ export function TemporalCoverage() {
 
       <SqlCode sql={c.sql} className="mt-4 rounded border border-rule bg-ground px-3 py-2" />
       {c.ok ? (
-        <div className="mt-3 rounded border border-tk-string/50 bg-[#8bd5a60d] px-3 py-2 font-mono text-[12px] text-pale">
+        <div className="mt-3 rounded border border-tk-string/50 bg-tk-string/5 px-3 py-2 font-mono text-[12px] text-pale">
           INSERT 0 1 <span className="text-muted">· kabul edildi (sonra geri alındı)</span>
         </div>
       ) : (

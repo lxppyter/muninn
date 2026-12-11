@@ -1,0 +1,176 @@
+export const metadata = {
+  title: "36.5 SQL Fonksiyonları",
+  description: "LANGUAGE sql fonksiyonları: son sorgunun sonucunun dönmesi, SETOF olmadan yalnızca ilk satır, parametre adının kolon adına yenilmesi, $1 ile numaralı parametreler, bileşik tip döndürmek, OUT parametreleri, VARIADIC, DEFAULT, SETOF ve RETURNS TABLE, LATERAL ile her satır için çağırmak, RETURNING tuzağı ve polimorfik tipler; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="36.5"
+  lead="SQL fonksiyonu, adı olan bir sorgu listesidir. İçindeki komutlar sırayla çalışır ve son sorgunun sonucu fonksiyonun sonucu olur. Basit görünür ama birkaç kuralı bilmeyen, sessizce yanlış sonuç alır: SETOF yazılmazsa yalnızca ilk satır döner, parametre adı kolon adıyla aynıysa kolon kazanır."
+/>
+
+<Senaryo>
+**Cüzdan** ekibi sık kullanılan sorguları fonksiyona çeviriyor: toplam para, bir hesabın bakiyesi, gelen giden transferler, transfer komisyonu. Testlerde bazı fonksiyonlar hata vermeden yanlış sonuç döndürüyor. Neden?
+</Senaryo>
+
+<Sql id="36.5/kurulum" title="Hesaplar ve transferler" />
+
+## Son sorgunun sonucu döner
+
+SQL fonksiyonunun gövdesi, noktalı virgülle ayrılmış SQL komutlarından oluşur. Hepsi çalışır ama **yalnızca sonuncusunun sonucu** döndürülür:
+
+<Sql id="36.5/son-komut" title="İki sorgulu fonksiyon" caption="count(*) çalıştı ama sonucu atıldı; dönen, son sorgunun toplamı." />
+
+Fonksiyon `void` döndürmüyorsa son komut bir `SELECT` ya da `RETURNING`'li bir `INSERT`, `UPDATE`, `DELETE` veya `MERGE` olmalıdır. Gövdede `COMMIT`, `SAVEPOINT` gibi işlem kontrol komutları ve `VACUUM` gibi bazı yardımcı komutlar kullanılamaz.
+
+Gövde bir metin sabitidir. İçinde tırnak işareti olacağı için en rahatı, `$$ ... $$` ile yazmaktır (4.1).
+
+## SETOF yazılmazsa yalnızca ilk satır
+
+Fonksiyon tek bir değer döndürüyorsa, son sorgunun **ilk satırı** döner. Diğer satırlar sessizce atılır:
+
+<Sql id="36.5/ilk-satir" title="ORDER BY olmadan ve ORDER BY ile" caption="Ayşe'nin üç transferi var. ORDER BY'sız fonksiyon diskte ilk bulduğu satırı (ilk transfer, alıcı 2), sıralı olan en son transferi (alıcı 3) döndürdü. Transferi olmayan hesap için NULL geldi." />
+
+Doküman açıkça söyler: `ORDER BY` kullanılmadıkça "ilk satır" iyi tanımlı değildir. Bugün tablonun diskteki sırasına göre bir satır gelir; tablo güncellendikçe ya da plan değiştikçe başka bir satır gelebilir. Hiç satır yoksa sonuç NULL'dır.
+
+## Parametreler
+
+Parametreye adıyla (`p_id`) ya da sırasıyla (`$1`, `$2`) erişilir:
+
+<Sql id="36.5/numara" title="$1 + $2" />
+
+<Tuzak>
+**Parametrenin adı bir kolonun adıyla aynıysa kolon kazanır.** `bakiyesi(sahip text)` fonksiyonunda `WHERE sahip = sahip`, parametreyle değil kolonun kendisiyle karşılaştırılır; koşul her satırda doğrudur:
+
+<Sql id="36.5/isim-cakismasi" title="WHERE sahip = sahip" caption="Zeynep'in bakiyesi 0.00. Yanlış fonksiyon bütün satırları buldu ve ilk satırın, yani Ayşe'nin bakiyesini döndürdü." />
+
+Hata yok, uyarı yok, yalnızca yanlış sonuç var. Ya parametreyi fonksiyonun adıyla nitele (`bakiyesi_dogru.sahip`), ya da en baştan çakışmayacak adlar seç: `p_sahip` gibi bir önek yaygın bir alışkanlıktır.
+</Tuzak>
+
+Parametreler yalnızca **değer** taşır, tablo ya da kolon adı taşıyamaz. Tablo adı parametreyle verilemez; PostgreSQL `tablo` adında bir tablo arar ve fonksiyonu oluştururken hata verir:
+
+<Sql id="36.5/tablo-adi" title="FROM tablo" />
+
+Adı değişken olan bir tabloyu sorgulamak için dinamik SQL gerekir; bunu PL/pgSQL'in `EXECUTE` komutu yapar (41.5).
+
+## Dönüş tipi kendiliğinden dönüştürülür
+
+Son sorgunun tipi tanımlanan dönüş tipiyle aynı değilse, PostgreSQL bir örtük ya da atama dönüşümüyle (10.4) tipi dönüştürür. Dönüşüm sorgunun sonucuna uygulanır, sorgunun içine değil:
+
+<Sql id="36.5/donusum" title="RETURNS numeric ama x / 2 tamsayı" caption="5 / 2 önce tamsayı bölmesiyle 2 oldu, sonra numeric'e çevrildi: 2.5 değil, 2." />
+
+Ondalıklı sonuç isteniyorsa hesabın kendisi numeric yapılmalıdır: `x / 2.0` ya da `x::numeric / 2`.
+
+## Bir satır döndürmek: bileşik tip
+
+Her tablo aynı adla bir bileşik tip de tanımlar. Fonksiyon `RETURNS hesaplar` diyerek bir satırın tamamını döndürebilir:
+
+<Sql id="36.5/bilesik" title="RETURNS hesaplar" caption="SELECT listesinde tek bir değer; FROM'da kolonlarına ayrılmış bir satır. Tek alanı almak için çağrı parantez içinde yazılır." />
+
+`(en_zengin()).sahip` yazarken parantezler gerekir; yoksa sözdizimi hatası alınır. Sorgunun kolonları, bileşik tipin kolonlarıyla **aynı sırada** olmalıdır:
+
+<Sql id="36.5/bilesik-sira" title="Kolon sırası yanlış" caption="Tipin ilk kolonu id (integer); sorgunun ilk kolonu sahip (text)." />
+
+## OUT parametreleri
+
+Birden çok değer döndürmenin kolay yolu OUT parametreleridir. PostgreSQL bunlardan adsız bir bileşik tip oluşturur; parametre adları kolon adları olur:
+
+<Sql id="36.5/out" title="giden ve gelen" />
+
+OUT parametreleri çağrıda yazılmaz. Fonksiyonun imzasını yalnızca giriş parametreleri belirler; fonksiyonu silerken de yalnızca onlar yazılır: `DROP FUNCTION hesap_ozeti(int)`. Parametreler `IN` (varsayılan), `OUT`, `INOUT` ya da `VARIADIC` olabilir.
+
+## VARIADIC: değişen sayıda parametre
+
+Son parametre `VARIADIC` ve bir dizi tipiyse, fonksiyon o tipten istediğin kadar değer alır; değerler bir dizide toplanır:
+
+<Sql id="36.5/variadic" title="en_kucuk(40, 15.50, 100)" caption="Değerler tek tek ya da VARIADIC ile hazır bir dizi olarak verilebilir." />
+
+VARIADIC parametre en az bir değerle eşleşmelidir; hiç değer vermemek işe yaramaz:
+
+<Sql id="36.5/variadic-bos" title="en_kucuk()" />
+
+Boş bir dizi vermek için doküman şu yolu gösterir: `en_kucuk(VARIADIC ARRAY[]::numeric[])`.
+
+## DEFAULT: varsayılan değerler
+
+Parametreye bir varsayılan değer verilebilir. Çağrıda eksik bırakılan parametreler varsayılanlarıyla doldurulur:
+
+<Sql id="36.5/default" title="komisyon(tutar, oran DEFAULT 0.01, en_az DEFAULT 1)" caption="500'ün %1'i 5. %2'si 10. İsimle çağrıda oran atlandı, yalnızca en_az verildi." />
+
+Varsayılanı olan bir parametreden sonraki **bütün** parametrelerin de varsayılanı olmalıdır:
+
+<Sql id="36.5/default-sira" title="Varsayılanlı parametreden sonra varsayılansız parametre" />
+
+`DEFAULT` yerine `=` de yazılabilir: `oran numeric = 0.01`.
+
+## Birçok satır: SETOF ve RETURNS TABLE
+
+`RETURNS SETOF tip` ile fonksiyonun son sorgusu sonuna kadar çalışır ve **bütün satırları** döner:
+
+<Sql id="36.5/setof" title="RETURNS SETOF transferler" />
+
+Dönen kolonları fonksiyonun içinde tanımlamak için `RETURNS TABLE` kullanılır. Doküman bunu, OUT parametreleri yazıp `SETOF record` döndürmekle eşdeğer sayar. `RETURNS TABLE` ile birlikte ayrıca OUT ya da INOUT parametresi yazılamaz:
+
+<Sql id="36.5/returns-table" title="RETURNS TABLE (karsi_taraf, yon, tutar)" caption="Mehmet'in hareketleri: Ayşe'den gelen 100 TL, Zeynep'e giden 15.50 TL." />
+
+### Her satır için çağırmak: LATERAL
+
+Küme döndüren bir fonksiyonu bir tablonun her satırı için çağırmanın, dokümanın önerdiği yolu `LATERAL`'dır (7.2):
+
+<Sql id="36.5/lateral" title="FROM hesaplar h, LATERAL hareketler(h.id)" caption="Her hesap için hareketler(h.id) çağrıldı ve satırları o hesabın yanına eklendi." />
+
+Küme döndüren fonksiyonlar `CASE` ya da `COALESCE` gibi koşullu ifadelerin içinde kullanılamaz; bu, sorgu ayrıştırılırken hata verir.
+
+<Tuzak>
+**RETURNING'li son komut, SETOF yazılmasa da sonuna kadar çalışır.** `hepsine_bonus()` tek bir değer döndürüyor, ama son komutu bütün tabloyu güncelleyen bir `UPDATE ... RETURNING`:
+
+<Sql id="36.5/returning" title="Tek değer döndüren UPDATE fonksiyonu" caption="Fonksiyon yalnızca 1260.00 döndürdü, ama üç hesabın üçü de 10 TL aldı." />
+
+Doküman bunu şöyle anlatır: son komut `RETURNING`'li bir `INSERT`, `UPDATE`, `DELETE` ya da `MERGE` ise, fonksiyon `SETOF` olmasa bile komut sonuna kadar çalıştırılır; fazladan dönen satırlar sessizce atılır. Dönen tek satıra bakıp yalnızca bir satırın değiştiğini düşünme.
+</Tuzak>
+
+## Polimorfik fonksiyonlar
+
+`anyelement` gibi polimorfik tiplerle bir fonksiyon birçok tip için bir kez yazılır. Gerçek tip, çağrıdaki argümanlardan belirlenir:
+
+<Sql id="36.5/polimorfik" title="ilk_dolu(anyelement, anyelement)" caption="Aynı fonksiyon bir kez integer, bir kez text ile çalıştı; dönüş tipi de ona göre belirlendi." />
+
+`anyelement` olarak işaretli bütün argümanlar **tam olarak aynı tipte** olmalıdır. integer ile numeric karışınca fonksiyon bulunamaz:
+
+<Sql id="36.5/polimorfik-hata" title="ilk_dolu(1, 2.5)" />
+
+Farklı ama uyumlu tiplerin ortak bir tipe çevrilmesi isteniyorsa `anycompatible` kullanılır; o zaman bu çağrı numeric ile çalışır.
+
+## Akılda kalsın
+
+<Ozet>
+- SQL fonksiyonunda bütün komutlar çalışır, ama yalnızca son sorgunun sonucu döner.
+- `SETOF` yazılmazsa son sorgunun yalnızca ilk satırı döner, diğerleri sessizce atılır. `ORDER BY` yoksa "ilk satır" belirsizdir; tek değer döndüren fonksiyonda ya sorgu en fazla bir satır bulsun ya da `ORDER BY` ile sırala.
+- Parametre adı kolon adıyla aynıysa kolon kazanır ve `WHERE sahip = sahip` her satırda doğru olur. Parametrelere `p_` gibi bir önek ver ya da fonksiyon adıyla nitele.
+- Parametreler değer taşır, tablo ya da kolon adı taşıyamaz. Değişken tablo adı için PL/pgSQL'de dinamik SQL (`EXECUTE`) gerekir.
+- Dönüş tipine dönüşüm sorgunun sonucuna uygulanır: `RETURNS numeric` ile `x / 2` yine tamsayı bölmesidir.
+- `RETURNING`'li son komut, fonksiyon tek değer döndürse de sonuna kadar çalışır. Tek satır dönmesi, tek satırın değiştiği anlamına gelmez.
+- Birçok satır için `RETURNS TABLE` ya da `SETOF`; her satır için çağırmak için `LATERAL` kullan.
+- Varsayılanı olan parametreden sonraki bütün parametrelerin varsayılanı olmalıdır. OUT parametreleri imzaya girmez; `DROP FUNCTION`'da yalnızca giriş parametreleri yazılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir SQL fonksiyonu birden çok satır döndürmesi gerekirken tek satır döndürüyor. Neden olabilir?"**
+
+"Fonksiyon büyük ihtimalle SETOF ya da RETURNS TABLE olmadan, tek bir değer ya da tek bir satır tipi döndürecek şekilde tanımlanmış. Bu durumda son sorgunun yalnızca ilk satırı döner, diğerleri hata vermeden atılır. Çözüm dönüş tipini RETURNS SETOF tip ya da RETURNS TABLE (...) yapmaktır. Ayrıca ORDER BY yoksa dönen o 'ilk satır' da belirsizdir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WHERE koşulu olan bir SQL fonksiyonu, hangi parametreyi verirsen ver hep aynı sonucu döndürüyor. Ne ararsın?"**
+
+"İlk baktığım şey parametre adıyla kolon adının çakışmasıdır. SQL fonksiyonunda parametre adı bir kolon adıyla aynıysa kolon önceliklidir; WHERE sahip = sahip kolonu kendisiyle karşılaştırır ve koşul her satırda doğru olur. Fonksiyon tek değer döndürüyorsa da bütün satırlardan ilki döner, bu yüzden hep aynı sonuç gelir. Çözüm parametreyi fonksiyon adıyla nitelemek ya da p_ gibi önekle yeniden adlandırmaktır. Kontrol için fonksiyonun sorgusunu parametre yerine sabit bir değerle tek başına çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip arkadaşın, tek bir satırı güncellediğini düşündüğü 'UPDATE ... RETURNING' ile biten bir SQL fonksiyonu yazmış ve test etmiş. Kod incelemesinde neye dikkat edersin?"**
+
+"Fonksiyon SETOF değilse yalnızca ilk dönen satırı gösterir ama doküman, RETURNING'li son komutun her durumda sonuna kadar çalıştığını söyler. Yani WHERE koşulu birden çok satırı yakalıyorsa hepsi güncellenir, test ise yalnızca bir satır görür. İncelemede WHERE koşulunun bir anahtarla tek satırı bulduğundan emin olurum: parametre adı kolon adıyla çakışıyor mu, birincil anahtar mı kullanılıyor? Güncellemenin gerçekten bir satırı etkilemesi gerekiyorsa bunu PL/pgSQL'de GET DIAGNOSTICS ya da FOUND ile doğrulatır, beklenmeyen satır sayısında hata fırlattırırım. Testi de etkilenen satır sayısını ve tablonun son hâlini kontrol edecek şekilde yazdırırım, yalnızca dönen değeri değil."
+</Mulakat>
+
+<Kaynak page="xfunc-sql.html" label="36.5 Query Language (SQL) Functions" />
+
+<Gezinti id="36.5" />

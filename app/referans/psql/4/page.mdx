@@ -1,0 +1,142 @@
+export const metadata = {
+  title: "psql: \\copy ve COPY",
+  description: "Dosyadan tabloya, tablodan dosyaya veri taşımak: sunucu tarafı COPY ile istemci tarafı \\copy arasındaki fark, dosya yetkisi ve pg_read_server_files, göreli yol tuzağı, FORMAT csv ve HEADER MATCH, bir hatanın bütün yüklemeyi iptal etmesi, ON_ERROR ignore ve REJECT_LIMIT, sorgu sonucunu dışa aktarmak, stdin ve program ile sıkıştırma; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="psql.4"
+  lead="Bir CSV dosyasını tabloya yüklemek ya da bir sorgunun sonucunu dosyaya almak, bir DBA'nın en sık yaptığı işlerden biridir. PostgreSQL bunun için COPY komutunu sunar; psql ise aynı işi istemci tarafında yapan \copy meta-komutunu. İkisi neredeyse aynı yazılır ama dosyayı farklı makinelerde ve farklı yetkilerle okur."
+/>
+
+<Senaryo>
+**Terzi**'nin müşteri ölçüleri yıllardır bir tablo programında tutuldu. Şimdi CSV olarak dışa aktarıldı ve veritabanına yüklenecek. Dosyaların bazı satırları hatalı; atölyenin uygulaması da süper kullanıcı olmayan bir rolle bağlanıyor.
+</Senaryo>
+
+<Komut id="psql.4/kur" title="Ölçüler tablosu, bir rol ve bir CSV dosyası" />
+
+## COPY mı, \copy mı?
+
+| | `COPY ... FROM 'dosya'` | `\copy ... from 'dosya'` |
+|---|---|---|
+| Dosyayı kim okur? | Sunucu süreci | psql |
+| Dosya nerede olmalı? | Sunucunun makinesinde | psql'in çalıştığı makinede |
+| Kimin dosya yetkileri? | Sunucuyu çalıştıran işletim sistemi kullanıcısının | psql'i çalıştıran kullanıcının |
+| Gereken veritabanı yetkisi | Süper kullanıcı ya da `pg_read_server_files` / `pg_write_server_files` / `pg_execute_server_program` rolü | Tablodaki `INSERT` / `SELECT` yetkisi yeterli |
+
+Doküman `\copy`'yi şöyle anlatır: psql bir SQL `COPY ... FROM STDIN` ya da `TO STDOUT` komutu çalıştırır, ama dosyayı sunucu değil psql okur ya da yazar ve veriyi sunucu ile yerel dosya sistemi arasında taşır. Bu yüzden süper kullanıcı yetkisi gerekmez.
+
+Süper kullanıcı olmayan bir rolün sunucu tarafında dosya okuması reddedilir; PostgreSQL ipucunda `\copy`'yi kendisi önerir:
+
+<Komut id="psql.4/sunucu-yetki" title="atolye rolüyle COPY FROM 'dosya'" />
+
+<Komut id="psql.4/istemci" title="Aynı rolle \copy" caption="Aynı dosya, aynı rol: bu sefer dosyayı psql okudu. CSV'deki boş boy değeri NULL olarak geldi." />
+
+Bu örnekte psql ile sunucu aynı makinede olduğu için aynı dosyaya ikisi de ulaşabiliyor. Gerçek hayatta sunucu çoğu zaman başka bir makinededir ve dizüstü bilgisayarındaki bir dosyayı ancak `\copy` yükleyebilir.
+
+<Tuzak>
+**Sunucu tarafı COPY'de göreli yol, senin bulunduğun dizine göre değil, sunucunun dizinine göredir.** Doküman açıkça yazar: göreli bir giriş dosyası yolu, istemcinin çalışma dizinine değil, sunucu sürecinin çalışma dizinine (genellikle veri dizini) göre yorumlanır. Çıkış dosyası yolu ise mutlak olmak zorundadır. Dosyanın bulunduğu dizinde olsan bile:
+
+<Komut id="psql.4/goreli" title="cd /srv/terzi && COPY ... FROM 'olculer.csv'" caption="Sunucu dosyayı kendi veri dizininde aradı. İpucu yine \copy'yi öneriyor." />
+
+`\copy`'de ise göreli yol psql'in çalıştığı dizine göredir; beklediğin davranış budur.
+</Tuzak>
+
+## Biçim seçenekleri
+
+`\copy`, veri kaynağı ve hedefi dışındaki bütün seçenekleri `COPY` ile aynı alır. En sık kullanılanlar:
+
+| Seçenek | Ne yapar |
+|---|---|
+| `FORMAT` | `text` (varsayılan), `csv`, `binary`; `json` yalnızca dışa aktarmada |
+| `HEADER` | Dışa aktarmada ilk satıra kolon adlarını yazar; yüklemede ilk satırı atlar |
+| `HEADER MATCH` | Yüklemede ilk satırı atlar ama kolon adlarının tabloyla **aynı sayıda ve sırada** olmasını şart koşar |
+| `DELIMITER` | Ayırıcı; varsayılan text'te tab, CSV'de virgül |
+| `NULL` | NULL'u temsil eden metin; varsayılan text'te `\N`, CSV'de tırnaksız boş değer |
+| `WHERE` | Yüklemede yalnızca koşulu sağlayan satırları ekler |
+
+Kolon sırası farklı bir dosyayı `HEADER` ile yüklemek, değerleri yanlış kolonlara yazar ya da tip hatası verir. `HEADER MATCH` bunu baştan yakalar:
+
+<Komut id="psql.4/header-match" title="Kolonları yer değiştirmiş bir dosya" />
+
+## Hatalar: hepsi ya da hiçbiri
+
+Doküman varsayılan davranışı söyler: `COPY` işlerken bir hatayla karşılaşırsa başarısız olur. Tek bir hatalı satır, o ana kadar okunan satırlar dahil **bütün yüklemeyi** iptal eder:
+
+<Komut id="psql.4/hata-hepsi" title="Üçüncü satırda 'yüz'" caption="Hata, hangi satır ve hangi kolon olduğunu söylüyor." />
+
+<Komut id="psql.4/hata-sonrasi" title="İlk satır yüklendi mi?" caption="Hayır: hatadan önceki Elif Su satırı da yok." />
+
+Doküman bir ayrıntı daha ekler: `COPY FROM` satırları ilerledikçe fiziksel olarak tabloya yazar; komut başarısız olursa bu satırlar silinmiş durumda kalır, görünmez ama diskte yer kaplar. Büyük bir yükleme sonunda başarısız olduysa, alanı geri kazanmak için `VACUUM` gerekir.
+
+### ON_ERROR ignore
+
+`ON_ERROR ignore`, tipine dönüştürülemeyen satırları atlar ve yüklemeye devam eder. `LOG_VERBOSITY verbose`, atlanan her satırı bildirir:
+
+<Komut id="psql.4/on-error" title="Hatalı satırı atlayarak" caption="Can Er'in satırı atlandı, diğer ikisi yüklendi." />
+
+<Tuzak>
+**ON_ERROR ignore her hatayı atlamaz.** Atlananlar, bir değerin kolonun tipine dönüştürülemediği satırlardır; bildirimdeki ifadeyle "data type incompatibility". Tip olarak geçerli ama bir kısıtlamayı (NOT NULL, CHECK, UNIQUE) ihlal eden bir satır, yine bütün yüklemeyi durdurur:
+
+<Komut id="psql.4/kisit-atlanmaz" title="Boş göğüs ölçüsü ve ON_ERROR ignore" />
+
+Kısıtlamaları ihlal eden satırları ayıklamak için veriyi önce kısıtlamasız bir ara tabloya yükleyip, geçerli satırları `INSERT ... SELECT` ile asıl tabloya taşımak gerekir.
+</Tuzak>
+
+`REJECT_LIMIT n`, `ON_ERROR ignore` ile birlikte kullanılır ve en fazla kaç hatalı satıra katlanılacağını söyler. Sınır aşılırsa `COPY` yine başarısız olur; dosyanın büyük kısmı bozuksa sessizce yarım bir yükleme yapmamanın yolu budur:
+
+<Komut id="psql.4/reject-limit" title="REJECT_LIMIT 1, iki hatalı satır" />
+
+## Dışa aktarmak
+
+`COPY TO` bir tabloyu ya da bir sorgunun sonucunu dışa aktarır. Doküman, view'ların doğrudan desteklenmediğini, bunun yerine `COPY (SELECT ...) TO` kullanılmasını söyler:
+
+<Komut id="psql.4/disa" title="\copy (SELECT ...) TO 'dosya'" />
+
+`\copy`'nin bir kısıtı vardır: doküman, diğer meta-komutların aksine satırın geri kalanının tamamının `\copy`'nin argümanı olduğunu ve bunlarda değişken yerleştirme yapılmadığını söyler; yani komut tek satır olmalıdır. Doküman uzun bir sorgu için başka bir yol önerir: SQL `COPY ... TO STDOUT` komutunu yazıp `\g dosya` ile bitirmek. Böylece komut birden çok satıra yayılabilir ve psql değişkenleri kullanılabilir:
+
+<Komut id="psql.4/to-stdout" title="COPY ... TO STDOUT \g dosya" />
+
+## stdin ve program
+
+`\copy ... from stdin`, veriyi komutun geldiği yerden okur; bir betikte veriyi komutun hemen altına yazıp tek başına bir `\.` satırıyla bitirebilirsin:
+
+<Komut id="psql.4/stdin" title="\copy ... from stdin" />
+
+`program 'komut'` ile veri bir kabuk komutuna gönderilir ya da ondan okunur; `\copy`'de bu komutu psql, istemci tarafında çalıştırır. Sıkıştırılmış dışa aktarma için:
+
+<Komut id="psql.4/program" title="\copy ... to program 'gzip > ...'" />
+
+Doküman bir performans notu düşer: `\copy`, verinin tamamı istemci-sunucu bağlantısından geçtiği için sunucu tarafında dosya ya da program kullanan `COPY` kadar verimli değildir; çok büyük veri için SQL komutu tercih edilebilir.
+
+## Akılda kalsın
+
+<Ozet>
+- `COPY 'dosya'` dosyayı **sunucunun** makinesinde, sunucunun yetkileriyle okur ve özel yetki ister. `\copy` dosyayı **psql'in** makinesinde okur ve yalnızca tablo yetkisi ister.
+- Sunucu tarafı COPY'de göreli yol sunucunun veri dizinine göredir; çıkış yolu mutlak olmalıdır.
+- `HEADER MATCH` kolon sırası farklı dosyaları baştan reddeder.
+- Varsayılan olarak tek bir hatalı satır bütün yüklemeyi iptal eder; yazılan satırlar silinmiş olarak yer kaplar.
+- `ON_ERROR ignore` yalnızca tip dönüşümü hatalarını atlar; kısıtlama ihlalleri yine yüklemeyi durdurur. `REJECT_LIMIT` ile kabul edilebilir hata sayısını sınırla.
+- View dışa aktarmak ya da filtrelemek için `COPY (SELECT ...) TO`. Çok satırlı bir sorgu için `COPY ... TO STDOUT \g dosya`.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"COPY ile \copy arasındaki fark nedir?"**
+
+"COPY bir SQL komutudur; dosyayı sunucu süreci kendi makinesinde okur ya da yazar, bu yüzden süper kullanıcı ya da pg_read_server_files gibi özel bir rol gerekir. \copy bir psql meta-komutudur; arka planda COPY FROM STDIN ya da TO STDOUT çalıştırır, dosyayı psql kendi makinesinde okur ve veriyi bağlantı üzerinden taşır. Sadece tablodaki INSERT ya da SELECT yetkisi yeterlidir. Kendi bilgisayarımdaki bir CSV'yi uzak bir sunucuya yüklemek için \copy kullanırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir milyon satırlık CSV'yi yüklerken 900 bininci satırda hata aldın. Durum nedir, ne yaparsın?"**
+
+"COPY varsayılan olarak tek bir hatada bütün komutu iptal eder; hiçbir satır görünür olmaz. Ama doküman, yazılan satırların silinmiş durumda kalıp diskte yer kapladığını söylüyor; bu yüzden tabloyu VACUUM'larım. Hatanın türüne bakarım: CONTEXT satırı hangi satır ve kolon olduğunu söyler. Tip dönüşümü hatalarıysa ON_ERROR ignore ile o satırları atlatabilir, LOG_VERBOSITY verbose ile hangilerinin atlandığını görebilirim; REJECT_LIMIT ile de beklenenden fazla hata varsa yüklemenin durmasını sağlarım. Kısıtlama ihlalleriyse ON_ERROR bunları atlamaz; veriyi kısıtlamasız bir ara tabloya yükleyip geçerli satırları INSERT ... SELECT ile taşırım, geçersizleri ayrıca raporlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir veri ambarı için her gece büyük dosyalar yükleniyor. Yükleme sürecini nasıl tasarlarsın?"**
+
+"Dosyalar sunucunun erişebildiği bir yerdeyse sunucu tarafı COPY kullanırım; doküman \copy'nin veriyi bağlantı üzerinden taşıdığı için daha az verimli olduğunu söylüyor. Yükleyen role süper kullanıcı vermem, yalnızca pg_read_server_files rolünü veririm. Veriyi önce bir ara tabloya, HEADER MATCH ile biçimini doğrulayarak, ON_ERROR ignore ve bir REJECT_LIMIT ile yüklerim; böylece bozuk bir dosya sessizce yarım yüklenmez. Ara tablodan asıl tabloya geçişi tek bir işlemde, kısıtlamaları ve tekrarları kontrol eden bir INSERT ... SELECT ya da MERGE ile yaparım. Tablo aynı işlemde oluşturulmuş ya da boşaltılmışsa COPY FREEZE sonradan VACUUM yükünü azaltabilir, ama doküman bunun MVCC görünürlük kurallarını çiğnediğini belirtiyor; dikkatle kullanırım. Başarısız yüklemelerin bıraktığı ölü satırlar için autovacuum'un yetiştiğini izlerim."
+</Mulakat>
+
+<Kaynak page="sql-copy.html" label="COPY" />
+
+<Gezinti id="psql.4" />

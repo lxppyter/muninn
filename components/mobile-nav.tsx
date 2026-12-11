@@ -61,7 +61,7 @@ export function MobileNav() {
       {/* Rendered into <body>: the header's backdrop blur would otherwise trap a fixed element inside it. */}
       {open && createPortal(
         <div className="fixed inset-0 z-50 lg:hidden">
-          <button aria-label="Kapat" onClick={() => setOpen(false)} className="absolute inset-0 bg-[#050608cc] backdrop-blur-sm" />
+          <button aria-label="Kapat" onClick={() => setOpen(false)} className="absolute inset-0 bg-ground/80 backdrop-blur-sm" />
           <div className="absolute inset-y-0 left-0 w-[85%] max-w-sm overflow-y-auto border-r border-rule bg-ground px-5 pb-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between pt-6">
               <span className="font-mono text-[11px] tracking-[0.18em] text-muted uppercase">Bölümler</span>

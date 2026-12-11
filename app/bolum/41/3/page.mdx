@@ -1,0 +1,125 @@
+export const metadata = {
+  title: "41.3 Tanımlamalar",
+  description: "PL/pgSQL'de değişken tanımlamak: DEFAULT, := ve =, CONSTANT, NOT NULL; varsayılan değerin bloğa her girişte yeniden hesaplanması, OUT parametreleri, %TYPE ve %ROWTYPE ile tabloya bağlı tipler, record değişkeni, ALIAS ve polimorfik sonuç için $0; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.3"
+  lead="Bir blokta kullanılan her değişken, o bloğun DECLARE kısmında tanımlanır. Bir değişkene SQL'in herhangi bir veri tipi verilebilir; ama tipi bir tablonun kolonuna bağlamak, tablo değiştiğinde fonksiyonu da kendiliğinden uyumlu tutar."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'nun fonksiyonları gönderi tablosundaki kolonlarla çalışıyor. Geçen ay ağırlık kolonunun hassasiyeti artırıldı ve tipleri elle yazılmış fonksiyonlar yuvarlama yapmaya başladı. Ekip değişkenleri tanımlamanın daha sağlam bir yolunu arıyor.
+</Senaryo>
+
+<Sql id="41.3/kurulum" title="Gönderiler" />
+
+## Değişken tanımlamak
+
+Genel biçim:
+
+```sql
+ad [ CONSTANT ] tip [ COLLATE collation ] [ NOT NULL ] [ { DEFAULT | := | = } ifade ];
+```
+
+<Sql id="41.3/degiskenler" title="DEFAULT, :=, CONSTANT" caption="Varsayılanı olmayan bos değişkeni NULL; y, kendinden önce tanımlanan x'i kullandı." />
+
+| Parça | Anlamı |
+|---|---|
+| `DEFAULT`, `:=` ya da `=` | Bloğa girildiğinde atanacak başlangıç değeri. Yazılmazsa değişken NULL'dır |
+| `CONSTANT` | Başlangıç değeri atandıktan sonra değiştirilemez |
+| `NOT NULL` | NULL atanırsa çalışma zamanı hatası. Bu yüzden NULL olmayan bir varsayılan değeri olmalıdır |
+| `COLLATE` | Değişkenin collation'ı |
+
+PL/SQL ile uyumlu yazım `:=`'dir; doküman `=`'in de kullanılabildiğini söyler.
+
+`CONSTANT` bir değişkene atama yapmaya çalışan fonksiyon, daha **oluşturulurken** reddedilir:
+
+<Sql id="41.3/sabit" title="CONSTANT değişkene atama" />
+
+`NOT NULL` ise çalışma zamanında denetlenir:
+
+<Sql id="41.3/not-null" title="NOT NULL değişkene NULL" />
+
+## Varsayılan değer, bloğa her girişte hesaplanır
+
+Doküman bunu özellikle vurgular: bir değişkenin varsayılan değeri, fonksiyon çağrısı başına bir kez değil, **bloğa her girildiğinde** hesaplanıp atanır. Örneğin `now()` atanan bir değişken, fonksiyonun derlendiği anı değil, o çağrının zamanını tutar. Bir döngünün içindeki bloğa her girişte değişken baştan başlar:
+
+<Sql id="41.3/her-giriste" title="Döngüdeki iç blok" caption="sayac her turda yeniden 0 oldu; birikseydi sonuç 1, 3, 6 olurdu." />
+
+## Parametreler ve OUT parametreleri
+
+Parametrelere `$1`, `$2` ile ya da `CREATE FUNCTION`'da verilen adlarıyla erişilir; doküman adlandırmayı tercih edilen yol olarak gösterir. Eski bir yol da `ad ALIAS FOR $1;` tanımlamasıdır.
+
+OUT parametresi bir değişken gibi davranır: NULL olarak başlar, fonksiyon çalışırken atanır ve son değeri döndürülür. `RETURN` yazmaya gerek yoktur:
+
+<Sql id="41.3/out" title="OUT kdvsiz, OUT kdvli" />
+
+`RETURNS TABLE (...)`'daki kolonlar da aynı şekilde OUT değişkenleridir. Doküman `RETURNS TABLE`'ı, OUT parametreleri yazıp `RETURNS SETOF` belirtmekle tamamen eşdeğer sayar.
+
+## %TYPE ve %ROWTYPE: tipi tablodan almak
+
+`%TYPE` bir değişkenin tipini bir kolondan ya da başka bir değişkenden alır. `%ROWTYPE` ise bir tablonun bütün satırını tutan bir değişken tanımlar; alanlarına nokta ile erişilir:
+
+<Sql id="41.3/type-rowtype" title="gonderiler.agirlik%TYPE ve gonderiler%ROWTYPE" caption="Parametredeki %TYPE için PostgreSQL bir bilgi notu verdi: fonksiyonun imzasına integer olarak yazıldı." />
+
+Doküman `%TYPE`'ın faydasını şöyle anlatır: kolonun tipini bilmen gerekmez ve kolonun tipi sonradan değişirse fonksiyonu değiştirmen gerekmeyebilir. Ağırlık kolonunun hassasiyetini artıralım:
+
+<Sql id="41.3/type-degisir" title="Kolon numeric(8,3) oldu" caption="Fonksiyona dokunulmadı; değişken yeni tipe uydu ve 2.375 yuvarlanmadan geldi." />
+
+Tipi `numeric(6,2)` diye elle yazılmış bir değişken, 2.375'i 2.38'e yuvarlardı.
+
+<Tuzak>
+**Parametrelerdeki %TYPE, yalnızca oluşturma anında çözülür.** Yukarıdaki bilgi notu bunu söylüyor: `p_id gonderiler.id%TYPE`, fonksiyon oluşturulurken `integer`'a çevrildi ve imzaya öyle yazıldı. Kolonun tipi sonradan `bigint` olursa parametre `integer` kalır. Bu davranış bloğun içindeki değişkenler için geçerli değildir; onlar yukarıda görüldüğü gibi yeni tipe uyar. Parametre tipleri değişen kolonlara bağlıysa, kolonu değiştirdikten sonra fonksiyonun imzasını da gözden geçir.
+</Tuzak>
+
+## record: yapısı sonradan belli olan değişken
+
+`record` tipindeki bir değişkenin önceden bir yapısı yoktur; kendisine atanan satırın yapısını alır ve her atamada yapısı değişebilir:
+
+<Sql id="41.3/record" title="Aynı record değişkenine iki farklı satır" caption="Önce (id, alici), sonra (adet, toplam) yapısında bir satır tuttu." />
+
+Henüz atama yapılmamış bir `record`'un alanına erişmek çalışma zamanı hatasıdır:
+
+<Sql id="41.3/record-bos" title="Atanmamış record" />
+
+Doküman `record`'un gerçek bir veri tipi olmadığını, yalnızca bir yer tutucu olduğunu söyler.
+
+## Polimorfik sonuç: $0
+
+Dönüş tipi polimorfik olan bir fonksiyonda, doküman `$0` adında özel bir parametre oluşturulduğunu söyler. Tipi, girdilerden çıkarılan gerçek dönüş tipidir; NULL olarak başlar ve değiştirilebilir. Okunurluk için `ALIAS FOR` ile ad verilebilir:
+
+<Sql id="41.3/polimorfik" title="uc_topla(anycompatible, ...)" caption="anycompatible sayesinde 1, 2 ve 4.7 ortak tip numeric'e yükseltildi." />
+
+## Akılda kalsın
+
+<Ozet>
+- Tanımlama: `ad [CONSTANT] tip [COLLATE ...] [NOT NULL] [:= ifade]`. Varsayılanı olmayan değişken NULL'dır; `NOT NULL` olanın varsayılanı olmalıdır.
+- Varsayılan değer bloğa **her girildiğinde** yeniden hesaplanır; döngü içindeki bir bloğun değişkenleri her turda baştan başlar.
+- OUT parametreleri ve `RETURNS TABLE` kolonları değişken gibi kullanılır; son değerleri döner.
+- Değişken tiplerini `tablo.kolon%TYPE` ve `tablo%ROWTYPE` ile tablodan al; kolon tipi değişince fonksiyon kendiliğinden uyar. Parametrelerdeki `%TYPE` ise oluşturma anında sabitlenir.
+- `record` herhangi bir satırı tutabilir ama gerçek bir tip değildir; atama yapılmadan alanına erişmek hatadır.
+- `CONSTANT` ihlali oluşturma anında, `NOT NULL` ihlali çalışma zamanında yakalanır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PL/pgSQL'de %TYPE ve %ROWTYPE ne işe yarar?"**
+
+"%TYPE bir değişkenin tipini bir kolondan alır, örneğin agirlik gonderiler.agirlik%TYPE. %ROWTYPE bir tablonun bütün satırını tutan bir değişken tanımlar; alanlarına g.alici gibi nokta ile erişilir. İkisinin de faydası, tipleri elle yazmamak: kolonun tipi değişirse fonksiyonun değişkenleri de ona uyar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir döngünün içinde tanımladığın sayaç değişkeni hiç birikmiyor, her turda sıfırdan başlıyor. Neden?"**
+
+"Değişken büyük ihtimalle döngünün içindeki bir iç bloğun DECLARE kısmında tanımlanmış. PL/pgSQL'de bir değişkenin varsayılan değeri, fonksiyon çağrısı başına bir kez değil, bloğa her girildiğinde yeniden atanır. Döngü her turda o bloğa yeniden girdiği için sayaç her seferinde başlangıç değerine döner. Birikmesi gereken değişkeni döngünün dışındaki blokta tanımlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir tablonun kolon tipini değiştireceksin. Bu tabloyu kullanan PL/pgSQL fonksiyonları açısından neleri kontrol edersin?"**
+
+"Bloğun içinde %TYPE ve %ROWTYPE ile tanımlanmış değişkenler yeni tipe kendiliğinden uyar; elle yazılmış tipler ise uymaz ve sessizce yuvarlama ya da taşma hatası verebilir. Bu yüzden fonksiyon gövdelerinde kolonu elle yazılmış tiplerle tutan değişkenleri ararım. Parametre ve dönüş tiplerindeki %TYPE oluşturma anında çözülüp imzaya yazıldığı için onlar eski tipte kalır; örneğin integer'dan bigint'e geçen bir kimlik kolonunda imzayı yeniden tanımlamam gerekir ve imza değişeceği için CREATE OR REPLACE yetmez, fonksiyonu silip yeniden oluşturmam ve bağımlılarını da gözden geçirmem gerekir. Ayrıca RETURNS TABLE ya da RETURNS SETOF tablo kullanan fonksiyonların çağıranlara döndürdüğü tipin değişeceğini uygulama ekibine bildiririm. Değişikliği önce bir test ortamında, fonksiyonların bütün dallarını çalıştıran testlerle denerim."
+</Mulakat>
+
+<Kaynak page="plpgsql-declarations.html" label="41.3 Declarations" />
+
+<Gezinti id="41.3" />

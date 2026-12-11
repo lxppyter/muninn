@@ -13,7 +13,7 @@ export interface Section {
 }
 
 export interface Chapter {
-  no: number;
+  no: number | string; // "II" for the Reference part's unnumbered chapters
   title: string;
   tr: string;
   docs: string;
@@ -431,9 +431,135 @@ export const PARTS: Part[] = [
       },
     ],
   },
+  {
+    id: "V",
+    title: "Server Programming",
+    tr: "Sunucu Programlama",
+    docs: "server-programming.html",
+    chapters: [
+      {
+        no: 36,
+        title: "Extending SQL",
+        tr: "SQL'i Genişletmek",
+        docs: "extend.html",
+        sections: [
+          { id: "36.3", title: "User-Defined Functions", tr: "Kullanıcı Tanımlı Fonksiyonlar", docs: "xfunc.html", ready: true },
+          { id: "36.4", title: "User-Defined Procedures", tr: "Kullanıcı Tanımlı Prosedürler", docs: "xproc.html", ready: true },
+          { id: "36.5", title: "Query Language (SQL) Functions", tr: "SQL Fonksiyonları", docs: "xfunc-sql.html", ready: true },
+          { id: "36.6", title: "Function Overloading", tr: "Fonksiyon Aşırı Yükleme", docs: "xfunc-overload.html", ready: true },
+          { id: "36.7", title: "Function Volatility Categories", tr: "Fonksiyon Değişkenlik Kategorileri", docs: "xfunc-volatility.html", ready: true },
+          { id: "36.12", title: "User-Defined Aggregates", tr: "Kullanıcı Tanımlı Aggregate'ler", docs: "xaggr.html", ready: true },
+          { id: "36.17", title: "Packaging Related Objects into an Extension", tr: "Eklentiler", docs: "extend-extensions.html", ready: true },
+        ],
+      },
+      {
+        no: 37,
+        title: "Triggers",
+        tr: "Trigger'lar",
+        docs: "triggers.html",
+        sections: [
+          { id: "37.1", title: "Overview of Trigger Behavior", tr: "Trigger'ın Davranışı", docs: "trigger-definition.html", ready: true },
+          { id: "37.2", title: "Visibility of Data Changes", tr: "Değişikliklerin Görünürlüğü", docs: "trigger-datachanges.html", ready: true },
+        ],
+      },
+      {
+        no: 38,
+        title: "Event Triggers",
+        tr: "Event Trigger'lar",
+        docs: "event-triggers.html",
+        sections: [
+          { id: "38.1", title: "Overview of Event Trigger Behavior", tr: "Event Trigger'ın Davranışı", docs: "event-trigger-definition.html", ready: true },
+          { id: "38.5", title: "A Database Login Event Trigger Example", tr: "Giriş (Login) Event Trigger'ı", docs: "event-trigger-database-login-example.html", ready: true },
+        ],
+      },
+      {
+        no: 39,
+        title: "The Rule System",
+        tr: "Kural Sistemi",
+        docs: "rules.html",
+        sections: [
+          { id: "39.2", title: "Views and the Rule System", tr: "View'lar", docs: "rules-views.html", ready: true },
+          { id: "39.3", title: "Materialized Views", tr: "Materialized View'lar", docs: "rules-materializedviews.html", ready: true },
+          { id: "39.7", title: "Rules Versus Triggers", tr: "Kurallar mı, Trigger'lar mı?", docs: "rules-triggers.html", ready: true },
+        ],
+      },
+      {
+        no: 41,
+        title: "PL/pgSQL — SQL Procedural Language",
+        tr: "PL/pgSQL",
+        docs: "plpgsql.html",
+        sections: [
+          { id: "41.1", title: "Overview", tr: "Genel Bakış", docs: "plpgsql-overview.html", ready: true },
+          { id: "41.2", title: "Structure of PL/pgSQL", tr: "PL/pgSQL'in Yapısı", docs: "plpgsql-structure.html", ready: true },
+          { id: "41.3", title: "Declarations", tr: "Tanımlamalar", docs: "plpgsql-declarations.html", ready: true },
+          { id: "41.5", title: "Basic Statements", tr: "Temel Komutlar", docs: "plpgsql-statements.html", ready: true },
+          { id: "41.6", title: "Control Structures", tr: "Kontrol Yapıları", docs: "plpgsql-control-structures.html", ready: true },
+          { id: "41.7", title: "Cursors", tr: "Cursor'lar", docs: "plpgsql-cursors.html", ready: true },
+          { id: "41.8", title: "Transaction Management", tr: "İşlem Yönetimi", docs: "plpgsql-transactions.html", ready: true },
+          { id: "41.9", title: "Errors and Messages", tr: "Hatalar ve Mesajlar", docs: "plpgsql-errors-and-messages.html", ready: true },
+          { id: "41.10", title: "Trigger Functions", tr: "Trigger Fonksiyonları", docs: "plpgsql-trigger.html", ready: true },
+          { id: "41.11", title: "PL/pgSQL under the Hood", tr: "Perde Arkası", docs: "plpgsql-implementation.html", ready: true },
+          { id: "41.12", title: "Tips for Developing in PL/pgSQL", tr: "Geliştirme İpuçları", docs: "plpgsql-development-tips.html", ready: true },
+        ],
+      },
+    ],
+  },
+  {
+    id: "VI",
+    title: "Reference",
+    tr: "Referans",
+    docs: "reference.html",
+    chapters: [
+      {
+        no: "II",
+        title: "PostgreSQL Client Applications",
+        tr: "İstemci Uygulamaları",
+        docs: "reference-client.html",
+        sections: [
+          { id: "psql.1", title: "psql: Connecting and Options", tr: "Bağlanmak ve Seçenekler", docs: "app-psql.html", ready: true },
+          { id: "psql.2", title: "psql: Inspecting Objects", tr: "Nesneleri İncelemek", docs: "app-psql.html", ready: true },
+          { id: "psql.3", title: "psql: Output and the Query Buffer", tr: "Çıktı ve Sorgu Tamponu", docs: "app-psql.html", ready: true },
+          { id: "psql.4", title: "psql: \\copy and COPY", tr: "\\copy ve COPY", docs: "app-psql.html", ready: true },
+          { id: "psql.5", title: "psql: Variables and SQL Interpolation", tr: "Değişkenler", docs: "app-psql.html", ready: true },
+          { id: "psql.6", title: "psql: Scripting", tr: "Script Yazmak", docs: "app-psql.html", ready: true },
+          { id: "psql.7", title: "psql: Prompt, .psqlrc and History", tr: "Prompt ve .psqlrc", docs: "app-psql.html", ready: true },
+          { id: "pg_dump", title: "pg_dump, pg_restore, pg_dumpall", tr: "Mantıksal Yedek Araçları", docs: "app-pgdump.html", ready: true },
+          { id: "pgbench", title: "pgbench", tr: "Yük Testi", docs: "pgbench.html", ready: true },
+          { id: "vacuumdb", title: "vacuumdb, reindexdb", tr: "Bakım Araçları", docs: "app-vacuumdb.html", ready: true },
+          { id: "pg_amcheck", title: "pg_amcheck", tr: "Bozulma Kontrolü", docs: "app-pgamcheck.html", ready: true },
+          { id: "pg_basebackup", title: "pg_basebackup", tr: "Fiziksel Yedek", docs: "app-pgbasebackup.html", ready: true },
+          { id: "pg_verifybackup", title: "pg_verifybackup, pg_combinebackup", tr: "Yedeği Doğrulamak ve Birleştirmek", docs: "app-pgverifybackup.html", ready: true },
+          { id: "pg_receivewal", title: "pg_receivewal", tr: "WAL Akışını Almak", docs: "app-pgreceivewal.html", ready: true },
+          { id: "pg_isready", title: "pg_isready", tr: "Sunucu Hazır mı?", docs: "app-pg-isready.html", ready: true },
+          { id: "createdb", title: "createdb, createuser, dropdb, dropuser", tr: "Veritabanı ve Rol Araçları", docs: "app-createdb.html", ready: true },
+        ],
+      },
+      {
+        no: "III",
+        title: "PostgreSQL Server Applications",
+        tr: "Sunucu Uygulamaları",
+        docs: "reference-server.html",
+        sections: [
+          { id: "initdb", title: "initdb", tr: "Küme Oluşturmak", docs: "app-initdb.html" },
+          { id: "pg_ctl", title: "pg_ctl", tr: "Sunucuyu Yönetmek", docs: "app-pg-ctl.html" },
+          { id: "pg_controldata", title: "pg_controldata, pg_resetwal", tr: "Kontrol Dosyası", docs: "app-pgcontroldata.html" },
+          { id: "pg_waldump", title: "pg_waldump", tr: "WAL'ı Okumak", docs: "pgwaldump.html" },
+          { id: "pg_archivecleanup", title: "pg_archivecleanup", tr: "Arşivi Temizlemek", docs: "pgarchivecleanup.html" },
+          { id: "pg_rewind", title: "pg_rewind", tr: "Eski Primary'yi Geri Sarmak", docs: "app-pgrewind.html" },
+          { id: "pg_upgrade", title: "pg_upgrade", tr: "Sürüm Yükseltmek", docs: "pgupgrade.html" },
+          { id: "pg_checksums", title: "pg_checksums", tr: "Sağlamaları Yönetmek", docs: "app-pgchecksums.html" },
+          { id: "pg_test_fsync", title: "pg_test_fsync, pg_test_timing", tr: "Disk ve Saat Testleri", docs: "pgtestfsync.html" },
+          { id: "pg_createsubscriber", title: "pg_createsubscriber", tr: "Replikayı Abone Yapmak", docs: "app-pgcreatesubscriber.html" },
+        ],
+      },
+    ],
+  },
 ];
 
-export const sectionHref = (id: string) => `/bolum/${id.replaceAll(".", "/")}/`;
+// Numbered sections ("41.5", "F.34") live under /bolum/; Reference pages,
+// named after their tool ("psql.1", "pg_dump"), under /referans/.
+export const sectionHref = (id: string) =>
+  /^[a-z]/.test(id) ? `/referans/${id.replaceAll(".", "/")}/` : `/bolum/${id.replaceAll(".", "/")}/`;
 
 export function findSection(id: string) {
   for (const part of PARTS)

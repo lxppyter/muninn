@@ -1,0 +1,127 @@
+export const metadata = {
+  title: "pg_basebackup",
+  description: "pg_basebackup'ın seçenekleri: tar biçimini standart çıktıya yazmak ve tablespace sınırı, aynı makinede düz biçim ve -T ile tablespace eşleme, sunucu tarafında zstd sıkıştırma, --target=server ve -X kuralı, -l etiket ve --manifest-checksums, -X none ile alınan ve WAL arşivi olmadan açılamayan yedek; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="pg_basebackup"
+  lead="pg_basebackup çalışan bir kümenin fiziksel yedeğini, yani veri dizininin tutarlı bir kopyasını alır. Temel kullanımı, artımlı yedek ve replika kurma 25. ve 26. bölümlerde gerçek örneklerle anlatıldı. Bu sayfa diğer seçeneklere ve onların tuzaklarına odaklanıyor."
+/>
+
+<Derin>
+**Daha önce gördüklerimiz.** Base backup almak, `-X stream` ve `-Ft -z` 25.3.2'de; `--incremental` 25.3.3'te; `-R` ile replika kurmak 26.2.5'te; `-C -S` ile slot 26.2.6'da; `-r` ile hız sınırı 27.4'te. Doküman temel kuralı şöyle koyar: yedek her zaman **bütün kümenin** yedeğidir; tek bir veritabanının ya da nesnenin yedeği alınamaz. Bağlanan kullanıcı REPLICATION yetkisine sahip olmalı ve `pg_hba.conf` replikasyon bağlantısına izin vermelidir.
+</Derin>
+
+<Senaryo>
+**Şifa Hastanesi**'nin kümesinde eski kayıtlar ayrı bir tablespace'te duruyor. DBA yedeği doğrudan bir sıkıştırma ya da yükleme aracına aktarmak, yedek sunucusunda yer kazanmak ve yedeğin kendisini etiketlemek istiyor.
+</Senaryo>
+
+<Komut id="pg_basebackup/kur" title="Hastane kümesi" />
+
+## Biçim ve hedef
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-Fp` (varsayılan) | Düz biçim: veri dizini olduğu gibi kopyalanır |
+| `-Ft` | Tar biçimi: ana dizin `base.tar`, her tablespace kendi tar dosyası |
+| `-D -` | Tar biçiminde dosya yerine standart çıktı |
+| `-T eski=yeni` | Tablespace'i başka bir dizine eşler; yalnızca düz biçimde |
+| `--target` | `client` (varsayılan), `server:/yol` ya da test için `blackhole` |
+
+Tar biçimi standart çıktıya yazılabilir; böylece yedek diske inmeden bir sıkıştırma ya da yükleme aracına aktarılır:
+
+<Komut id="pg_basebackup/stdout" title="-D - -Ft" caption="Yedek tar akışı olarak geldi; içinde backup_label ve backup_manifest de var." />
+
+Doküman bunun yalnızca kümede ek tablespace yoksa ve WAL akışı kullanılmıyorsa mümkün olduğunu söyler. Bu yüzden örnekte `-X fetch` var:
+
+<Komut id="pg_basebackup/tablespace-stdout" title="Tablespace ekledikten sonra" />
+
+<Tuzak>
+**Aynı makinede düz biçim, tablespace varsa çalışmaz.** Tablespace'ler mutlak yollarla tutulur; düz biçim yedeği tablespace'i kaynakla **aynı yola** yazmaya çalışır ve o dizin dolu olduğu için başarısız olur. Doküman bunu `-T` seçeneğinin açıklamasında söyler:
+
+<Komut id="pg_basebackup/ayni-makine" title="-Fp, -T olmadan" />
+
+Çözüm `-T eski=yeni` ile tablespace'i başka bir dizine eşlemektir:
+
+<Komut id="pg_basebackup/esleme" title="-T ile eşleme" caption="Yedekteki tablespace bağlantısı artık yeni dizini gösteriyor." />
+
+Farklı bir makineye alınan yedekte bu sorun yoktur; ama o makinede de aynı yolun boş ve yazılabilir olması gerekir. Tablespace'li bir kümenin yedek ve geri yükleme betiklerini mutlaka tablespace'lerle birlikte test et.
+</Tuzak>
+
+## Sıkıştırma: istemcide mi, sunucuda mı?
+
+`--compress` (`-Z`) yöntemi (`gzip`, `lz4`, `zstd`) ve sıkıştırmanın **nerede** yapılacağını seçer: `client-` ya da `server-` öneki. Doküman varsayılanın, `--target` kullanılmadıkça istemci olduğunu söyler. Sunucuda sıkıştırmak ağ üzerinden daha az veri gönderir ama sunucunun CPU'sunu kullanır:
+
+<Komut id="pg_basebackup/sunucu-sikistirma" title="--compress=server-zstd" caption="base.tar ve tablespace'in tar'ı .zst olarak geldi. pg_wal.tar sıkıştırılmadı: doküman, -X stream ile sunucu tarafı sıkıştırmanın WAL'a uygulanmadığını söyler." />
+
+Düz biçimde istemci tarafı sıkıştırma kullanılamaz, sunucu tarafı kullanılabilir.
+
+## Yedeği sunucuya yazmak: --target
+
+`--target=server:/yol` yedeği sunucunun kendi diskine yazar; doküman bunun için süper kullanıcı ya da `pg_write_server_files` rolünün yetkisi gerektiğini söyler. WAL akışını sunucu değil pg_basebackup yaptığı için bu seçenek `-X stream` ile kullanılamaz; varsayılan stream olduğundan `-X fetch` ya da `-X none` vermek gerekir:
+
+<Komut id="pg_basebackup/hedef-sunucu" title="--target=server, -X verilmeden" />
+
+<Komut id="pg_basebackup/hedef-sunucu-fetch" title="-X fetch ile" caption="Yedek sunucunun /srv/sifa/sunucuda dizinine tar olarak yazıldı." />
+
+`-X fetch` WAL dosyalarını yedeğin sonunda toplar; doküman, bu yüzden kaynak sunucudaki `wal_keep_size`'ın, yedek bitene kadar gereken WAL'ın silinmemesine yetecek kadar yüksek olması gerektiğini söyler.
+
+## Etiket ve manifest
+
+`-l` yedeğe bir etiket verir (varsayılan "pg_basebackup base backup"); `backup_label` dosyasına yazılır. `--manifest-checksums` yedek manifestindeki dosya checksum'larının algoritmasını seçer; varsayılan `CRC32C`'dir. Manifest, pg_verifybackup'ın yedeği doğrulamasında kullanılır:
+
+<Komut id="pg_basebackup/etiket" title="-l ve --manifest-checksums=SHA256" />
+
+## -X none: WAL'sız yedek
+
+`-X none` yedeğe WAL eklemez. Bu, yalnızca bir WAL arşivi (25.3.1) varsa anlamlıdır; arşivsiz bir kümede alınan bu yedek **kullanılamaz**:
+
+<Komut id="pg_basebackup/walsiz" title="-X none, arşiv yok" caption="pg_basebackup bile uyardı: arşivleme açık değil. pg_wal boş; sunucu yedeğin başındaki checkpoint kaydını bulamadı ve açılmadı." />
+
+Yedeğin tutarlı hale gelmesi için yedek sürerken yazılan bütün WAL gerekir. Varsayılan `-X stream` bunu ikinci bir bağlantıyla yedeğe ekler; doküman bu yüzden `max_wal_senders`'ın yedek için bir, WAL akışı için bir walsender'a yetecek kadar yüksek olmasını ister.
+
+## Diğer önemli seçenekler
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-c fast` | Başta hızlı checkpoint; varsayılan `spread`. Doküman, checkpoint sürerken pg_basebackup'ın boşta görünebileceğini söyler |
+| `-P` | İlerleme; doküman bunun yaklaşık olduğunu, tam %100'de bitmeyebileceğini söyler |
+| `--no-verify-checksums` | Checksum doğrulamasını kapatır (varsayılan olarak açık kümelerde doğrulanır) |
+| `--no-manifest` | Manifest üretme |
+| `-N` | Diske senkronlamayı bekleme; yalnızca test için |
+
+Yedek bir replikadan da alınabilir. Doküman sınırlamaları sayar: yedek sırasında replika birincile yükseltilirse yedek başarısız olur; birincilde `full_page_writes` açık olmalıdır; pg_basebackup replikada WAL dosyası değiştirmeye zorlayamaz.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_basebackup her zaman bütün kümenin yedeğini alır.
+- `-D - -Ft` yedeği akış olarak verir; ama yalnızca tablespace yoksa ve WAL akışı kullanılmıyorsa.
+- Aynı makinede düz biçim ve tablespace: `-T eski=yeni` şart.
+- `--compress=server-zstd` ağ trafiğini azaltır, sunucu CPU'sunu kullanır; WAL akışı sıkıştırılmaz.
+- `--target=server:` için `-X fetch` ya da `-X none`; `-X fetch` için yeterli `wal_keep_size`.
+- `-X none` yalnızca bir WAL arşivi varsa; yoksa yedek açılmaz.
+- Yedeği etiketle (`-l`), manifesti sakla ve pg_verifybackup ile doğrula.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_basebackup ile pg_dump arasındaki fark nedir?"**
+
+"pg_basebackup veri dizininin fiziksel bir kopyasını alır: bütün küme, bütün veritabanları, aynı sürüm ve platform için. WAL ile birlikte zamanda geri dönüşün ve replika kurmanın temelidir. pg_dump ise tek bir veritabanının mantıksal dökümüdür: SQL komutları ya da arşiv; başka bir sürüme taşınabilir, tek bir tablo geri yüklenebilir ama zamanda geri dönüş yapılamaz. pg_basebackup ile tek bir veritabanı yedeklenemez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"pg_basebackup -X none ile alınmış bir yedeği geri yüklemeye çalışıyorsun ve sunucu 'could not locate required checkpoint record' diyor. Ne oldu?"**
+
+"-X none yedeğe WAL eklemez; yedeğin tutarlı hale gelmesi için yedek sürerken yazılan WAL'ın bir arşivden getirilmesi gerekir. Sunucu yedeğin başındaki checkpoint kaydını bulamıyor çünkü pg_wal boş ve restore_command ile bir arşiv tanımlanmamış. WAL arşivi varsa recovery.signal ve restore_command ile kurtarmayı başlatırım. Arşiv yoksa bu yedek kullanılamaz; bu yüzden arşivleme kurulmamış bir kümede her zaman varsayılan -X stream kullanırım. Bundan sonra yedekleri düzenli olarak geri yükleyip açılabildiklerini test ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Birkaç TB'lık, tablespace'li bir kümenin yedeğini başka bir veri merkezine alacaksın. pg_basebackup'ı nasıl yapılandırırsın?"**
+
+"Ağ darboğazsa sıkıştırmayı sunucuya veririm: --compress=server-zstd ile ağdan daha az veri geçer; bunun sunucu CPU'sunu kullanacağını ve -X stream ile WAL'ın sıkıştırılmayacağını hesaba katarım. Üretimi korumak için -r ile hız sınırı koyarım ve mümkünse yedeği bir replikadan alırım; o durumda dokümanın sınırlamalarını, örneğin birincilde full_page_writes'ın açık olmasını kontrol ederim. -c fast ile başlangıçtaki checkpoint beklemesini kısaltırım ama bunun anlık bir I/O yükü getirdiğini bilirim. Tablespace'ler için hedefte -T ile eşleme yaparım. Uzun süren bir yedekte WAL'ın silinmemesi için -X stream ile birlikte -C -S ile kalıcı bir slot kullanabilirim, ama yedek bitince slotu silmeyi unutmam. Yedeği -l ile etiketler, manifesti saklar, pg_verifybackup ile doğrular ve düzenli olarak geri yükleme testleri yaparım. Bu boyutta tam yedekler arasında artımlı yedek de değerlendiririm."
+</Mulakat>
+
+<Kaynak page="app-pgbasebackup.html" label="pg_basebackup" />
+
+<Gezinti id="pg_basebackup" />

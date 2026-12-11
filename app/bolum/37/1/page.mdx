@@ -1,0 +1,153 @@
+export const metadata = {
+  title: "37.1 Trigger'ın Davranışı",
+  description: "Trigger nedir: BEFORE, AFTER ve INSTEAD OF; satır ve komut düzeyi; BEFORE satır trigger'ında satırı değiştirmek ya da NULL döndürüp atlamak; aynı olaydaki trigger'ların ad sırasıyla çalışması, WHEN koşulu, geçiş tabloları, view'da INSTEAD OF ve TRUNCATE trigger'ı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="37.1"
+  lead="Trigger, bir tabloda belirli bir işlem olduğunda veritabanının bir fonksiyonu kendiliğinden çalıştırmasıdır. Uygulama hangi yoldan gelirse gelsin, kural çalışır. Ama kural görünmez de olur: tabloya bir satır ekleyen kişi, arkada neyin değiştiğini görmez. Bu yüzden trigger'ın ne zaman, kaç kez ve hangi sırayla çalıştığını bilmek gerekir."
+/>
+
+<Senaryo>
+**Otel**'in rezervasyonları resepsiyon ekranından, web sitesinden ve acentelerden geliyor. Misafir adları kimi zaman büyük harfle, kimi zaman boşluklu giriliyor; gece sayısı bazen yanlış hesaplanıyor. Ödenmiş bir rezervasyon yanlışlıkla silinebiliyor. Kuralları her uygulamaya ayrı ayrı yazmak yerine veritabanına koymak isteniyor.
+</Senaryo>
+
+<Sql id="37.1/kurulum" title="Rezervasyonlar ve olay kaydı" />
+
+## Trigger fonksiyonu ve CREATE TRIGGER
+
+Trigger iki parçadan oluşur:
+
+1. **Trigger fonksiyonu:** parametre almayan ve `trigger` tipi döndüren bir fonksiyon. Trigger oluşturulmadan önce var olmalıdır. Bilgiyi normal parametrelerle değil, özel olarak geçirilen değerlerle alır: satır düzeyinde yeni satır `NEW`, eski satır `OLD`.
+2. **CREATE TRIGGER:** fonksiyonu bir tabloya, bir olaya ve bir zamana bağlar. Aynı fonksiyon birçok trigger tarafından kullanılabilir.
+
+Bu bölümdeki fonksiyonlar PL/pgSQL ile yazıldı; PL/pgSQL'de trigger fonksiyonu yazmanın ayrıntıları 41.10'da.
+
+## BEFORE satır trigger'ı: satırı düzeltmek
+
+Satır düzeyindeki BEFORE trigger'ı, her satır işlenmeden **hemen önce** çalışır. INSERT ve UPDATE'te döndürdüğü satır, tabloya yazılan satır olur. Yani satırı değiştirebilir:
+
+<Sql id="37.1/before" title="Adı düzelt, gece sayısını hesapla" caption="Ad nasıl girildiyse girilsin düzgün yazıldı; gece kolonu hiç verilmediği hâlde dolduruldu. UPDATE'te de trigger çalıştı." />
+
+## NULL döndürmek: satırı atlamak
+
+BEFORE satır trigger'ının ikinci seçeneği `NULL` döndürmektir: o satır için işlem **yapılmaz**. Hata da verilmez:
+
+<Sql id="37.1/null-atla" title="Ödenmiş rezervasyon silinmesin" caption="İki satır silinmek istendi; yalnızca 2 silindi. Ödenmiş 1 numaralı rezervasyon sessizce yerinde kaldı." />
+
+Hiçbirini yapmak istemeyen bir BEFORE trigger'ı, aldığı satırı aynen döndürmelidir: INSERT ve UPDATE'te `NEW`, DELETE'te `OLD`.
+
+<Tuzak>
+**BEFORE trigger'ından NULL dönmesi, hata değil, sessiz bir atlamadır.** Yukarıdaki DELETE iki satır için çalıştı, hata vermedi; uygulama "silindi" diye devam eder. Satırın atlandığını yalnızca etkilenen satır sayısından (`DELETE 1`) ya da `RETURNING`'den anlayabilirsin. Kural ihlalinin fark edilmesi gerekiyorsa NULL döndürmek yerine hata fırlat (PL/pgSQL'de `RAISE EXCEPTION`, 41.9). Fonksiyonun bir dalında yanlışlıkla `RETURN NULL` kalırsa da aynı şey olur: o dala düşen satırlar hata vermeden yazılmaz. Trigger ekledikten sonra satırların gerçekten yazıldığını test et.
+</Tuzak>
+
+## Satır düzeyi ve komut düzeyi
+
+| | Satır düzeyi (`FOR EACH ROW`) | Komut düzeyi (`FOR EACH STATEMENT`) |
+|---|---|---|
+| Kaç kez çalışır | Etkilenen her satır için bir kez | Komut başına bir kez, kaç satır etkilenirse etkilensin |
+| Hiç satır etkilenmezse | Çalışmaz | **Yine çalışır** |
+| `NEW` / `OLD` | Var | Yok |
+
+Aynı fonksiyonu iki düzeyde bağlayalım ve biri bir satırı, diğeri hiçbir satırı değiştirmeyen iki UPDATE çalıştıralım:
+
+<Sql id="37.1/seviye" title="AFTER UPDATE: satır ve komut düzeyi" caption="İlk UPDATE bir satırı değiştirdi: bir satır, bir komut kaydı. İkinci UPDATE hiçbir satıra dokunmadı, ama komut trigger'ı yine çalıştı." />
+
+Zamanlama da düzeye göre değişir:
+
+| Trigger | Ne zaman çalışır | Nerede tanımlanabilir |
+|---|---|---|
+| BEFORE, komut düzeyi | Komut başlamadan önce | Tablo, view, foreign table |
+| BEFORE, satır düzeyi | Her satır işlenmeden hemen önce | Tablo, foreign table |
+| AFTER, satır düzeyi | Komutun sonunda, komut düzeyindeki AFTER trigger'larından önce | Tablo, foreign table |
+| AFTER, komut düzeyi | Komutun en sonunda | Tablo, view, foreign table |
+| INSTEAD OF | View'da değiştirilecek her satır belirlendikçe | Yalnızca view, yalnızca satır düzeyi |
+
+Komut düzeyindeki trigger fonksiyonu her zaman `NULL` döndürmelidir. AFTER satır trigger'ının dönüş değeri yok sayılır.
+
+Trigger, onu tetikleyen komutla **aynı işlemde** çalışır. İkisinden biri hata verirse ikisinin de etkileri geri alınır.
+
+## Aynı olayda birden çok trigger: ad sırası
+
+Aynı tabloda aynı olay için birden çok trigger varsa, **trigger adlarının alfabetik sırasıyla** çalışırlar. BEFORE trigger'larında her birinin döndürdüğü satır, bir sonrakinin girdisi olur:
+
+<Sql id="37.1/sira" title="zz_son, aa_ilk, mm_orta" caption="Trigger'lar zz, aa, mm sırasıyla oluşturuldu ama aa, mm, zz sırasıyla çalıştı." />
+
+Oluşturulma sırası önemli değildir. Sıranın önemli olduğu trigger'lara, sırayı ad üzerinden belli eden adlar ver. Bir BEFORE trigger'ı NULL döndürürse, o satır için sonraki trigger'lar hiç çalışmaz.
+
+## WHEN: yalnızca gerektiğinde
+
+Trigger'a bir `WHEN` koşulu eklenebilir. Satır düzeyinde koşul `OLD` ve `NEW` değerlerine bakabilir:
+
+<Sql id="37.1/when" title="Yalnızca oda değişince kaydet" caption="Bütün satırları güncelleyen ilk UPDATE hiçbir kayıt bırakmadı; oda değiştiren ikinci UPDATE bir kayıt bıraktı." />
+
+Doküman bu koşulun AFTER trigger'larında ayrıca önemli olduğunu söyler: koşul satır güncellenir güncellenmez değerlendirilir ve yanlışsa komut sonu için bir olay kuyruğa eklenmez. Çok satırı değiştirip yalnızca azında trigger gereken komutları bu belirgin şekilde hızlandırabilir. INSTEAD OF trigger'ları `WHEN` desteklemez.
+
+## Geçiş tabloları
+
+Komut düzeyindeki trigger varsayılan olarak tek tek satırları göremez. AFTER trigger'ı, etkilenen satırları bir **geçiş tablosu** olarak isteyebilir. Söz dizimi `CREATE TRIGGER`'ın `REFERENCING` kısmıdır:
+
+<Sql id="37.1/gecis" title="REFERENCING NEW TABLE AS yeniler" caption="Trigger komut başına bir kez çalıştı ve eklenen iki satırı tek bir sorguyla özetledi." />
+
+Geçiş tablosu fonksiyonun içinde salt okunur, geçici bir tablo gibi sorgulanır. Binlerce satır ekleyen bir komutta, her satır için ayrı ayrı çalışan bir trigger yerine tek bir set tabanlı sorgu çalışır.
+
+## View'da INSTEAD OF
+
+View'a yazılan bir komut, INSTEAD OF trigger'ı varsa view'ın yerine trigger fonksiyonunu çalıştırır. Fonksiyon değişikliği alttaki tablolara kendisi yapmalıdır:
+
+<Sql id="37.1/instead-of" title="doluluk view'ına INSERT" caption="Satır view'a değil rezervasyonlar tablosuna eklendi; oradaki BEFORE trigger'ı da çalıştı ve adı düzeltip gece sayısını hesapladı." />
+
+View'da INSTEAD OF trigger'ı yoksa komut alttaki tabloya yönelik bir komuta çevrilir ve alttaki tablonun trigger'ları çalışır.
+
+## TRUNCATE trigger'ı
+
+Trigger'lar `TRUNCATE` için de tanımlanabilir, ama yalnızca komut düzeyinde:
+
+<Sql id="37.1/truncate-satir" title="FOR EACH ROW ile TRUNCATE trigger'ı" />
+
+## Dikkat edilmesi gereken davranışlar
+
+Doküman ayrıca şunları söyler:
+
+- **BEFORE mi, AFTER mi?** BEFORE satır trigger'ları genellikle eklenen ya da güncellenen veriyi kontrol etmek veya değiştirmek için kullanılır. AFTER satır trigger'ları değişikliği başka tablolara yaymak ya da başka tablolarla tutarlılığı kontrol etmek için daha uygundur; çünkü satırın son hâlini görür, BEFORE trigger'ı ise kendisinden sonra başka BEFORE trigger'larının çalışabileceği için bundan emin olamaz. AFTER için özel bir neden yoksa BEFORE daha verimlidir: işlemin bilgisinin komut sonuna kadar saklanması gerekmez.
+- **Zincirleme trigger'lar:** trigger fonksiyonunun çalıştırdığı SQL komutları başka trigger'ları tetikleyebilir. Bunun doğrudan bir sınırı yoktur; sonsuz döngüden kaçınmak trigger'ı yazanın sorumluluğundadır.
+- **Yabancı anahtar işlemleri** (`ON DELETE CASCADE` gibi) başvuran tabloda sıradan bir UPDATE ya da DELETE olarak çalışır; o tablonun trigger'ları da çalışır. Bir trigger bunları değiştirir ya da engellerse bütünlük bozulabilir.
+- **Bölümlenmiş tablolar:** ana tabloya yönelik bir komut, alt tabloların komut düzeyindeki trigger'larını çalıştırmaz, yalnızca ana tablonunkini çalıştırır; alt tabloların satır trigger'ları ise çalışır. Bir satırı başka bir bölüme taşıyan UPDATE, eski bölümden DELETE ve yeni bölüme INSERT olarak yürütülür.
+- **INSERT ... ON CONFLICT DO UPDATE:** aynı satırda önce BEFORE INSERT, sonra BEFORE UPDATE satır trigger'ları çalışabilir. Komut düzeyindeki UPDATE trigger'ları, UPDATE yoluna hiç girilmese de çalışır.
+- **MERGE** için ayrı trigger yoktur; INSERT, UPDATE ve DELETE trigger'ları çalışır.
+- Trigger, olayı kuyruğa koyan rolün yetkileriyle çalışır; fonksiyon `SECURITY DEFINER` ise sahibinin yetkileriyle.
+
+## Akılda kalsın
+
+<Ozet>
+- BEFORE satır trigger'ı satırı değiştirebilir (`NEW`'i değiştirip döndürerek) ya da `NULL` döndürüp o satırı sessizce atlayabilir. Hiçbirini istemiyorsa aldığı satırı aynen döndürmelidir.
+- `NULL` döndürmek hata değildir: komut başarılı görünür, yalnızca etkilenen satır sayısı azalır. Kural ihlali fark edilmeli ise hata fırlat.
+- Satır trigger'ı her satır için, komut trigger'ı komut başına bir kez çalışır. Komut trigger'ı hiç satır etkilenmese de çalışır.
+- Aynı olaydaki trigger'lar adlarının alfabetik sırasıyla çalışır, oluşturulma sırasıyla değil.
+- Çok satırı değiştiren komutlarda AFTER trigger'ına `WHEN` koşulu ekle; koşul yanlışsa olay kuyruğa hiç girmez.
+- Toplu değişiklikleri işlemek için satır trigger'ı yerine geçiş tablolu (`REFERENCING NEW TABLE`) bir komut trigger'ı kullan.
+- Veriyi düzeltmek ve kontrol etmek için BEFORE, başka tablolara yaymak için AFTER. Gerekmedikçe BEFORE daha ucuzdur.
+- Trigger komutla aynı işlemde çalışır; zincirleme ve kendini tetikleyen trigger'lara sınır yoktur, döngüyü önlemek sana kalır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"BEFORE ve AFTER trigger arasındaki fark nedir?"**
+
+"BEFORE trigger'ı işlem yapılmadan önce çalışır. Satır düzeyindeyse satırı değiştirebilir, örneğin bir kolonu hesaplayıp doldurabilir, ya da NULL döndürerek o satırın işlenmesini engelleyebilir. AFTER trigger'ı işlem yapıldıktan sonra, komutun sonunda çalışır; satırın son hâlini görür ama onu değiştiremez, dönüş değeri yok sayılır. Genellikle veriyi düzeltmek için BEFORE, değişikliği başka tablolara yazmak için AFTER kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir DELETE hata vermiyor ama satırlar silinmiyor. Neye bakarsın?"**
+
+"Tabloda bir BEFORE DELETE satır trigger'ı olup olmadığına bakarım; psql'de \d tablo trigger'ları listeler. BEFORE satır trigger'ı NULL döndürürse o satır için işlem sessizce atlanır, hata da verilmez. Komutun çıktısındaki etkilenen satır sayısı bunu ele verir: DELETE 0 ya da beklenenden az. Trigger fonksiyonunun hangi koşulda NULL döndürdüğünü okurum. Kural gerçekten silmeyi engellemeliyse, uygulamanın fark edebilmesi için sessiz atlama yerine hata fırlatmasını öneririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Milyonlarca satırı güncelleyen bir toplu işte, tabloya eklenen bir denetim (audit) trigger'ı işi saatlerce yavaşlattı. Ne yaparsın?"**
+
+"Önce trigger'ın türüne bakarım. Satır düzeyinde bir AFTER trigger'ı her satır için bir olay kuyruğa ekler ve her satırda ayrı bir INSERT çalıştırır. İlk adım WHEN koşulu: yalnızca denetlenmesi gereken kolonlar değiştiğinde çalışsın, örneğin WHEN (OLD.fiyat IS DISTINCT FROM NEW.fiyat); AFTER trigger'ında koşul yanlışsa olay kuyruğa hiç girmez. İkinci adım, satır trigger'ını geçiş tablolu bir komut trigger'ına çevirmek: REFERENCING OLD TABLE AS eski NEW TABLE AS yeni ile, komut başına tek bir INSERT ... SELECT, eski ve yeni tabloyu birleştirerek bütün değişiklikleri bir seferde yazar. Bakım penceresinde çalışan ve denetim gerektirmeyen tek seferlik işler için ise trigger'ı ALTER TABLE ... DISABLE TRIGGER ile geçici olarak kapatmayı değerlendiririm; ama bu, o süredeki değişikliklerin denetim kaydına girmeyeceği anlamına gelir ve onaylanması gerekir."
+</Mulakat>
+
+<Kaynak page="trigger-definition.html" label="37.1 Overview of Trigger Behavior" />
+
+<Gezinti id="37.1" />

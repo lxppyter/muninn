@@ -1,0 +1,91 @@
+export const metadata = {
+  title: "41.1 PL/pgSQL'e Genel Bakış",
+  description: "PL/pgSQL nedir, neden kullanılır: SQL'e değişken, koşul ve döngü ekleyen, sunucuda çalışan prosedürel dil. Varsayılan olarak kurulu gelmesi, istemci ile sunucu arasındaki gidiş gelişleri azaltması, desteklediği parametre ve dönüş tipleri; koşullu bir kargo ücreti fonksiyonu ve tablo döndüren bir fonksiyon; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.1"
+  lead="SQL bir sorguyu çok iyi ifade eder, ama 'şu koşulda şunu yap, değilse bunu yap' demekte zorlanır. PL/pgSQL, SQL'e değişkenler, koşullar, döngüler ve hata yönetimi ekleyen, PostgreSQL sunucusunun içinde çalışan bir dildir. Fonksiyon, prosedür ve trigger yazmanın en yaygın yoludur."
+/>
+
+<Senaryo>
+**Hızlı Kargo**'da gönderi ücreti şehrin bölgesine, ağırlığa ve ağır paket zammına göre hesaplanıyor. Mobil uygulama bunu şimdiye kadar istemcide yapıyordu: önce şehrin bölgesini sorgula, sonra tarifeyi sorgula, sonra hesapla. Hesap her istemcide ayrı yazıldığı için ücretler zaman zaman tutmuyor.
+</Senaryo>
+
+<Sql id="41.1/kurulum" title="Tarifeler ve şehirler" />
+
+## Kurulu gelir
+
+Doküman, PostgreSQL 9.0'dan beri PL/pgSQL'in varsayılan olarak kurulu geldiğini söyler. Yine de yüklenebilir bir modüldür; güvenlik konusunda titiz yöneticiler isterse kaldırabilir. Her veritabanında hazır bir eklenti olarak görünür:
+
+<Sql id="41.1/dil" title="pg_language ve pg_extension" caption="plpgsql güvenilir (trusted) bir dil: superuser olmayan kullanıcılar da bu dille fonksiyon yazabilir." />
+
+Doküman PL/pgSQL'in tasarım hedeflerini şöyle sayar: fonksiyon, prosedür ve trigger oluşturmak için kullanılabilmesi, SQL'e kontrol yapıları eklemesi, karmaşık hesaplar yapabilmesi, kullanıcı tanımlı bütün tipleri, fonksiyonları, prosedürleri ve operatörleri miras alması, sunucu tarafından güvenilir tanımlanabilmesi ve kolay kullanılması.
+
+## Neden sunucuda?
+
+Doküman avantajı şöyle anlatır: SQL'de her komut sunucuda tek başına çalışır. İstemci bir sorgu gönderir, sonucunu bekler, işler, sonra bir sonrakini gönderir. Bu, süreçler arası iletişim ve ağ yükü demektir. PL/pgSQL ile hesap ve sorgular sunucunun içinde gruplanır:
+
+- Fazladan gidiş gelişler ortadan kalkar.
+- İstemcinin ihtiyaç duymadığı ara sonuçlar paketlenip taşınmaz.
+- Sorguların tekrar tekrar ayrıştırılması önlenebilir.
+
+Doküman bunun, saklı fonksiyon kullanmayan bir uygulamaya göre kayda değer bir performans artışı sağlayabileceğini söyler. Kargo ücretini sunucuya alalım:
+
+<Sql id="41.1/fiyat" title="kargo_ucreti(sehir, kg)" caption="Bölge tarifesi, kilo ücreti ve 30 kg üstü zam tek bir çağrıda hesaplandı." />
+
+Fonksiyonda dört PL/pgSQL özelliği bir arada: `DECLARE` ile değişkenler (41.3), `SELECT ... INTO` ile sorgu sonucunu değişkene almak (41.5), `IF` ile koşul (41.6) ve `RAISE EXCEPTION` ile hata (41.9). Şehir bulunamazsa, ücret sessizce NULL dönmek yerine hata verir:
+
+<Sql id="41.1/bilinmeyen" title="Tarifesi olmayan şehir" />
+
+Artık her istemci aynı kuralı kullanır; ücret hesabını değiştirmek için tek bir fonksiyonu değiştirmek yeterlidir.
+
+## Desteklenen tipler
+
+Doküman PL/pgSQL fonksiyonlarının şunları alıp döndürebildiğini söyler:
+
+- Her skaler tip ve dizi tipi; adı olan bileşik (satır) tipler.
+- `record`: girdi olarak her bileşik tipi kabul eder; dönüş tipi olarak kolonlarını çağıran sorgu belirler.
+- `VARIADIC` parametreler ve polimorfik tipler (`anyelement`, `anycompatible`…).
+- Küme sonuçları: `RETURN NEXT` ile eleman eleman ya da `RETURN QUERY` ile bir sorgunun sonucu. `RETURNS SETOF` yerine `RETURNS TABLE` da yazılabilir.
+- `void`: değer döndürmeyen fonksiyon. Doküman bu durumda bir prosedürün daha iyi bir seçim olabileceğini söyler (36.4).
+- Dönüş tipi yerine OUT parametreleri.
+
+<Sql id="41.1/kume" title="RETURNS TABLE ve RETURN QUERY" caption="PL/pgSQL fonksiyonu başka bir PL/pgSQL fonksiyonunu sorgunun içinde çağırdı." />
+
+<Tuzak>
+**Tek sorguluk iş için PL/pgSQL gereksizdir.** Yukarıdaki `bolge_sehirleri` aslında yalnızca bir `SELECT` çalıştırıyor; bunu bir SQL fonksiyonu (36.5) da aynı şekilde yapardı. PL/pgSQL'in değeri değişkenlerde, koşullarda, döngülerde ve hata yönetimindedir. Ayrıca PL/pgSQL, `CREATE FUNCTION` sırasında gövdenin sözdizimini denetler, ama içindeki bir sorgunun tablo ve kolon adlarını ancak o sorgu ilk çalıştığında denetler (41.11). `CREATE FUNCTION`'ın başarılı olması, fonksiyonun her dalının doğru olduğunu göstermez. Her fonksiyonu, bütün dalları çalışacak şekilde test et.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- PL/pgSQL, SQL'e değişken, koşul, döngü ve hata yönetimi ekleyen, sunucuda çalışan bir dildir. Varsayılan olarak kuruludur ve güvenilir (trusted) bir dildir.
+- Asıl kazanç gidiş gelişlerdedir: birçok sorgu ve hesap tek bir çağrıda sunucuda yapılır, ara sonuçlar ağdan geçmez.
+- İş kuralını bir PL/pgSQL fonksiyonuna koymak, onu kullanan her istemcinin aynı kuralı uygulamasını sağlar.
+- PL/pgSQL fonksiyonu skaler, dizi, bileşik, `record`, polimorfik ve küme tipleri alıp döndürebilir; küme için `RETURN NEXT` ya da `RETURN QUERY`.
+- Tek bir sorgudan oluşan iş için SQL fonksiyonu yeterlidir. PL/pgSQL'i değişken, koşul, döngü ya da hata yönetimi gerektiğinde kullan.
+- `CREATE FUNCTION` başarılı olsa da fonksiyonun her dalı doğru olmayabilir; bütün dalları test et.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PL/pgSQL nedir, neden kullanılır?"**
+
+"PostgreSQL'in kendi prosedürel dilidir. SQL'e değişken, IF, döngü ve hata yakalama ekler; fonksiyon, prosedür ve trigger yazmak için kullanılır. Kod sunucuda çalıştığı için istemcinin birçok sorguyu tek tek gönderip sonuçlarını beklemesi gerekmez; tek bir çağrı yeterlidir. Varsayılan olarak her veritabanında kurulu gelir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir iş kuralını uygulamada mı, PL/pgSQL fonksiyonunda mı yazarsın?"**
+
+"Kuralın verinin kendisine ne kadar yakın olduğuna bakarım. Birden çok tabloyu okuyup tek bir sonuç üreten, birçok gidiş geliş gerektiren ya da her istemcinin aynı şekilde uygulaması gereken kuralları, örneğin bir ücret hesabını, PL/pgSQL fonksiyonuna koyarım: ağ trafiği azalır ve kural tek bir yerde durur. Dış servis çağıran, sık değişen ya da veritabanıyla ilgisi olmayan iş mantığını uygulamada tutarım. Fonksiyonları sürüm kontrolüne alır ve veritabanı göçleriyle birlikte dağıtırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"PL/pgSQL fonksiyonlarının yaygınlaştığı bir sistemde hangi riskleri görürsün, nasıl yönetirsin?"**
+
+"Birincisi test: PL/pgSQL sorgularını ilk çalıştıklarında hazırlar, bu yüzden CREATE FUNCTION'ın başarılı olması her dalın doğru olduğunu göstermez; hata yalnızca o dal çalıştığında ortaya çıkar. Fonksiyonları birim testleriyle, bütün dalları kapsayacak şekilde test ettiririm. İkincisi performans görünürlüğü: fonksiyonun içindeki sorgular pg_stat_statements'ta ayrı görünmeyebilir; track_functions ile pg_stat_user_functions'ı açar, gerekirse pg_stat_statements.track = all ve auto_explain.log_nested_statements kullanırım. Üçüncüsü dağıtım: fonksiyon değişiklikleri uygulama sürümleriyle uyumlu olmalı, CREATE OR REPLACE ile imza değiştirilemez. Dördüncüsü güvenlik: SECURITY DEFINER fonksiyonlarda search_path'i sabitler, dinamik SQL'de format() ile %I ve %L kullanırım. Son olarak, satır satır döngü kuran fonksiyonları set tabanlı tek sorgulara çevirmeye çalışırım; PL/pgSQL'in en yaygın performans sorunu budur."
+</Mulakat>
+
+<Kaynak page="plpgsql-overview.html" label="41.1 Overview" />
+
+<Gezinti id="41.1" />

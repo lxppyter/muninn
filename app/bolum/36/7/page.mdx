@@ -1,0 +1,115 @@
+export const metadata = {
+  title: "36.7 Fonksiyon Değişkenlik Kategorileri",
+  description: "VOLATILE, STABLE ve IMMUTABLE: varsayılan kategori, sabit katlama, indeks taramasında STABLE fonksiyon, VOLATILE ve STABLE fonksiyonun aynı komuttaki değişiklikleri görüp görmemesi, STABLE fonksiyonda UPDATE hatası, indeks ifadesinin IMMUTABLE istemesi ve TimeZone'a bağlı bir fonksiyonu IMMUTABLE etiketlemenin yanlış sonuç vermesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="36.7"
+  lead="Her fonksiyonun bir değişkenlik kategorisi vardır: VOLATILE, STABLE ya da IMMUTABLE. Bu, fonksiyonun nasıl davrandığına dair planlayıcıya verilen bir sözdür. Doğru söz daha hızlı planlar getirir. Yanlış söz ise hata vermez; sessizce yanlış sonuç verir."
+/>
+
+<Senaryo>
+**Hızlı Kargo** teslimat raporlarını gün gün sorguluyor ve sorguyu hızlandırmak için `gun(teslim)` ifadesine bir indeks ekliyor. İndeks ifadesi IMMUTABLE fonksiyon istediği için fonksiyon öyle etiketleniyor. Bir süre sonra aynı rapor, farklı sunucularda farklı sayılar vermeye başlıyor.
+</Senaryo>
+
+<Sql id="36.7/kurulum" title="20.000 gönderi" />
+
+## Üç kategori
+
+| Kategori | Veritabanını değiştirebilir mi? | Aynı argümanlarla aynı sonuç | Planlayıcı ne yapabilir |
+|---|---|---|---|
+| **VOLATILE** | Evet | Garanti yok, her çağrıda değişebilir | Hiçbir varsayımda bulunmaz; değer gereken her satırda fonksiyonu yeniden çalıştırır |
+| **STABLE** | Hayır | Tek bir komut içinde, bütün satırlar için | Birçok çağrıyı tek çağrıya indirebilir; indeks taraması koşulunda kullanabilir |
+| **IMMUTABLE** | Hayır | Sonsuza dek | Sabit argümanlarla çağrıldığında sonucu önceden hesaplayabilir |
+
+`CREATE FUNCTION`'da kategori yazılmazsa **VOLATILE** varsayılır. `pg_proc.provolatile` kolonu kategoriyi gösterir: `v`, `s`, `i`.
+
+<Sql id="36.7/varsayilan" title="Kategoriler" caption="Kategorisiz yazdığımız sube_kodu VOLATILE oldu; oysa yaptığı iş upper kadar değişmez." />
+
+## IMMUTABLE: sonucu önceden hesaplamak
+
+Tamsayı toplamanın arkasındaki fonksiyon IMMUTABLE olduğu için, `2 + 2` sorgu planlanırken `4` olur:
+
+<Sql id="36.7/katlama" title="WHERE id = 2 + 2" caption="Planda toplama yok; yalnızca 4 var." />
+
+## STABLE: indeks taramasında kullanılabilir
+
+İndeks taraması karşılaştırma değerini her satır için değil, **bir kez** hesaplar. Bu yüzden VOLATILE bir fonksiyon indeks taraması koşulunda kullanılamaz. Aynı işi yapan iki PL/pgSQL fonksiyonu, yalnızca kategorileri farklı:
+
+<Sql id="36.7/indeks" title="VOLATILE ve STABLE fonksiyonla aynı sorgu" caption="VOLATILE: 20.000 satırlık tablo baştan sona okundu, fonksiyon her satırda çağrıldı. STABLE: birincil anahtar indeksi kullanıldı." />
+
+Kategorisi yazılmamış her fonksiyon VOLATILE'dır. Yazdığın fonksiyonlara, geçerli olan **en katı** kategoriyi ver; doküman en iyi optimizasyonun böyle alınacağını söyler.
+
+## Hangi değişiklikleri görür?
+
+Fonksiyonun kategorisi, onu çağıran komutun yaptığı değişiklikleri görüp görmeyeceğini de belirler. Bir `INSERT`, eklediği her satırda tabloyu sayan iki fonksiyonu çağırsın:
+
+<Sql id="36.7/gorunurluk" title="Aynı INSERT içinde count(*)" caption="VOLATILE fonksiyon kendi komutunun eklediği satırları gördü; STABLE fonksiyon hep komutun başındaki tabloyu gördü." />
+
+Doküman nedenini şöyle açıklar: STABLE ve IMMUTABLE fonksiyonlar, çağıran sorgunun başında alınan snapshot'ı kullanır. VOLATILE fonksiyonlar ise çalıştırdıkları her sorgunun başında yeni bir snapshot alır (13. bölüm). Bu yüzden yalnızca `SELECT` içeren bir fonksiyon, başka oturumlar tabloyu değiştiriyor olsa bile güvenle STABLE işaretlenebilir: sorgu boyunca veritabanının sabit bir görüntüsünü görür.
+
+## Söz, kısmen denetlenir
+
+PostgreSQL, STABLE ve IMMUTABLE fonksiyonların içinde `SELECT` dışında SQL komutu olmasına izin vermez:
+
+<Sql id="36.7/stable-update" title="STABLE fonksiyonda UPDATE" caption="Fonksiyon oluşturuldu; hata çağrıldığında geldi." />
+
+Doküman bunun kusursuz bir denetim olmadığını da söyler: STABLE ya da IMMUTABLE bir fonksiyon, veritabanını değiştiren VOLATILE bir fonksiyonu çağırabilir.
+
+İndeks ifadesi ise IMMUTABLE fonksiyon ister:
+
+<Sql id="36.7/indeks-ifadesi" title="STABLE fonksiyonla ifade indeksi" />
+
+<Tuzak>
+**Sonucu bir ayara bağlı olan fonksiyonu IMMUTABLE etiketleme.** Doküman bunu yaygın bir hata olarak anlatır ve örnek olarak TimeZone ayarına bağlı zaman damgası fonksiyonlarını verir. `timestamptz`'yi `date`'e çevirmek tam olarak böyle bir iştir: hangi gün olduğu, saat dilimine göre değişir.
+
+Hızlı Kargo'nun yaptığı: `gun()` fonksiyonu IMMUTABLE etiketlendi, indeks İstanbul saatiyle kuruldu. Sonra sorgu UTC saat dilimindeki bir oturumdan çalıştı:
+
+<Sql id="36.7/yanlis-etiket" title="Aynı sorgu, indeksle ve indekssiz" caption="İndeks, değerleri İstanbul saatiyle hesaplanmış hâliyle sakladı: 205. İndekssiz plan, fonksiyonu UTC ile yeniden hesapladı: 206." />
+
+Aynı sorgu, planlayıcının seçtiği plana göre iki farklı sonuç verdi. Hata yok, uyarı yok. Doküman bu tür fonksiyonların güvenlik için STABLE etiketlenmesini söyler. İndeks gerekiyorsa ifadeyi saat dilimine bağlı olmaktan çıkar: örneğin `(teslim AT TIME ZONE 'Europe/Istanbul')::date`, ayardan bağımsız olarak hep İstanbul gününü verir.
+</Tuzak>
+
+## STABLE ile IMMUTABLE arasındaki fark ne zaman büyür?
+
+Hemen planlanıp çalıştırılan basit sorgularda fark küçüktür: fonksiyonun planlama sırasında bir kez mi, çalıştırma başında bir kez mi hesaplandığı pek önemli değildir. Fark, **plan saklanıp tekrar kullanıldığında** büyür. Gerçekte IMMUTABLE olmayan bir fonksiyon IMMUTABLE etiketlenirse, planlama sırasında sabite çevrilebilir ve planın sonraki her kullanımında o eski değer kullanılır. Doküman bunu hazırlanmış komutlar (prepared statement) ve planları önbelleğe alan diller (PL/pgSQL gibi) için bir tehlike olarak gösterir.
+
+Kategori seçerken:
+
+- Yan etkisi olan her fonksiyon **VOLATILE** olmalıdır; yoksa çağrıları optimizasyonla atlanabilir.
+- Yan etkisi olmasa bile değeri tek bir sorgu içinde değişebilen fonksiyonlar **VOLATILE**'dır: `random()`, `currval()`, `timeofday()`.
+- `current_timestamp` ailesi **STABLE**'dır; değerleri bir işlem boyunca değişmez.
+- Tablodan okuyan fonksiyonu IMMUTABLE yapma; tablonun içeriği değişince değişmezlik bozulur. PostgreSQL bunu engellemez.
+
+## Akılda kalsın
+
+<Ozet>
+- Kategori yazılmazsa fonksiyon VOLATILE olur; planlayıcı onu her satırda yeniden çalıştırır ve indeks taraması koşulunda kullanamaz. Her fonksiyona, geçerli olan en katı kategoriyi açıkça yaz.
+- VOLATILE: her şeyi yapabilir. STABLE: veritabanını değiştirmez, tek komut içinde aynı sonucu verir. IMMUTABLE: veritabanını değiştirmez, sonsuza dek aynı sonucu verir.
+- Kategori planlayıcıya verilen bir sözdür ve büyük ölçüde denetlenmez. Yanlış IMMUTABLE hata vermez; plana göre değişen, sessizce yanlış sonuçlar verir.
+- Sonucu TimeZone, DateStyle gibi bir ayara ya da tablo içeriğine bağlı olan fonksiyon IMMUTABLE değildir. İndeks için ifadeyi ayardan bağımsız yaz, etiketi zorlama.
+- STABLE ve IMMUTABLE fonksiyonlar çağıran sorgunun başındaki snapshot'ı görür; VOLATILE fonksiyon kendi komutunun yaptığı değişiklikleri de görür.
+- `now()` ve `current_timestamp` STABLE'dır: işlem boyunca aynı değeri verir. `random()` ve `clock_timestamp()` VOLATILE'dır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"VOLATILE, STABLE ve IMMUTABLE ne anlama gelir?"**
+
+"Fonksiyonun davranışına dair planlayıcıya verilen bir söz. VOLATILE her şeyi yapabilir, veritabanını değiştirebilir, her çağrıda farklı sonuç verebilir; varsayılan budur. STABLE veritabanını değiştirmez ve aynı argümanlarla tek bir komut boyunca aynı sonucu verir, now() gibi. IMMUTABLE ise aynı argümanlarla her zaman aynı sonucu verir, upper() ya da tamsayı toplama gibi. Kategori ne kadar katıysa planlayıcı o kadar optimizasyon yapabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WHERE koşulunda kendi yazdığın bir fonksiyon var ve sorgu indeksi kullanmıyor, tabloyu baştan sona okuyor. Neye bakarsın?"**
+
+"Önce fonksiyonun kategorisine bakarım. CREATE FUNCTION'da kategori yazılmamışsa fonksiyon VOLATILE'dır; VOLATILE fonksiyonun değeri her satırda değişebileceği için indeks taraması koşulunda kullanılamaz ve planlayıcı Seq Scan seçer. Fonksiyon veritabanını değiştirmiyor ve tek komut içinde aynı sonucu veriyorsa STABLE yaparım; o zaman değer bir kez hesaplanır ve indeks kullanılabilir. EXPLAIN'de Filter yerine Index Cond görerek doğrularım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ifade indeksi için fonksiyonu IMMUTABLE yapmak zorunda kaldınız. Bunun riski nedir, nasıl yönetirsin?"**
+
+"İndeks, fonksiyonun oluşturma anındaki sonuçlarını saklar ve PostgreSQL IMMUTABLE sözünü denetlemez. Fonksiyon aslında TimeZone gibi bir ayara, bir tablonun içeriğine ya da sürümler arasında değişebilen bir collation'a bağlıysa, indeksteki değerler ile yeniden hesaplanan değerler ayrışır. Sonuç, aynı sorgunun indeksle ve indekssiz farklı sonuç vermesidir; hata da uyarı da yoktur. Bunu önlemek için ifadeyi ayardan bağımsız yazarım, örneğin timestamptz'yi sabit bir saat dilimiyle AT TIME ZONE ile çeviririm. Fonksiyonun mantığı değişirse indeksi REINDEX ile yeniden oluştururum, çünkü eski değerler kendiliğinden güncellenmez. Kod incelemesinde her IMMUTABLE etiketinin gerekçesini sorarım."
+</Mulakat>
+
+<Kaynak page="xfunc-volatility.html" label="36.7 Function Volatility Categories" />
+
+<Gezinti id="36.7" />

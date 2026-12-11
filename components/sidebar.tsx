@@ -5,10 +5,13 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PARTS, sectionHref } from "@/lib/toc";
 
-// "/bolum/9/2/" → 9
+// "/bolum/9/2/" → 9, "/referans/psql/1/" → "II": the chapter holding the page.
 const chapterOf = (path: string) => {
-  const m = path.match(/^\/bolum\/(\d+)\//);
-  return m ? Number(m[1]) : null;
+  const p = path.endsWith("/") ? path : path + "/";
+  for (const part of PARTS)
+    for (const ch of part.chapters)
+      if (ch.sections?.some((s) => sectionHref(s.id) === p)) return ch.no;
+  return null;
 };
 
 // Scrolls the menu's own scroll box so the current page sits in the middle.
@@ -32,7 +35,7 @@ function centerActive(nav: HTMLElement | null) {
 export function Sidebar() {
   const path = usePathname();
   const current = chapterOf(path);
-  const [open, setOpen] = useState<Set<number>>(() => new Set(current ? [current] : []));
+  const [open, setOpen] = useState<Set<number | string>>(() => new Set(current ? [current] : []));
   const nav = useRef<HTMLElement>(null);
 
   // Moving to a page in another chapter opens that chapter too.
@@ -52,7 +55,7 @@ export function Sidebar() {
     return () => obs.disconnect();
   }, []);
 
-  const toggle = (no: number) =>
+  const toggle = (no: number | string) =>
     setOpen((s) => {
       const next = new Set(s);
       if (next.has(no)) next.delete(no);
@@ -86,8 +89,8 @@ export function Sidebar() {
                       onClick={() => toggle(ch.no)}
                       aria-expanded={isOpen}
                       title={ch.title}
-                      className={`flex w-full gap-2 py-1 text-left hover:text-white ${
-                        current === ch.no ? "-mx-2 rounded bg-raised-2 px-2 text-white" : "text-pale"
+                      className={`flex w-full gap-2 py-1 text-left hover:text-bright ${
+                        current === ch.no ? "-mx-2 rounded bg-raised-2 px-2 text-bright" : "text-pale"
                       }`}
                     >
                       {head}

@@ -20,8 +20,8 @@ function Box({
   const tones = {
     signal: "border-signal/45 bg-tint",
     pale: "border-rule bg-raised",
-    amber: "border-[#f5b97155] bg-[#f5b9710a]",
-    green: "border-[#8bd5a655] bg-[#8bd5a60a]",
+    amber: "border-tk-qident/33 bg-tk-qident/4",
+    green: "border-tk-string/33 bg-tk-string/4",
   } as const;
   const labelTone = {
     signal: "text-signal",

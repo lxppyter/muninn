@@ -1,0 +1,94 @@
+export const metadata = {
+  title: "39.7 Kurallar mı, Trigger'lar mı?",
+  description: "Aynı işi kural (rule) ve trigger ile yapmak: kural sorguyu yeniden yazar ve tek bir ek komut üretir, trigger her satır için çalışır. Silinen hayvanların aşı kayıtlarını silmek, sessizce veri atan DO INSTEAD NOTHING kuralı ve hata verebilen trigger; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="39.7"
+  lead="PostgreSQL'de bir komuta tepki vermenin iki yolu var: trigger ve kural (rule). Trigger her satır için bir fonksiyon çalıştırır. Kural ise komutun kendisini yeniden yazar ya da yanına bir komut daha ekler. Doküman ikisinin birçok işte birbirinin yerine kullanılabildiğini söyler; hangisinin daha iyi olduğu, veritabanının nasıl kullanıldığına bağlıdır."
+/>
+
+<Senaryo>
+**Veteriner** kliniği arşivlenen hayvanların kayıtlarını siliyor; her hayvanın aşı kayıtları da silinmeli. Bir geliştirici bunu bir kuralla, diğeri bir trigger'la yapmayı öneriyor. Ayrıca mesai dışı saatlere randevu girilmesi engellenmek isteniyor.
+</Senaryo>
+
+<Sql id="39.7/kurulum" title="10.000 hayvan, 30.000 aşı" caption="İlk 2000 hayvan arşivlenmiş; her hayvanın 3 aşı kaydı var." />
+
+## Kural: komutu yeniden yazar
+
+Kural, `DELETE FROM hayvanlar` komutunun yanına, aşıları silen ikinci bir komut ekler:
+
+<Sql id="39.7/kural" title="ON DELETE DO ALSO DELETE" caption="EXPLAIN iki plan gösteriyor: aşıları silen tek bir Hash Join ve hayvanları silen asıl komut." />
+
+<Sql id="39.7/kural-calistir" title="Arşivlenmiş 2000 hayvanı sil" caption="6000 aşı kaydı tek bir komutla silindi (30.000 → 24.000). Sonra ROLLBACK ile geri alındı ve kural kaldırıldı." />
+
+## Trigger: her satır için
+
+Aynı işi satır düzeyinde bir trigger'la yapalım:
+
+<Sql id="39.7/tetik" title="AFTER DELETE FOR EACH ROW" caption="Trigger 2000 kez çağrıldı; her çağrıda aşıları silen ayrı bir DELETE çalıştı. Sonuç aynı: 24.000 aşı kaldı." />
+
+Doküman farkı şöyle özetler: trigger etkilenen her satır için bir kez çalışır; kural ise sorguyu değiştirir ya da ek bir sorgu üretir. Çok satırı etkileyen bir komutta, tek bir ek komut çıkaran kuralın daha hızlı olması muhtemeldir. Dokümanın kendi örneğinde 2000 satırlık silmede kural tek bir Hash Join planı üretir; trigger ise bir tarama ve 2000 ayrı indeks taraması yapar.
+
+Ama doküman bunu da ekler: trigger yaklaşımı kavramsal olarak çok daha basittir ve yeni başlayanların doğru yazması daha kolaydır. Kurallar ancak eylemleri büyük ve koşulları kötü yazılmış birleşimlere dönüşürse, yani planlayıcının başarısız olduğu durumlarda, trigger'lardan belirgin şekilde yavaş olur.
+
+<Tuzak>
+**Kural, sessizce veri atabilir.** Mesai dışı randevuları bir kuralla "engelleyelim":
+
+<Sql id="39.7/sessiz" title="DO INSTEAD NOTHING" caption="İki satırlık INSERT hata vermedi, ama yalnızca biri eklendi. 22:30 randevusu hiçbir iz bırakmadan yok oldu." />
+
+Doküman bu durumu açıkça söyler: `NOTHING`'e yeniden yazan koşullu bir kural, veriyi sessizce atabilir ve bu iyi bir fikir değildir. Geçersiz değerlerin kontrol edilmesi ve geçersiz değerde hata mesajı üretilmesi gerekiyorsa, bunun bir trigger ile yapılması gerekir:
+
+<Sql id="39.7/hata" title="Aynı kural, trigger ile" caption="Komut hata verdi; 11:00 randevusu da eklenmedi, çünkü komutun tamamı geri alındı." />
+</Tuzak>
+
+## Hangisini seçmeli?
+
+Doküman ayrıca şunları söyler:
+
+- Kurallar bazı kısıtlamaları, özellikle yabancı anahtarları uygulayamaz.
+- Bu bölümdeki view güncelleme kurallarının hepsi view'larda INSTEAD OF trigger'larıyla da yazılabilir; özellikle karmaşık mantık gerekiyorsa trigger yazmak çoğu zaman kural yazmaktan daha kolaydır.
+
+Pratikte:
+
+| İhtiyaç | Seçim |
+|---|---|
+| Geçersiz veride hata vermek, veri kontrolü | Trigger |
+| Satır başına karmaşık mantık, başka tablolara yazmak | Trigger |
+| View'ı güncellenebilir yapmak | INSTEAD OF trigger'ı |
+| Silinen bir satırın bağlı kayıtlarını silmek | Kural da trigger da değil: `ON DELETE CASCADE`'li yabancı anahtar (5.5) |
+| Çok satırlı komutlarda satır başına maliyetten kaçınmak | Geçiş tablolu komut trigger'ı (37.1) ya da dikkatle yazılmış bir kural |
+
+Yukarıdaki aşı örneğinin doğru çözümü aslında ikisi de değildir: `asilar.hayvan_id` bir yabancı anahtar olsaydı, `ON DELETE CASCADE` bağlı kayıtları silerdi ve bütünlüğü de veritabanı garanti ederdi.
+
+## Akılda kalsın
+
+<Ozet>
+- Trigger her satır için bir fonksiyon çalıştırır; kural komutu yeniden yazar ya da yanına bir komut ekler. Çok satırlı komutlarda kural tek komut ürettiği için daha hızlı olabilir.
+- Trigger daha basittir ve doğru yazması daha kolaydır. Kural ancak planlayıcının başaramadığı kötü birleşimlerde belirgin şekilde yavaşlar.
+- Koşullu bir `DO INSTEAD NOTHING` kuralı veriyi hata vermeden atar. Geçersiz veride hata verilmesi gerekiyorsa trigger kullan.
+- Kurallar yabancı anahtar gibi kısıtlamaları uygulayamaz. Bağlı kayıtları silmek için önce `ON DELETE CASCADE`'i düşün.
+- View'ları güncellenebilir yapmak için kural yerine INSTEAD OF trigger'ı çoğu zaman daha kolaydır. Satır başına maliyetten kaçınmak için geçiş tablolu komut trigger'ı da bir seçenektir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de kural (rule) ile trigger arasındaki fark nedir?"**
+
+"Trigger, bir olayda etkilenen her satır için ya da komut başına bir kez bir fonksiyon çalıştırır. Kural ise komutun kendisini yeniden yazar ya da yanına ek bir komut koyar; fonksiyon çağırmaz, sorgu ağacını değiştirir. View'lar da içeride bir kuralla, _RETURN kuralıyla çalışır. Veri kontrolü ve hata vermek gibi işler için trigger kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tabloya yapılan bazı INSERT'ler hata vermiyor ama satırlar tabloya hiç girmiyor. Neye bakarsın?"**
+
+"İki şeye bakarım. Birincisi tablodaki kurallar: pg_rules ya da psql'de \d tablo; koşullu bir ON INSERT DO INSTEAD NOTHING kuralı, koşula uyan satırları hata vermeden atar. İkincisi BEFORE INSERT satır trigger'ları: NULL döndüren bir trigger da satırı sessizce atlar. İkisinde de komut başarılı görünür, yalnızca INSERT'in bildirdiği satır sayısı azalır. Kural gerçekten bir kontrol içinse, onu hata fırlatan bir trigger'la ya da bir CHECK kısıtlamasıyla değiştirmeyi öneririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yeni bir projede kural (rule) kullanmayı ne zaman düşünürsün?"**
+
+"Çok nadiren. Doküman kuralların bazı durumlarda, çok satırı etkileyen komutlarda tek bir ek sorgu ürettiği için trigger'lardan hızlı olabildiğini söyler; ama aynı yerde trigger'ların kavramsal olarak çok daha basit olduğunu ve yeni başlayanların doğru yazmasının daha kolay olduğunu da söyler. Kurallar sorguyu yeniden yazdığı için davranışları sezgisel değildir: OLD ve NEW satır değil sorgu parçasıdır, koşullu kurallar veriyi sessizce atabilir, yabancı anahtar gibi kısıtlamaları uygulayamaz ve MERGE hedefinde SELECT dışında kural desteklenmez. Satır başına maliyetten kaçınmak istediğim yerde geçiş tablolu komut trigger'larını, bağlı kayıtlar için yabancı anahtarın ON DELETE CASCADE'ini, view'lar için INSTEAD OF trigger'larını kullanırım. Kuralı yalnızca mevcut bir sistemi anlamak ya da bakımını yapmak için bilirim."
+</Mulakat>
+
+<Kaynak page="rules-triggers.html" label="39.7 Rules Versus Triggers" />
+
+<Gezinti id="39.7" />

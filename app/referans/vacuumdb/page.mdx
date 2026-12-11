@@ -1,0 +1,110 @@
+export const metadata = {
+  title: "vacuumdb, reindexdb",
+  description: "Kabuktan bakım: vacuumdb ile VACUUM ve ANALYZE, -e ile gönderilen SQL, --dry-run, -n ve -N ile şema seçimi, --missing-stats-only, --analyze-in-stages, --min-xid-age, --skip-locked; reindexdb --concurrently ve -j ile sistem kataloglarının birlikte kullanılamaması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="vacuumdb"
+  lead="vacuumdb ve reindexdb, VACUUM, ANALYZE ve REINDEX komutlarını kabuktan çalıştırır. Doküman ikisi için de aynı şeyi söyler: SQL komutunun bir sarmalayıcısıdır ve başka bir yolla çalıştırmaktan etkin bir farkı yoktur. Değerleri, cron gibi zamanlayıcılardan çağrılabilmeleri, birden çok veritabanını ve tabloyu tek komutla gezmeleri ve paralel çalışabilmeleridir."
+/>
+
+<Senaryo>
+**Otel**'in iki veritabanı var: rezervasyon ve muhasebe. DBA gece bakımını bir betikle yapacak: istatistiği eksik tabloları analiz edecek, eski tabloları vacuum edecek ve kilitli bir tablo yüzünden betiğin takılmamasını sağlayacak.
+</Senaryo>
+
+<Komut id="vacuumdb/kur" title="İki veritabanı" />
+
+VACUUM ve ANALYZE'ın ne yaptığı 24. bölümde, REINDEX 24.2'de anlatıldı. Bu sayfa araçların seçeneklerine odaklanıyor.
+
+## vacuumdb ne gönderiyor?
+
+`-e` vacuumdb'nin sunucuya gönderdiği komutları gösterir. vacuumdb önce hangi tabloları işleyeceğini bulmak için katalog sorguları da gönderir; örnekte yalnızca asıl komutlar bırakıldı:
+
+<Komut id="vacuumdb/echo" title="-z ve -Z, -t ile" caption="-z: VACUUM (ANALYZE). -Z: yalnızca ANALYZE, burada iki sütunla sınırlı." />
+
+| Seçenek | SQL karşılığı |
+|---|---|
+| (yok) | `VACUUM` |
+| `-z`, `--analyze` | `VACUUM (ANALYZE)` |
+| `-Z`, `--analyze-only` | `ANALYZE` |
+| `-f`, `--full` | `VACUUM (FULL)` |
+| `-F`, `--freeze` | `VACUUM (FREEZE)` |
+| `-P n` | `VACUUM (PARALLEL n)`: indeksler için paralel işçiler |
+
+Sütun listesi (`-t 'tablo(sütun, ...)'`) yalnızca `-z` ya da `-Z` ile kullanılabilir; doküman, parantezleri kabukta tırnaklamak gerektiğini hatırlatır.
+
+## Neyi işleyecek?
+
+`-a` bütün veritabanlarını, `-d` birini işler. `-t` tabloları, `-n` ve `-N` şemaları seçer. `--dry-run` komutları **çalıştırmadan** yazdırır; bir bakım betiğini ilk kez çalıştırmadan önce ne yapacağını görmenin yoludur:
+
+<Komut id="vacuumdb/sema" title="--dry-run -n public" caption="Yalnızca public'teki iki tablo. Şema verilmeyince sistem katalogları dahil 72 komut." />
+
+## İstatistikler: --missing-stats-only ve --analyze-in-stages
+
+`--missing-stats-only`, doküman deyişiyle yalnızca bir sütun, indeks ifadesi ya da genişletilmiş istatistik nesnesi için istatistiği **eksik** olan tabloları analiz eder; `-Z` ya da `--analyze-in-stages` ile birlikte kullanılır:
+
+<Komut id="vacuumdb/eksik" title="--analyze-only --missing-stats-only" caption="konuklar az önce analiz edilmişti, atlandı. odalar hiç analiz edilmemiş; arsiv.eski_konuklar boş olduğu için istatistiği yok." />
+
+`--analyze-in-stages` analizi üç aşamada yapar: önce en düşük istatistik hedefiyle hızlıca kullanılabilir istatistikler üretir, sonraki aşamalarda tam istatistikleri oluşturur. Doküman bunun yalnızca **hiç istatistiği olmayan ya da tamamen yanlış istatistikleri olan** bir veritabanı için yararlı olduğunu söyler: bir dökümden yeni geri yüklenmiş ya da pg_upgrade ile yükseltilmiş bir veritabanı gibi. Böylece sorgular tam istatistikler bitmeden de makul planlar alır:
+
+<Komut id="vacuumdb/asamali" title="-a --analyze-in-stages" caption="Önce bütün veritabanlarında hedef 1, sonra 10, sonra varsayılan." />
+
+<Tuzak>
+**`--analyze-in-stages`'i istatistikleri zaten olan bir veritabanında kullanma.** Doküman uyarır: bu durumda planlayıcının seçimleri geçici olarak **kötüleşebilir**; çünkü ilk aşama iyi istatistiklerin üzerine hedef 1 ile üretilmiş kaba istatistikler yazar. Bu seçenek pg_upgrade ve geri yükleme sonrası içindir; düzenli bakımda `-z` ya da `-Z` kullan. pg_upgrade sonrası için, 18.6'da gördüğümüz gibi, `--missing-stats-only` ile birlikte kullanılır ki yalnızca eksik olanlar işlensin.
+</Tuzak>
+
+## Bakım betikleri için seçenekler
+
+`--min-xid-age` yalnızca işlem ID yaşı verilen değere ulaşmış tabloları işler (`--min-mxid-age` multixact için). Wraparound'a yaklaşan tabloları hedefleyen bir gece işi için kullanışlıdır (24.1.5):
+
+<Komut id="vacuumdb/yas" title="--min-xid-age 1000000" caption="Tabloların yaşı 1 milyonun altında; vacuumdb hiçbir komut üretmedi." />
+
+`--skip-locked`, hemen kilitlenemeyen tabloları beklemeden atlar. Bir gece işi, uzun süren bir işlemin kilitlediği tablonun arkasında saatlerce beklemez:
+
+<Komut id="vacuumdb/kilitli" title="--skip-locked" caption="odalar başka bir oturum tarafından kilitliydi: bir uyarıyla atlandı, konuklar işlendi, çıkış kodu 0." />
+
+`-j` komutları paralel çalıştırır ve `j` kadar bağlantı açar; doküman `max_connections`'ın yeterli olmasını hatırlatır ve `-j`'nin `-f` (FULL) ile birlikte kullanılmasının, bazı sistem katalogları paralel işlenirse **deadlock** hatalarına yol açabileceğini söyler.
+
+## reindexdb
+
+reindexdb, REINDEX'in sarmalayıcısıdır. `-t` tablo, `-i` indeks, `-S` şema, `-s` sistem katalogları, `-a` bütün veritabanları içindir. `--concurrently`, REINDEX'in `CONCURRENTLY` seçeneğini kullanır: indeksi tabloya yazmayı engellemeden yeniden oluşturur (24.2):
+
+<Komut id="vacuumdb/reindex" title="--concurrently ve -j" caption="Birinci komut REINDEX TABLE CONCURRENTLY gönderdi; ikincisi public şemasını iki paralel işle yeniden indeksledi." />
+
+Doküman, `-j`'nin `--system` ile birlikte kullanılamayacağını söyler:
+
+<Komut id="vacuumdb/reindex-sistem" title="-j 2 -s" />
+
+## Akılda kalsın
+
+<Ozet>
+- vacuumdb ve reindexdb, VACUUM/ANALYZE ve REINDEX'in sarmalayıcısıdır; farkları zamanlayıcıdan çağrılabilmeleri, birçok veritabanını gezmeleri ve `-j` ile paralellikleridir.
+- Bir bakım betiğini önce `--dry-run` ile dene; ne gönderdiğini `-e` ile gör.
+- `--analyze-in-stages` yalnızca istatistiği olmayan bir veritabanı için (geri yükleme, pg_upgrade); istatistikleri olan bir veritabanında planları geçici olarak kötüleştirebilir.
+- pg_upgrade sonrası: `vacuumdb --all --analyze-in-stages --missing-stats-only`.
+- Gece işlerinde `--skip-locked`: kilitli bir tablo betiği takılı bırakmasın.
+- Wraparound'a yaklaşan tablolar için `--min-xid-age`.
+- `-j` ile `-f` birlikte deadlock'a yol açabilir; reindexdb `-j` ile `-s` birlikte kullanılamaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"vacuumdb ile VACUUM komutu arasında fark var mı?"**
+
+"Doküman, vacuumdb'nin VACUUM SQL komutunun bir sarmalayıcısı olduğunu ve aralarında etkin bir fark olmadığını söylüyor. vacuumdb'nin avantajı kabuktan çalışması: cron gibi bir zamanlayıcıdan çağırabilirim, -a ile bütün veritabanlarını tek komutla gezebilirim, -j ile paralel çalıştırabilirim. -z ile ANALYZE de yapar, -Z ile yalnızca ANALYZE yapar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Büyük bir veritabanını pg_restore ile geri yükledin. Kullanıcılara açmadan önce ne yaparsın?"**
+
+"Geri yüklemede istatistikler gelmediyse planlayıcının tablolar hakkında bilgisi yoktur ve sorgular kötü planlar alır. vacuumdb --analyze-in-stages çalıştırırım: ilk aşama çok düşük istatistik hedefiyle hızlıca kullanılabilir istatistikler üretir, sonraki aşamalar tam istatistikleri oluşturur. Böylece kullanıcıları erken açabilirim. İstatistikler arşivden geldiyse --missing-stats-only ekleyerek yalnızca eksik olanları analiz ederim. Bu seçeneği istatistikleri zaten olan bir veritabanında kullanmam; doküman planların geçici olarak kötüleşebileceğini söylüyor."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gece çalışan bir vacuumdb işi bazen sabaha kadar bitmiyor ve uygulamayı etkiliyor. Nasıl yeniden tasarlarsın?"**
+
+"Önce neyi işlediğini daraltırım: bütün tabloları her gece vacuum etmek yerine autovacuum'a güvenir, gece işini --min-xid-age ile wraparound'a yaklaşan tablolara ya da --missing-stats-only ile istatistiği eksik olanlara odaklarım. Kilitli bir tablonun arkasında beklememesi için --skip-locked eklerim; atlanan tablolar uyarı olarak loglanır, onları izlerim. Paralellik için -j kullanırım ama max_connections'ı ve I/O kapasitesini hesaba katarım; -f ile birlikte -j kullanmam. FULL'u düzenli bakımda hiç kullanmam, tabloyu ACCESS EXCLUSIVE ile kilitler. I/O etkisini azaltmak için sunucu tarafında vacuum_cost_delay ayarlarına ve --buffer-usage-limit'e bakarım. Betiği önce --dry-run ile çalıştırıp ne yapacağını görür, sonra devreye alırım."
+</Mulakat>
+
+<Kaynak page="app-vacuumdb.html" label="vacuumdb" />
+
+<Gezinti id="vacuumdb" />

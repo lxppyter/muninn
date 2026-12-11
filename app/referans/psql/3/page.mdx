@@ -1,0 +1,127 @@
+export const metadata = {
+  title: "psql: Çıktı ve Sorgu Tamponu",
+  description: "psql'de sonuçları okumak ve yönlendirmek: \\x ve -x ile genişletilmiş çıktı, \\pset null, border, linestyle ve başlık, \\g (format=csv) ile tek sorgu için biçim, \\gx, \\gdesc, \\g dosya ve \\o ile çıktıyı dosyaya yazmak, \\echo ve \\qecho, sorgu tamponu ve \\p \\r, \\watch ile sorguyu tekrarlamak, \\timing; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="psql.3"
+  lead="Bir sorgu sonucunu okumak bazen sorguyu yazmaktan zordur: kolonlar ekrana sığmaz, NULL ile boş metin ayırt edilmez, sonucu bir dosyaya ya da her iki saniyede bir yeniden görmek gerekir. psql'in çıktı ayarları ve sorgu tamponu komutları bunlar içindir."
+/>
+
+<Senaryo>
+**Otel**'in gece müdürü oda listesini farklı biçimlerde istiyor: ekranda okunaklı, rapor için dosyada, muhasebe için CSV. Bir de doluluk sayısını birkaç saniyede bir izlemek istiyor.
+</Senaryo>
+
+<Komut id="psql.3/kur" title="Odalar" />
+
+## Genişletilmiş çıktı: \x
+
+Kolonu çok olan bir satır ekrana sığmaz. `\x` (ya da komut satırında `-x`) genişletilmiş çıktıyı açar: her kolon ayrı bir satırda, `ad | değer` biçiminde. Doküman `\x auto`'yu da tanımlar: sonuç birden fazla kolonlu ve ekrandan genişse genişletilmiş, değilse normal çıktı kullanılır.
+
+<Komut id="psql.3/genis" title="Hizalı ve genişletilmiş" caption="101 numaralı odanın manzarası NULL; hizalı çıktıda boş bir metinden ayırt edilemiyor." />
+
+## \pset: çıktının ayarları
+
+`\pset` sorgu sonuçlarının nasıl yazılacağını ayarlar; argümansız hali bütün ayarları gösterir. En kullanışlıları:
+
+| Ayar | Ne yapar |
+|---|---|
+| `format` | `aligned` (varsayılan), `unaligned`, `csv`, `wrapped`, `html` ve belge biçimleri |
+| `null` | NULL yerine yazılacak metin; varsayılan hiçbir şey |
+| `border` | Çerçeve: 0, 1 ya da 2 |
+| `linestyle` | `ascii` (varsayılan), `old-ascii` ya da `unicode` |
+| `title` | Sonraki tabloların başlığı (`\C` ile de verilir) |
+| `footer` | `(n rows)` satırını açar ya da kapatır |
+| `pager` | Uzun çıktıda sayfalayıcıyı kullan: `on`, `off`, `always` |
+| `expanded` | `\x` ile aynı |
+
+Kısayollar da vardır: `\a` hizalı ile hizasız arasında geçiş yapar, `\t` başlıkları ve satır sayısını kapatır, `\f` hizasız çıktının ayırıcısını, `\H` HTML çıktısını açar.
+
+<Komut id="psql.3/pset" title="null, border, unicode ve başlık" caption="NULL artık (yok) olarak görünüyor; boş bir metinle karışmaz." />
+
+`\pset null` ayarını kalıcı yapmak için `.psqlrc`'ye yazmak yaygındır (bu bölümün 7. sayfası).
+
+## \g ve kardeşleri
+
+`;` bir sorguyu gönderir; `\g` de öyle, ama ek seçenek alabilir. Doküman şöyle tanımlar: parantez içindeki seçenekler `\pset` gibi yorumlanır ama **yalnızca bu sorgu için** geçerlidir.
+
+- `\g (format=csv)`: bu sorgunun sonucu CSV, sonrakiler eskisi gibi.
+- `\gx`: bu sorgu için genişletilmiş çıktı.
+- `\gdesc`: sorguyu **çalıştırmadan** sonucun kolon adlarını ve tiplerini gösterir.
+
+<Komut id="psql.3/g-secenek" title="\g (format=csv), \gx, \gdesc" caption="CSV yalnızca ilk sorgu için; ikinci sorgu yine hizalı. \gdesc, now()'un timestamptz döndürdüğünü sorguyu çalıştırmadan söyledi." />
+
+## Çıktıyı dosyaya yazmak: \g dosya ve \o
+
+`\g dosya` yalnızca bu sorgunun sonucunu dosyaya yazar. `\o dosya` ise **sonraki bütün** sonuçları dosyaya yönlendirir; argümansız `\o` çıktıyı ekrana geri verir. Doküman `\o`'nun neleri yönlendirdiğini sayar: tablolar, komut yanıtları, sunucunun notları ve `\d` gibi veritabanını sorgulayan meta-komutların çıktısı; **hata mesajları hariç**. `\g |komut` ve `\o |komut` sonucu bir kabuk komutuna gönderir.
+
+`\echo` ekrana, `\qecho` ise sorgu çıktısının gittiği yere (yani `\o` dosyasına) yazar; bir rapora başlık eklemenin yolu budur. `\warn` standart hata çıkışına yazar.
+
+<Komut id="psql.3/g-dosya" title="\g dosya, \o, \echo ve \qecho" caption="Ekranda yalnızca \echo ve \o'dan sonraki sorgu göründü; diğerleri dosyalarda." />
+
+<Tuzak>
+**`\o` hata mesajlarını dosyaya yazmaz.** Doküman bunu açıkça ayırır: `\o` sorgu sonuçlarını, komut yanıtlarını ve notları yönlendirir, **hata mesajlarını değil**. `\g dosya` da dosyaya yalnızca sorgu başarılı olursa yazar. Yani `\o` ile rapor üreten bir betikte hatalı bir sorgu, rapor dosyasında iz bırakmaz; hata ekranda (standart hata çıkışında) kalır ve rapor sessizce eksik olur. Betiklerde standart hata çıkışını da bir log dosyasına yönlendir ve psql'in çıkış koduna bak (6. sayfa).
+</Tuzak>
+
+## Sorgu tamponu
+
+Doküman sorgu tamponunu, yazılmış ama henüz sunucuya gönderilmemiş SQL metninin tutulduğu yer olarak tanımlar. Satır sonu bir komutu bitirmez; psql `;` görene kadar satırları tamponda biriktirir.
+
+| Komut | Ne yapar |
+|---|---|
+| `\p` | Tamponu yazar; tampon boşsa son çalışan sorguyu |
+| `\r` | Tamponu temizler |
+| `\g` | Tamponu gönderir; tampon boşsa **son sorguyu yeniden çalıştırır** |
+| `\e` | Tamponu (boşsa son sorguyu) bir düzenleyicide açar |
+| `\w dosya` | Tamponu bir dosyaya yazar |
+
+<Komut id="psql.3/tampon" title="\p, \g ve \r" caption="Tampon iki satırla başladı, iki satır daha eklendi ve \g ile gönderildi. \r'den sonra \p, boş tampon yerine son çalışan sorguyu yazdı." />
+
+`\e` etkileşimli kullanımda çok işe yarar: uzun bir sorguyu `PSQL_EDITOR`, `EDITOR` ya da `VISUAL` ortam değişkenindeki düzenleyicide (Unix'te varsayılan `vi`) açar. Düzenleyiciden çıkınca, `;` ile biten kısım hemen çalıştırılır; kalanı tamponda bekler. Değişiklik yapmadan çıkılırsa tampon temizlenir.
+
+## \watch: sorguyu tekrarlamak
+
+`\watch`, tampondaki (ya da son) sorguyu kesilene kadar tekrar tekrar çalıştırır. Doküman durma koşullarını sayar: kullanıcı keserse, **sorgu hata verirse**, `c` ile verilen sayıya ulaşılırsa ya da sorgu `m` ile verilen en az satır sayısını döndürmezse. Bekleme süresi varsayılan olarak 2 saniyedir (`i` ile değişir). Her sonucun başında `\pset title`, sorgunun başlama zamanı ve aralık yazar:
+
+<Komut id="psql.3/watch" title="\watch i=0.2 c=3" caption="Üç kez çalıştı ve durdu. Saat bu sayfada maskelendi." />
+
+Pratikte `\watch`, bir uzun işlemin ilerlemesini (`pg_stat_progress_*`, 27.4), replikasyon gecikmesini ya da kilit beklemelerini izlemek için kullanılır.
+
+## \timing
+
+`\timing on`, her SQL komutunun ne kadar sürdüğünü milisaniye olarak yazar; bir saniyeden uzun süreler dakika:saniye biçiminde de gösterilir:
+
+<Komut id="psql.3/timing" title="\timing on" caption="Süre bu sayfada maskelendi; gerçek çıktıda yaklaşık 100 ms yazar." />
+
+## Akılda kalsın
+
+<Ozet>
+- Geniş satırlar için `\x` (ya da `\x auto`); tek bir sorgu için `\gx`.
+- `\pset null '(yok)'` NULL'u boş metinden ayırır; kalıcı olması için `.psqlrc`'ye yaz.
+- `\g (format=csv)` gibi parantezli seçenekler yalnızca o sorgu için geçerlidir; `\gdesc` sorguyu çalıştırmadan sonucun kolon tiplerini verir.
+- `\g dosya` tek sorgunun, `\o dosya` sonraki bütün sonuçların çıktısını dosyaya yazar; hata mesajları `\o` ile yönlendirilmez. Argümansız `\o` ekrana döner.
+- Satır sonu bir komutu bitirmez; tampon `;` ya da `\g` ile gönderilir. Tampon boşken `\g` son sorguyu yeniden çalıştırır.
+- `\watch` sorguyu tekrarlar; hata verince durur. `\timing on` her komutun süresini yazar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"psql'de NULL değerleri boş metinlerden nasıl ayırt edersin?"**
+
+"Varsayılan olarak psql NULL yerine hiçbir şey yazmaz; boş bir metinle aynı görünür. \pset null '(null)' ya da benzeri bir metin ayarlarsam NULL'lar o metinle görünür. Bunu her oturumda yazmamak için .psqlrc dosyama eklerim. Sorgu içinde kontrol etmek istersem kolon IS NULL ifadesine de bakabilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir indeks oluşturmanın ilerlemesini psql'den nasıl izlersin?"**
+
+"pg_stat_progress_create_index görünümünden ilgili kolonları seçen bir sorgu yazar, sonuna ; yerine \watch 5 koyarım; sorgu beş saniyede bir yeniden çalışır. \pset title ile başlık verirsem her sonucun başında başlık ve zaman görünür. Satırları ekrana sığdırmak için \x auto kullanırım. \watch sorgu hata verince durur; c= ile belirli bir sayıda çalıştırabilirim, m= ile de sonuç belirli bir satır sayısının altına düşünce, yani işlem bitince durdurabilirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gece çalışan bir rapor betiği psql'de \o ile bir dosyaya yazıyor. Bir sabah rapor eksik ama betik 'başarılı' görünüyor. Neye bakarsın?"**
+
+"Doküman \o'nun hata mesajlarını yönlendirmediğini söylüyor; \g dosya da yalnızca sorgu başarılıysa yazar. Yani bir sorgu hata verdiyse rapor dosyasında hiçbir iz yoktur, hata standart hata çıkışına gitmiştir ve betik onu bir yere yazmıyorsa kaybolmuştur. Ayrıca ON_ERROR_STOP ayarlı değilse psql hatadan sonra devam eder ve en sonda başarılı bir komutla biterse çıkış kodu da 0 olabilir. Betiği -v ON_ERROR_STOP=1 ile çalıştırır, standart hata çıkışını bir log dosyasına yönlendirir ve çıkış kodunu kontrol eden bir alarm eklerim; 3 betik hatasını, 2 bağlantı sorununu gösterir. Raporun başına ve sonuna \qecho ile bir başlangıç ve bitiş satırı yazdırmak da dosyanın yarım kalıp kalmadığını anlamayı kolaylaştırır."
+</Mulakat>
+
+<Kaynak page="app-psql.html" label="psql" />
+
+<Gezinti id="psql.3" />

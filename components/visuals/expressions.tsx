@@ -136,10 +136,10 @@ export function ExpressionMap() {
                 key={i}
                 className={
                   on
-                    ? "rounded-[3px] bg-signal/20 text-pale shadow-[0_0_0_1px_#e5484d66]"
+                    ? "rounded-[3px] bg-signal/20 text-pale shadow-[0_0_0_1px_color-mix(in_srgb,var(--signal)_40%,transparent)]"
                     : kinds.length
                       ? "text-muted"
-                      : "text-[#5f6672]"
+                      : "text-tk-comment"
                 }
               >
                 {text}
@@ -279,9 +279,9 @@ export function GroupVsWindow() {
   const grouped = exampleRows("4.2/toplama-grup");
   const windowed = exampleRows("4.2/pencere-vs-grup");
   const shade: Record<string, string> = {
-    Beşiktaş: "border-l-[#e5484d]",
-    Kadıköy: "border-l-[#e5484d]",
-    Çankaya: "border-l-[#8bd5a6]",
+    Beşiktaş: "border-l-signal",
+    Kadıköy: "border-l-signal",
+    Çankaya: "border-l-tk-string",
   };
   return (
     <Frame label="GROUP BY satırları birleştirir, pencere fonksiyonu birleştirmez" hint="aynı veri, iki sorgu">

@@ -1,0 +1,130 @@
+export const metadata = {
+  title: "psql: Bağlanmak ve Seçenekler",
+  description: "psql ile bir PostgreSQL sunucusuna bağlanmak: varsayılan kullanıcı ve veritabanı, -h -p -U -d, bağlantı dizesi ve URI, PGDATABASE gibi ortam değişkenleri, -c'nin tek işlem olarak çalışması, SQL ile meta-komutu karıştıramamak, çıkış kodları ve betikler için -A -t ve --csv; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="psql.1"
+  lead="psql, PostgreSQL'in terminalde çalışan istemcisidir: sorguyu yazarsın, sunucuya gönderir, sonucu gösterir. Sorgular bir dosyadan ya da komut satırı argümanlarından da gelebilir. Bir DBA'nın günü psql ile başlar ve biter; bu yüzden onu yalnızca bağlanmak için değil, betiklerde güvenle kullanmak için de iyi tanımak gerekir."
+/>
+
+<Derin>
+**Referans kısmı ve psql sayfaları.** Dokümanın Kısım VI'sı her komut ve araç için tek bir sayfadır. psql'in sayfası çok uzundur: yüzü aşkın meta-komut tek bir listede durur. Burada onu yedi sayfaya böldük: bağlanmak, nesneleri incelemek, çıktı, `\copy`, değişkenler, betik yazmak ve psql'i kişiselleştirmek. Her seçeneğin tam listesi için sayfanın başındaki resmî doküman bağlantısına bak. Komut kutularının nasıl okunacağı 18.0 Komut Satırını Okumak sayfasında; `-c`, `-d`, `-U` ve `-At`'nin kısa tanıtımı da orada.
+</Derin>
+
+<Senaryo>
+**Hızlı Kargo**'nun deneme sunucusunda `kargo` veritabanı ve bir gönderiler tablosu var. Gece çalışan betikler psql ile bağlanıp sorgu çalıştırıyor ve sonucu kabukta işliyor.
+</Senaryo>
+
+<Komut id="psql.1/kur" title="Deneme sunucusu ve kargo veritabanı" />
+
+## Varsayılanlar
+
+Hiçbir bağlantı seçeneği verilmezse doküman psql'in şöyle davrandığını söyler:
+
+- **Sunucu:** aynı makinedeki sunucuya Unix soketiyle bağlanır (Windows'ta TCP/IP ile localhost'a).
+- **Port:** derleme sırasında belirlenen port, genellikle 5432.
+- **Kullanıcı:** işletim sistemindeki kullanıcı adın.
+- **Veritabanı:** kullanıcı adı belli olunca, varsayılan veritabanı adı da odur.
+
+<Komut id="psql.1/varsayilan" title="Seçeneksiz bağlantı" caption="İşletim sistemi kullanıcısı postgres olduğu için kullanıcı da veritabanı da postgres oldu." />
+
+Bu varsayılanlar seçeneklerle değiştirilir:
+
+| Seçenek | Ne verir |
+|---|---|
+| `-h sunucu` | Sunucunun adı ya da adresi. `/` ile başlıyorsa Unix soketinin dizini |
+| `-p port` | Port |
+| `-U kullanıcı` | Bağlanılacak veritabanı kullanıcısı |
+| `-d veritabanı` | Veritabanı adı; ilk seçeneksiz argüman da aynı işi görür |
+| `-w` | Asla parola sorma; parola başka yerden (`.pgpass`) gelmiyorsa bağlantı başarısız olur |
+| `-W` | Bağlanmadan önce parola sor |
+| `-X` | Başlangıç dosyasını (`~/.psqlrc`) okuma |
+
+Bağlantı kurulamazsa psql hata verir ve sonlanır. Doküman çıkış kodlarını şöyle verir: normal bitişte 0, psql'in kendi ölümcül hatasında 1 (bellek bitmesi, dosya bulunamaması), **etkileşimli olmayan bir oturumda sunucu bağlantısı koptuğunda 2**, ve `ON_ERROR_STOP` ayarlıyken bir betik hatasında 3.
+
+<Komut id="psql.1/olmayan-db" title="Olmayan veritabanı" caption="Bağlantı kurulamadı; çıkış kodu 2. Bir betik bu kodu kontrol ederek durabilir." />
+
+## Bağlantı dizesi, URI ve ortam değişkenleri
+
+Doküman, veritabanı adı yerine bir **bağlantı dizesi** (conninfo) ya da **URI** verilebileceğini söyler. Bağlantı dizesindeki parametreler, komut satırındaki çakışan seçeneklerin önüne geçer. Bu yolla, seçeneği olmayan parametreler de verilebilir; örneğin uygulama adı (`application_name`), `pg_stat_activity`'de bağlantının kimden geldiğini gösterir (27.2.3):
+
+<Komut id="psql.1/dize" title="conninfo ve URI" />
+
+Aynı bilgiler ortam değişkenleriyle de verilebilir: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` ve libpq'nun desteklediği diğerleri (`PGAPPNAME` gibi). Her betikte aynı seçenekleri tekrarlamamanın yolu budur:
+
+<Komut id="psql.1/ortam" title="Ortam değişkenleriyle" />
+
+Parolayı her seferinde yazmamak için doküman `~/.pgpass` dosyasını önerir. Parolayı komut satırına ya da bağlantı dizesine yazmak, onu kabuk geçmişine ve süreç listesine bırakır.
+
+## -c: komut satırından SQL
+
+`-c` verilen komutu çalıştırır ve psql çıkar. Birden çok `-c` ve `-f` verilebilir; sırayla işlenir. Doküman önemli bir ayrıntıya dikkat çeker: tek bir `-c` metni sunucuya **tek bir istek** olarak gönderilir; içinde birden çok komut olsa bile sunucu onu, metinde açık `BEGIN`/`COMMIT` yoksa, **tek bir işlem** olarak çalıştırır. Ayrı işlemler için ayrı `-c`'ler kullanılır:
+
+<Komut id="psql.1/c-tek-islem" title="Bir -c mi, iki -c mi?" caption="Tek -c'de INSERT, aynı işlemdeki sıfıra bölme hatasıyla geri alındı. Ayrı -c'lerde INSERT kendi işleminde commit edildi; yalnızca 5 numaralı gönderi kaldı." />
+
+<Tuzak>
+**Bir -c içinde SQL ile meta-komut karıştırılamaz.** Doküman `-c`'nin ya sunucunun tamamen ayrıştırabileceği bir SQL metni ya da tek bir ters eğik çizgi komutu olması gerektiğini söyler. Karıştırınca meta-komut sunucuya SQL olarak gider:
+
+<Komut id="psql.1/c-karisik" title="SELECT ...; \dt" />
+
+Meta-komutlar için ayrı bir `-c` yaz ya da komutları bir dosyaya koyup `-f` ile çalıştır (betik yazmak bu bölümün 6. sayfasında).
+
+Bu komutta psql'in çıkış kodu 1 oldu; kutunun altında yazıyor. Birden çok `-c` ya da bir dosya çalıştırırken ilk hatada durmak ise kendiliğinden olmaz: bunun için `-v ON_ERROR_STOP=1` gerekir (6. sayfa).
+</Tuzak>
+
+## Betikler için çıktı
+
+Varsayılan çıktı insanlar içindir: hizalı kolonlar, başlık ve satır sayısı. Bir betik ise yalnızca değerleri ister:
+
+| Seçenek | Ne yapar |
+|---|---|
+| `-A` | Hizalamayı kapatır; kolonlar `\|` ile ayrılır |
+| `-t` | Kolon adlarını ve satır sayısını kapatır |
+| `--csv` | CSV biçiminde çıktı |
+| `-q` | Hoş geldin ve bilgi mesajlarını susturur |
+| `-F ayırıcı` | `-A` ile kolon ayırıcısını değiştirir |
+| `-o dosya` | Sorgu çıktısını bir dosyaya yazar |
+
+<Komut id="psql.1/betik-cikti" title="Hizalı, -At ve --csv" />
+
+`-At`'nin en yaygın kullanımı, sorgu sonucunu bir kabuk değişkenine ya da döngüye almaktır:
+
+<Komut id="psql.1/dongu" title="psql -At ile kabuk döngüsü" />
+
+## Sürüm uyumu
+
+Doküman psql'in **aynı ya da daha eski** ana sürümdeki sunucularla en iyi çalıştığını söyler. `\d` ailesindeki meta-komutlar 9.2'ye kadar eski sunucularla çalışır, ama psql'den yeni bir sunucuyla çalışmaları garanti değildir. Birden çok sürümden sunucu yönetiyorsan en yeni psql'i kullan.
+
+## Akılda kalsın
+
+<Ozet>
+- Seçenek verilmezse psql yerel sokete, 5432 portuna, işletim sistemi kullanıcı adınla ve aynı adlı veritabanına bağlanır.
+- Bağlantı bilgisini seçeneklerle (`-h -p -U -d`), bir bağlantı dizesi ya da URI ile, veya `PG*` ortam değişkenleriyle verebilirsin. Parolayı komut satırına yazma; `~/.pgpass` kullan.
+- Tek bir `-c` metni, içinde kaç komut olursa olsun tek bir işlemdir. Bağımsız işlemler için ayrı `-c`'ler kullan.
+- Bir `-c` içinde SQL ile meta-komut karıştırılamaz.
+- Çıkış kodları: 0 normal, 1 psql hatası, 2 bağlantı sorunu, 3 `ON_ERROR_STOP` ile durdurulan betik. Betikler bu kodlara bakmalıdır.
+- Betiklerde `-At` (ya da `--csv`) ile yalnızca değerleri al; `-X` ile kişisel `.psqlrc` ayarlarının betiği etkilemesini engelle.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"psql'e hiçbir seçenek vermeden yazınca nereye bağlanır?"**
+
+"Aynı makinedeki sunucuya Unix soketiyle, varsayılan 5432 portuna bağlanır. Kullanıcı adı olarak işletim sistemindeki kullanıcı adımı, veritabanı adı olarak da yine o kullanıcı adını kullanır. Bunları -h, -p, -U ve -d seçenekleriyle ya da PGHOST, PGPORT, PGUSER ve PGDATABASE ortam değişkenleriyle değiştirebilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"psql -c 'INSERT ...; UPDATE ...' çalıştırdın, UPDATE hata verdi. INSERT kaydedildi mi?"**
+
+"Hayır. Doküman, tek bir -c metninin sunucuya tek bir istek olarak gittiğini ve içinde açık BEGIN/COMMIT yoksa tek bir işlem olarak çalıştığını söylüyor. UPDATE hata verince bütün işlem geri alınır, INSERT de kaybolur. Her komutun kendi işleminde çalışmasını istiyorsam her birini ayrı bir -c ile veririm. Bütünün tek işlem olmasını ama hatada açıkça durmasını istiyorsam komutları bir dosyaya koyup psql -1 -v ON_ERROR_STOP=1 -f ile çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gece çalışan bir bakım betiği psql kullanıyor. Güvenilir olması için nelere dikkat edersin?"**
+
+"Önce bağlantı: parametreleri ortam değişkenleriyle ya da bir servis dosyasıyla veririm, parolayı .pgpass'te tutarım; komut satırına parola yazmam çünkü süreç listesinde görünür. -w ile parola sorulmasını engellerim, yoksa betik bir parola isteminde asılı kalabilir. -X ile kişisel .psqlrc'nin çıktıyı ya da davranışı değiştirmesini önlerim. Hata yönetimi için -v ON_ERROR_STOP=1 kullanırım ve psql'in çıkış koduna bakarım: 2 bağlantı sorunu, 3 betik hatası; ikisi de ayrı alarm üretir. İşlem sınırlarını bilinçli seçerim: bütün betik tek işlem olacaksa -1, değilse her adım kendi işleminde. Sonucu işleyeceksem -At ya da --csv ile alırım. Son olarak application_name veririm, böylece pg_stat_activity'de ve loglarda bu betiğin bağlantıları ayırt edilir."
+</Mulakat>
+
+<Kaynak page="app-psql.html" label="psql" />
+
+<Gezinti id="psql.1" />

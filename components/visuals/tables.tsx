@@ -42,7 +42,7 @@ export function SheetVsTable() {
                   return (
                     <div
                       key={j}
-                      className={`truncate border-r border-rule px-2 py-1.5 last:border-r-0 ${odd ? "bg-[#f5b97114] text-tk-qident" : "text-pale"}`}
+                      className={`truncate border-r border-rule px-2 py-1.5 last:border-r-0 ${odd ? "bg-tk-qident/8 text-tk-qident" : "text-pale"}`}
                     >
                       {v}
                     </div>
@@ -161,7 +161,7 @@ export function TypeGate() {
           return (
             <div
               key={t}
-              className={`rounded border px-3 py-2.5 ${ok ? "border-tk-string/50 bg-[#8bd5a60d]" : "border-danger/50 bg-danger/5"}`}
+              className={`rounded border px-3 py-2.5 ${ok ? "border-tk-string/50 bg-tk-string/5" : "border-danger/50 bg-danger/5"}`}
             >
               <div className="flex items-baseline justify-between font-mono text-[11px] tracking-[0.12em] uppercase">
                 <span className="text-pale">{t}</span>

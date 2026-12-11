@@ -79,7 +79,7 @@ function Lane({
           state === "computed"
             ? "border-signal bg-tint text-pale"
             : state === "read"
-              ? "border-tk-string/50 bg-[#8bd5a60d] text-pale"
+              ? "border-tk-string/50 bg-tk-string/5 text-pale"
               : "border-rule text-muted"
         }`}
       >

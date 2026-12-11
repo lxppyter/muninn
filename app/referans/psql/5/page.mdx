@@ -1,0 +1,116 @@
+export const metadata = {
+  title: "psql: Değişkenler",
+  description: "psql değişkenleri: \\set ve -v, özel değişkenler (DBNAME, ROW_COUNT, ERROR, SQLSTATE), SQL'e yerleştirme: :ad, :'ad' ve :\"ad\" farkı, tırnaksız değişkenin SQL injection riski, \\gset ile sorgu sonucunu değişkene almak, \\if ile koşullu komutlar ve \\gexec ile sorgunun ürettiği SQL'i çalıştırmak; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="psql.5"
+  lead="psql'in kendi değişkenleri vardır: bir değeri bir kez verip SQL'in içinde defalarca kullanabilir, bir sorgunun sonucunu saklayıp sonraki komutlarda kullanabilir, sonuca göre farklı komutlar çalıştırabilirsin. Bunlar psql'i basit bir sorgu ekranından küçük bir betik diline çevirir. Ama bir değişkeni SQL'e nasıl yerleştirdiğin, güvenliği doğrudan etkiler."
+/>
+
+<Senaryo>
+**Berber**'in gün sonu raporu bir psql betiğiyle hazırlanıyor. Müşteri adı ve tablo adı dışarıdan veriliyor, bazı sayılar sorgulardan alınıp rapora yazılıyor, randevu sayısına göre farklı bir mesaj gösteriliyor.
+</Senaryo>
+
+<Komut id="psql.5/kur" title="Randevular" />
+
+## \set ve -v
+
+`\set ad değer` bir psql değişkeni tanımlar; birden fazla değer verilirse hepsi birleştirilir. Argümansız `\set` bütün değişkenleri listeler, `\unset ad` siler. Komut satırında aynı iş `-v ad=değer` ile yapılır. Değişkenin değeri `:ad` ile kullanılır. Doküman iki uyarı yapar: değişken adları büyük/küçük harfe duyarlıdır, ve `\set` ile SQL'in `SET` komutunun hiçbir ilgisi yoktur.
+
+Bazı değişkenler **özeldir**: psql'in davranışını yönetir ya da bağlantının durumunu yansıtır. Geleneksel olarak hepsinin adı büyük harftir:
+
+| Değişken | Ne tutar |
+|---|---|
+| `DBNAME`, `USER`, `HOST`, `PORT` | Bağlı olunan veritabanı, kullanıcı, sunucu ve port |
+| `SERVER_VERSION_NUM`, `SERVER_VERSION_NAME` | Sunucunun sürümü, sayı ve metin olarak |
+| `ROW_COUNT` | Son sorgunun döndürdüğü ya da etkilediği satır sayısı |
+| `ERROR` | Son sorgu başarısız olduysa `true` |
+| `SQLSTATE` | Son sorgunun hata kodu, başarılıysa `00000` |
+| `LAST_ERROR_MESSAGE` | Oturumdaki son hatanın mesajı |
+| `ON_ERROR_STOP`, `AUTOCOMMIT`, `ON_ERROR_ROLLBACK` | psql'in hata ve işlem davranışı (6. sayfa) |
+
+<Komut id="psql.5/set" title="\set, birleştirme ve özel değişkenler" />
+
+## Değişkeni SQL'e yerleştirmek
+
+Doküman üç biçim tanımlar:
+
+| Yazım | Ne olur | Ne için |
+|---|---|---|
+| `:ad` | Değer **olduğu gibi** yapıştırılır | Sayılar, SQL parçaları |
+| `:'ad'` | Değer bir SQL **metin sabiti** olarak tırnaklanır | Değerler |
+| `:"ad"` | Değer bir SQL **adı** olarak tırnaklanır | Tablo ve kolon adları |
+
+Tırnaklı biçimler, değerin içindeki tırnakları ve özel karakterleri doğru işler:
+
+<Komut id="psql.5/tirnak" title={":'musteri' ve :\"tablo\""} caption={"Boşluk ve büyük harf içeren 'Kasa Defteri' tablo adı, :\"tablo\" ile doğru tırnaklandı."} />
+
+Doküman, `':ad'` gibi tırnak içine yazılan bir değişkenin **yerleştirilmediğini** söyler: SQL metin sabitlerinin ve tırnaklı adların içinde yerleştirme yapılmaz. Metin sabiti istiyorsan `:'ad'` yaz.
+
+Tırnaksız `:ad` ise değeri SQL'e kelimesi kelimesine koyar; bir metin değeri tırnaksız kalınca kolon adı sanılır:
+
+<Komut id="psql.5/tirnaksiz" title="WHERE musteri = :musteri" />
+
+<Tuzak>
+**Tırnaksız değişken, SQL injection'dır.** Doküman tırnaksız yerleştirme için açıkça uyarır: değişkenin değeri olduğu gibi kopyalanır, dengesiz tırnaklar hatta ters eğik çizgi komutları içerebilir. Değer bir betiğe dışarıdan geliyorsa (bir parametre, bir dosya, bir kullanıcı), kötü niyetli bir değer sorgunun anlamını değiştirir:
+
+<Komut id="psql.5/enjeksiyon" title={"musteri = \"'x' OR true\""} caption="Tırnaksız: WHERE musteri = 'x' OR true, yani bütün randevular. Tırnaklı: bu adda müşteri yok, 0." />
+
+Doküman şöyle der: bir değer SQL metin sabiti ya da ad olarak kullanılacaksa, en güvenlisi onun tırnaklanmasını sağlamaktır. Değerler için her zaman `:'ad'`, tablo ve kolon adları için `:"ad"` kullan; tırnaksız `:ad`'yi yalnızca değerini kendin kontrol ettiğin durumlara bırak.
+</Tuzak>
+
+## \gset: sonucu değişkene almak
+
+`\gset`, bir sorguyu çalıştırır ve sonucunu değişkenlere yazar. Doküman kuralları verir: sorgu **tam olarak bir satır** döndürmelidir; her kolon, kolon adıyla aynı adlı bir değişkene yazılır; verilen önek adların başına eklenir. NULL bir değer değişkeni tanımsız bırakır. Sorgu başarısız olur ya da bir satırdan farklı sayıda satır döndürürse hiçbir değişken değişmez.
+
+<Komut id="psql.5/gset" title="\gset sac_, ROW_COUNT, ERROR ve SQLSTATE" caption="Sorgu sonucu sac_adet ve sac_ciro değişkenlerine yazıldı. UPDATE'ten sonra ROW_COUNT 2, sıfıra bölmeden sonra SQLSTATE 22012." />
+
+## \if: koşullu komutlar
+
+`\if`, `\elif`, `\else` ve `\endif` iç içe geçebilen koşul blokları kurar. Koşul, bir doğru/yanlış değeri olarak okunur: `true`, `false`, `1`, `0`, `on`, `off`, `yes`, `no` ve bunların büyük/küçük harf duyarsız kısaltmaları. Doğru/yanlış olarak okunamayan bir değer uyarı verir ve yanlış sayılır. `\if`'in kendisi bir karşılaştırma yapmaz; karşılaştırmayı SQL'e yaptırıp sonucu `\gset` ile almak yaygın yoldur. `:{?ad}` ise bir değişkenin tanımlı olup olmadığını verir:
+
+<Komut id="psql.5/if" title="\gset ile \if" />
+
+Doküman, atlanan satırlardaki sorguların sunucuya gönderilmediğini ve bir koşul bloğunun bütün komutlarının **aynı dosyada** olması gerektiğini söyler.
+
+## \gexec: sorgunun ürettiği SQL'i çalıştırmak
+
+`\gexec`, bir sorgunun sonucundaki her değeri ayrı bir SQL komutu olarak çalıştırır: satır sırasıyla, bir satırda birden çok kolon varsa soldan sağa; NULL değerler atlanır. Katalogdan komut üretmenin en kısa yoludur; dokümandaki örnek de bir tablonun her kolonuna indeks oluşturmaktır:
+
+<Komut id="psql.5/gexec" title="format('CREATE INDEX ON ... (%I)') \gexec" caption="Sorgu iki CREATE INDEX metni üretti; \gexec ikisini de çalıştırdı." />
+
+Üretilen komutlar sunucuya olduğu gibi gönderilir; meta-komut ya da psql değişkeni içeremez. Bir komut hata verirse, `ON_ERROR_STOP` ayarlı değilse diğerleri çalışmaya devam eder. Adları `format('%I')` ile tırnaklamak, `:"ad"` ile aynı nedenle önemlidir.
+
+## Akılda kalsın
+
+<Ozet>
+- `\set ad değer` ya da `-v ad=değer` ile tanımla, `:ad` ile kullan. psql değişkenleri SQL'in `SET`'iyle ilgisizdir ve adları büyük/küçük harfe duyarlıdır.
+- Değerler için `:'ad'`, tablo ve kolon adları için `:"ad"`. Tırnaksız `:ad` değeri olduğu gibi yapıştırır ve dışarıdan gelen değerlerde SQL injection'a açıktır.
+- Tırnak içindeki `':ad'` yerleştirilmez.
+- `\gset` tek satırlık bir sonucu değişkenlere yazar; `ROW_COUNT`, `ERROR` ve `SQLSTATE` son sorgunun sonucunu söyler.
+- `\if` yalnızca doğru/yanlış değeri okur; karşılaştırmayı SQL'e yaptır, sonucu `\gset` ile al.
+- `\gexec` sorgunun ürettiği her metni bir SQL komutu olarak çalıştırır; adları `format('%I')` ile tırnakla.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"psql'de bir değeri bir değişkene koyup sorguda nasıl kullanırım?"**
+
+"\set musteri Can ya da komut satırında -v musteri=Can ile tanımlarım. Sorguda değer olarak kullanırken :'musteri' yazarım; psql değeri tırnaklı bir metin olarak yerleştirir: WHERE musteri = 'Can'. Bir tablo adı için :\"tablo\" kullanırım. Tırnaksız :musteri değeri olduğu gibi yapıştırır; metin değerlerde hata verir ya da güvenlik açığı yaratır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir bakım betiği yalnızca belirli bir koşul sağlanıyorsa bir adımı çalıştırmalı. psql ile nasıl yazarsın?"**
+
+"Koşulu bir SQL sorgusuyla hesaplar, sonucu \gset ile bir değişkene alırım; örneğin SELECT count(*) > 1000 AS buyuk FROM tablo \gset. Sonra \if :buyuk ... \else ... \endif bloğu yazarım. \if karşılaştırma yapmaz, sadece true/false, on/off, 1/0 gibi değerleri okur; bu yüzden karşılaştırmayı SQL'e bırakırım. Bloğun tamamı aynı dosyada olmalı ve atlanan dallardaki sorgular sunucuya gitmez. Sunucu sürümüne göre farklı komut çalıştırmak için de SERVER_VERSION_NUM değişkenini aynı şekilde kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip, CI'da çalışan psql betiklerine ortam ve şema adlarını -v ile veriyor. Neleri kontrol edersin?"**
+
+"İlk olarak yerleştirme biçimi: değerler :'ad', şema ve tablo adları :\"ad\" ile kullanılmalı. Tırnaksız :ad, dokümanın uyardığı gibi değeri olduğu gibi kopyalar; değerde tırnak ya da ters eğik çizgi varsa sorgu bozulur ya da başka bir komut çalışır. CI'da bu değerler bir dal adından ya da bir parametreden geliyorsa bu gerçek bir injection riskidir. İkincisi, \gexec ile komut üretiliyorsa adların format('%I') ile tırnaklandığına bakarım. Üçüncüsü, betik -X ile çalışmalı ki kişisel .psqlrc değişkenleri etkilemesin, ve -v ON_ERROR_STOP=1 ile ilk hatada dursun. Son olarak, gerekli değişkenlerin verilip verilmediğini betiğin başında `\if :{?sema}` ile kontrol eder, verilmemişse anlamlı bir mesajla çıkmasını sağlarım."
+</Mulakat>
+
+<Kaynak page="app-psql.html" label="psql" />
+
+<Gezinti id="psql.5" />

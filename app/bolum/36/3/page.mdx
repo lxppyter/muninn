@@ -1,0 +1,82 @@
+export const metadata = {
+  title: "36.3 Kullanıcı Tanımlı Fonksiyonlar",
+  description: "PostgreSQL'de dört tür fonksiyon: SQL, prosedürel dil (PL/pgSQL), internal ve C. Aynı işi yapan bir SQL ve bir PL/pgSQL fonksiyonu, küme döndüren bir fonksiyon ve pg_proc'ta fonksiyonların dillere göre dağılımı; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="36.3"
+  lead="Veritabanına kendi fonksiyonunu ekleyebilirsin. Bir kez yazılır, sonra her sorguda yerleşik bir fonksiyon gibi çağrılır. Bu bölüm, PostgreSQL'in hangi tür fonksiyonları tanıdığını ve hangisiyle başlamanın en kolay olduğunu gösterir."
+/>
+
+<Senaryo>
+**Cüzdan** uygulamasında aynı sorgu her yerde tekrar ediyor: "Şu hesabın bakiyesi ne?" Mobil uygulama, raporlar ve destek ekibi aynı `SELECT`'i ayrı ayrı yazıyor. Bu işi bir kez fonksiyon olarak yazıp herkesin onu çağırması isteniyor.
+</Senaryo>
+
+<Sql id="36.3/kurulum" title="Hesaplar" />
+
+## Dört tür fonksiyon
+
+PostgreSQL dört tür fonksiyon tanır:
+
+| Tür | Gövdesi ne ile yazılır | Ayrıntı |
+|---|---|---|
+| **SQL fonksiyonu** | Bir ya da birkaç SQL komutu | 36.5 |
+| **Prosedürel dil fonksiyonu** | PL/pgSQL gibi bir dil: değişkenler, `IF`, döngüler | 41 |
+| **Internal fonksiyon** | Sunucunun içine C ile derlenmiş | Yerleşik fonksiyonların çoğu |
+| **C fonksiyonu** | Ayrı derlenmiş bir C kütüphanesi | Eklentiler |
+
+İlk ikisini sen yazarsın. Aynı işi iki dille yazalım:
+
+<Sql id="36.3/iki-dil" title="Bir SQL, bir PL/pgSQL fonksiyonu" caption="İki fonksiyon da aynı biçimde çağrılıyor ve aynı sonucu veriyor." />
+
+Çağıran taraf fonksiyonun hangi dille yazıldığını bilmez, bilmesine de gerek yoktur. Fark gövdededir: SQL fonksiyonu yalnızca SQL komutlarından oluşur. PL/pgSQL fonksiyonunda ise değişken, koşul ve döngü kullanılabilir. Doküman, SQL fonksiyonlarının tanımlaması en kolay tür olduğunu söyler; bu yüzden anlatıma onlarla başlar.
+
+## Fonksiyon bir tablo da döndürebilir
+
+Her tür fonksiyon temel tipler (`int`, `text`…) ya da bileşik tipler (bir tablonun satırı gibi) alıp döndürebilir. Tek bir değer yerine bir **küme**, yani birden çok satır da döndürebilir:
+
+<Sql id="36.3/kume" title="RETURNS SETOF hesaplar" caption="Fonksiyon FROM'da bir tablo gibi kullanıldı." />
+
+## Sunucudaki fonksiyonlar hangi dille yazılmış?
+
+Her fonksiyon `pg_proc` kataloğunda bir satırdır. `prolang` kolonu, fonksiyonun dilini gösterir:
+
+<Sql id="36.3/dort-tur" title="pg_proc'ta dillere göre fonksiyon sayısı" caption="Yeni kurulmuş bir veritabanı; plpgsql satırındaki tek fonksiyon, az önce yazdığımız bakiye_plpgsql." />
+
+Yerleşik fonksiyonların neredeyse hepsi **internal**: sunucunun içine derlenmişler. **sql** satırında, PostgreSQL'in kendisinin SQL ile tanımladığı birkaç düzine fonksiyon ve bizim yazdıklarımız var. **c** satırındakiler ayrı kütüphanelerden yüklenen fonksiyonlardır.
+
+<Tuzak>
+**Fonksiyonun dilini sırf alışkanlıktan seçme.** Tek bir sorgudan oluşan bir işi PL/pgSQL ile yazmak gereksiz bir katman ekler. Değişken, koşul, döngü ya da hata yakalama gerekmiyorsa SQL fonksiyonu yeterlidir. Hangi işin hangi dile uygun olduğunu 36.5 ve 41. bölüm gösteriyor.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- PostgreSQL'de dört tür fonksiyon vardır: SQL, prosedürel dil (PL/pgSQL), internal ve C. İlk ikisini veritabanı geliştiricisi yazar.
+- Çağıran için fark yoktur: SQL ve PL/pgSQL fonksiyonu aynı biçimde çağrılır. Fark yalnızca gövdenin ne ile yazıldığıdır.
+- Tek sorguluk iş için SQL fonksiyonu yeterlidir. Değişken, koşul, döngü ya da hata yakalama gerekiyorsa PL/pgSQL'e geç.
+- Bir fonksiyon tek bir değer, bir satır ya da `SETOF` ile birçok satır döndürebilir. Birçok satır döndüren fonksiyon `FROM`'da tablo gibi kullanılır.
+- Her fonksiyon `pg_proc`'ta bir satırdır. Dili `prolang`'ten, `pg_language` ile birleştirerek görülür.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PostgreSQL'de hangi tür fonksiyonlar yazılabilir?"**
+
+"Doküman dört tür sayar: gövdesi SQL komutlarından oluşan SQL fonksiyonları, PL/pgSQL gibi bir prosedürel dille yazılanlar, sunucunun içine derlenmiş internal fonksiyonlar ve ayrı bir kütüphaneden yüklenen C fonksiyonları. Uygulama geliştirirken genellikle ilk ikisini yazarız: tek sorguluk işler için SQL, değişken, koşul ve döngü gerekiyorsa PL/pgSQL."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir veritabanında hangi kullanıcı fonksiyonlarının olduğunu ve hangi dille yazıldıklarını nasıl listelersin?"**
+
+"`pg_proc`'u `pg_language` ile `prolang` üzerinden birleştiririm. Yerleşik fonksiyonları ayırmak için `pg_namespace` ile birleştirip `pg_catalog` ve `information_schema` şemalarını dışarıda bırakırım. psql'de `\df` aynı listeyi verir, `\df+` dili de gösterir; bir fonksiyonun gövdesini `\sf` yazdırır. Bu sayede örneğin hangi fonksiyonların PL/pgSQL ile yazıldığını, hangilerinin bir eklentiden geldiğini görürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"İş mantığını veritabanı fonksiyonlarına koymanın artıları ve eksileri neler?"**
+
+"Artıları: veri veritabanından çıkmadan işlenir, ağ gidiş gelişi azalır; kural tek bir yerde durur ve her uygulama aynı kuralı kullanır; fonksiyonla yetki verilebilir, tabloya doğrudan erişim gerekmez. Eksileri: kod sürüm kontrolüne ve test sürecine ayrıca alınmalıdır; dağıtım, veritabanı göçleriyle birlikte yönetilir; hata ayıklama ve izleme uygulama koduna göre zordur; ağır iş mantığı veritabanı sunucusunun CPU'sunu kullanır, ölçeklemesi uygulama sunucusundan zordur. Bu yüzden veri bütünlüğüne yakın, set tabanlı işleri veritabanında; dış servis çağıran ya da çok değişen iş akışlarını uygulamada tutarım."
+</Mulakat>
+
+<Kaynak page="xfunc.html" label="36.3 User-Defined Functions" />
+
+<Gezinti id="36.3" />

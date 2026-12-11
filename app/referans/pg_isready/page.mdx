@@ -1,0 +1,86 @@
+export const metadata = {
+  title: "pg_isready",
+  description: "Sunucu bağlantı kabul ediyor mu? pg_isready'nin çıkış kodları 0, 1, 2 ve 3 gerçek durumlarla: açık sunucu, sorgu kabul etmeyen bekleme sunucusu, kapalı sunucu ve geçersiz parametre; yanlış kullanıcı adının log'a düşmesi, -t ve bir dağıtım betiğinde -q ile bekleme döngüsü.",
+};
+
+<Baslik
+  id="pg_isready"
+  lead="Bir dağıtım betiği veritabanı hazır olmadan uygulamayı başlatmamalı; bir izleme aracı sunucunun ayakta olup olmadığını bilmeli. pg_isready bunu sorar ve cevabı çıkış koduyla verir: sorgu çalıştırmaz, parola istemez."
+/>
+
+<Senaryo>
+**Market** zincirinin uygulaması her sabah yeniden başlatılıyor ve bazen veritabanından önce ayağa kalkıp hata veriyor. DBA, dağıtım betiğine sunucu hazır olana kadar bekleyen bir adım ekleyecek.
+</Senaryo>
+
+<Komut id="pg_isready/kur" title="Market kümesi" />
+
+## Çıkış kodları
+
+Doküman dört kod tanımlar:
+
+| Kod | Anlamı |
+|---|---|
+| 0 | Sunucu bağlantıları normal olarak kabul ediyor |
+| 1 | Sunucu bağlantıları reddediyor (örneğin açılış sırasında) |
+| 2 | Bağlantı denemesine cevap yok |
+| 3 | Hiç deneme yapılmadı (örneğin geçersiz parametreler yüzünden) |
+
+Dördünü de gerçek durumlarda görelim:
+
+<Komut id="pg_isready/acik" title="0: açık" />
+
+<Komut id="pg_isready/reddediyor" title="1: sorgu kabul etmeyen bekleme sunucusu" caption="Süreç çalışıyor ve cevap veriyor ama bağlantı kabul etmiyor. Kurtarma ya da açılış sırasında da böyle görünür." />
+
+<Komut id="pg_isready/kapali" title="2: kapalı" caption="-t en fazla kaç saniye bekleneceği; varsayılan 3, 0 sınırsız." />
+
+<Komut id="pg_isready/gecersiz" title="3: geçersiz parametre" />
+
+1 ile 2 arasındaki fark izleme için önemlidir: 1, sunucunun ayakta ama henüz hizmet vermediğini (örneğin uzun bir kurtarma sürüyor) söyler; 2, süreç yok ya da ağ ulaşamıyor demektir. İkisine farklı alarmlar bağlamak, gece gelen bir çağrıda neye bakılacağını hemen gösterir.
+
+<Tuzak>
+**"Kabul ediyor", senin bağlanabileceğin anlamına gelmez.** Doküman şöyle der: sunucunun durumunu öğrenmek için doğru kullanıcı adı, parola ya da veritabanı adı vermek gerekmez; ama yanlış değerler verilirse sunucu **başarısız bir bağlantı denemesini log'a yazar**:
+
+<Komut id="pg_isready/yanlis-kullanici" title="Olmayan kullanıcı ve veritabanı" caption="Cevap 0, ama log'da bir FATAL satırı." />
+
+İki sonucu var. Birincisi, pg_isready'nin 0 dönmesi uygulamanın kullanıcısının, parolasının ya da `pg_hba.conf` kuralının doğru olduğunu göstermez; bunları kontrol etmek için gerçekten bağlanıp bir sorgu çalıştırmak gerekir. İkincisi, saniyede bir yanlış kullanıcıyla soran bir izleme aracı log'u FATAL satırlarıyla doldurur ve gerçek yetkisiz giriş denemelerini gizler. İzleme için var olan bir kullanıcı ve veritabanı ver (`-U`, `-d`).
+</Tuzak>
+
+## Bir betikte beklemek
+
+`-q` mesaj yazmaz; yalnızca çıkış kodu kalır. Bir dağıtım betiğinde sunucu hazır olana kadar beklemek için:
+
+<Komut id="pg_isready/bekle" title="Hazır olana kadar bekle" caption="Döngü en fazla 30 saniye bekledi; sunucu hazır olunca çıktı." />
+
+Döngüye bir üst sınır koy: sunucu hiç açılmazsa betik sonsuza kadar beklemesin, hata versin.
+
+## Akılda kalsın
+
+<Ozet>
+- pg_isready sorgu çalıştırmaz, cevabı çıkış koduyla verir: 0 kabul ediyor, 1 reddediyor, 2 cevap yok, 3 deneme yapılmadı.
+- 1 ve 2 farklı sorunlardır: biri sunucu ayakta ama hazır değil, diğeri sunucu ya da ağ yok.
+- 0, kimlik bilgilerinin doğru olduğu anlamına gelmez.
+- Yanlış kullanıcı ya da veritabanı adı log'a başarısız giriş olarak düşer; izlemede doğru değerler ver.
+- Betiklerde `-q` ve üst sınırı olan bir döngü; `-t` ile cevap bekleme süresi.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"pg_isready ne döndürür?"**
+
+"Bir çıkış kodu: sunucu bağlantıları kabul ediyorsa 0, reddediyorsa 1 (örneğin açılış sırasında), cevap yoksa 2, geçersiz parametreler yüzünden hiç denemediyse 3. Sorgu çalıştırmaz. Dağıtım betiklerinde ve izleme araçlarında sunucunun ayakta olup olmadığını kontrol etmek için kullanırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kubernetes'te PostgreSQL için readiness kontrolü olarak pg_isready yeterli mi?"**
+
+"Sunucunun bağlantı kabul edip etmediğini söyler; bu yüzden liveness ve temel readiness için iyi ve hafiftir. Ama doğru kullanıcıyla bağlanılabildiğini, pg_hba.conf'un izin verdiğini ya da veritabanının sorgu yanıtlayabildiğini kanıtlamaz. Uygulama açısından gerçek hazırlık için uygulamanın kullanıcısıyla bağlanıp basit bir sorgu çalıştıran bir kontrol eklerim. pg_isready'de de var olan bir kullanıcı ve veritabanı veririm; doküman, yanlış değerlerin log'a başarısız bağlantı denemesi olarak yazıldığını söylüyor, birkaç saniyede bir çalışan bir kontrol log'u doldurur. Replikalarda 1 dönmesi, örneğin kurtarma sürüyorsa, normal olabilir; bunu alarm mantığında ayırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir failover sonrası uygulama yeni birincile bağlanmadan önce neyi kontrol etmeli?"**
+
+"pg_isready yalnızca sunucunun bağlantı kabul ettiğini söyler; bir replika da kabul eder. Yeni birincilin gerçekten yazılabilir olduğunu pg_is_in_recovery() false dönerek ya da libpq'nun target_session_attrs=read-write ayarıyla doğrularım; bağlantı dizesinde birden çok host verip target_session_attrs ile doğru sunucuyu libpq'ya seçtiririm. psql'de prompt'a %i eklemek de elle bağlanırken primary ile standby'ı ayırır. Kontrol zincirim şöyle olur: pg_isready ile hızlıca ayakta mı, sonra uygulamanın kullanıcısıyla bağlanıp yazılabilir mi ve uygulamanın ihtiyaç duyduğu bir sorgu çalışıyor mu. Eski birincilin de yazmaları kabul etmediğinden, yani split-brain olmadığından emin olurum."
+</Mulakat>
+
+<Kaynak page="app-pg-isready.html" label="pg_isready" />
+
+<Gezinti id="pg_isready" />

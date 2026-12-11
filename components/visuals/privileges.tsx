@@ -56,7 +56,7 @@ export function PrivilegeMatrix() {
       </div>
       <SqlCode sql={`SET ROLE ${role};\n${sel.sql}`} className="mt-4 rounded border border-rule bg-ground px-3 py-2" />
       {cell.ok ? (
-        <div className="mt-3 rounded border border-tk-string/50 bg-[#8bd5a60d] px-3 py-2 font-mono text-[12px] text-pale">
+        <div className="mt-3 rounded border border-tk-string/50 bg-tk-string/5 px-3 py-2 font-mono text-[12px] text-pale">
           Çalıştı <span className="text-muted">· sonra geri alındı</span>
         </div>
       ) : (

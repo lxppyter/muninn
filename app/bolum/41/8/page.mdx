@@ -1,0 +1,102 @@
+export const metadata = {
+  title: "41.8 PL/pgSQL İşlem Yönetimi",
+  description: "PL/pgSQL prosedürlerinde ve DO bloklarında COMMIT ve ROLLBACK: yeni işlemin kendiliğinden başlaması, arada bir SELECT olunca işlem kontrolünün engellenmesi, EXCEPTION bloğunda COMMIT'in yapılamaması, SAVEPOINT desteklenmemesi, COMMIT AND CHAIN ile izolasyon seviyesini korumak ve cursor döngüsünde COMMIT; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.8"
+  lead="CALL ile çağrılan bir prosedürde ya da bir DO bloğunda işlemi COMMIT ve ROLLBACK ile bitirmek mümkündür. Uzun süren toplu işleri parçalara bölmenin yolu budur (36.4). Ama işlem kontrolü yalnızca belirli koşullarda çalışır ve bir COMMIT, döngünün kilitlerini ve cursor'ını da etkiler."
+/>
+
+<Senaryo>
+**Market**'in gece çalışan stok işi bütün ürünleri dolaşıyor, biten ürünleri kaydediyor ve her ürünü ayrı ayrı commit ediyor. Ekip bu işi bir prosedür olarak yazıyor ve hata yakalama, izolasyon seviyesi ve döngü konusunda sorular soruyor.
+</Senaryo>
+
+<Sql id="41.8/kurulum" title="Stok ve sayım kaydı" />
+
+## COMMIT ve ROLLBACK
+
+Doküman şöyle başlar: CALL ile çağrılan prosedürlerde ve adsız kod bloklarında (DO), işlemler `COMMIT` ve `ROLLBACK` ile bitirilebilir. Bu komutlarla bir işlem bittikten sonra yeni bir işlem **kendiliğinden** başlar; bu yüzden ayrı bir `START TRANSACTION` komutu yoktur. Dokümandaki örneğin aynısı:
+
+<Sql id="41.8/commit-rollback" title="Çiftleri commit, tekleri rollback" caption="Her tur kendi işleminde; tek sayılı turların eklediği satırlar geri alındı." />
+
+PL/pgSQL'deki `BEGIN` ve `END`'in bununla bir ilgisi olmadığını unutma (41.2).
+
+## Ne zaman çalışır?
+
+Doküman koşulu şöyle verir: işlem kontrolü yalnızca en üst düzeyden yapılan CALL ya da DO çağrılarında, veya araya başka bir komut girmeden iç içe yapılan CALL ya da DO çağrılarında mümkündür. `CALL dis → CALL ic` çalışır:
+
+<Sql id="41.8/ic-ice" title="CALL içinde CALL" caption="İç prosedürün COMMIT'i sorunsuz çalıştı." />
+
+Ama araya bir `SELECT` girerse, örneğin prosedür bir fonksiyon çağırıyor ve o fonksiyon prosedürü çağırıyorsa, çalışmaz:
+
+<Sql id="41.8/arada-select" title="CALL → SELECT fonksiyon → CALL" />
+
+Aynı hata, `CALL` açık bir `BEGIN` bloğunun içinden yapıldığında da alınır (36.4).
+
+<Tuzak>
+**EXCEPTION'lı bir bloğun içinde COMMIT yapılamaz.** Doküman nedenini söyler: hata işleyicisi olan bir blok arka planda bir alt işlem (subtransaction) oluşturur; bu yüzden böyle bir bloğun içinde işlem bitirilemez:
+
+<Sql id="41.8/exception-icinde" title="BEGIN ... COMMIT; EXCEPTION ... END" caption="COMMIT hatası EXCEPTION tarafından yakalandı, NOTICE yazıldı ve hata yeniden fırlatıldı." />
+
+Her adımı "hem commit et hem hatasını yakala" diye yazmak istiyorsan, hata yakalayan bloğu COMMIT'in **içine değil yanına** koy: önce iş EXCEPTION'lı iç blokta yapılır, blok bittikten sonra dış blokta COMMIT çalışır.
+
+PL/pgSQL `SAVEPOINT`, `ROLLBACK TO SAVEPOINT` ve `RELEASE SAVEPOINT`'i de desteklemez; doküman bunların yerine hata işleyicili blokların kullanılmasını söyler:
+
+<Sql id="41.8/savepoint" title="DO bloğunda SAVEPOINT" />
+</Tuzak>
+
+## AND CHAIN: aynı özelliklerle devam etmek
+
+Doküman bir noktaya dikkat çeker: yeni işlem, izolasyon seviyesi gibi işlem özelliklerinin **varsayılan** değerleriyle başlar. Bir döngüde commit ederken yeni işlemlerin öncekiyle aynı özelliklerle başlaması isteniyorsa `COMMIT AND CHAIN` ve `ROLLBACK AND CHAIN` kullanılır:
+
+<Sql id="41.8/chain" title="REPEATABLE READ, AND CHAIN, düz COMMIT" caption="AND CHAIN ile ikinci işlem de repeatable read; düz COMMIT'ten sonra üçüncü işlem varsayılana, read committed'a döndü." />
+
+Bir toplu işin her parçası `REPEATABLE READ` ya da `SERIALIZABLE` ile çalışmalıysa, düz `COMMIT` bu ayarı sessizce kaybettirir.
+
+## Cursor döngüsünde COMMIT
+
+Normalde cursor'lar commit anında kapanır (41.7). Doküman şunu söyler: bir döngünün parçası olarak oluşturulan cursor, ilk `COMMIT` ya da `ROLLBACK`'te kendiliğinden **holdable** bir cursor'a, yani işlem bittikten sonra da yaşayan bir cursor'a çevrilir. Bu yüzden şu döngü çalışır:
+
+<Sql id="41.8/imlec-dongusu" title="FOR r IN SELECT ... LOOP ... COMMIT" caption="Stokta biten iki ürün, her biri ayrı işlemde kaydedildi." />
+
+Doküman bunun iki sonucunu da yazar:
+
+- Cursor ilk `COMMIT`'te **tamamen** hesaplanır; satır satır değil. Döngü, sorgunun o anki sonucunu dolaşır; sonradan değişen satırları görmez.
+- Cursor'ın sorgusunun aldığı tablo ve satır kilitleri ilk `COMMIT` ya da `ROLLBACK`'ten sonra **tutulmaz**. `SELECT ... FOR UPDATE` ile kilitlediğin satırlar döngünün geri kalanında korunmaz.
+
+Veri değiştiren bir komutla sürülen döngüde (örneğin `UPDATE ... RETURNING`) ise işlem komutlarına hiç izin verilmez:
+
+<Sql id="41.8/yazan-imlec" title="FOR r IN UPDATE ... RETURNING ... COMMIT" />
+
+## Akılda kalsın
+
+<Ozet>
+- `COMMIT` ve `ROLLBACK` yalnızca prosedürlerde (CALL) ve DO bloklarında kullanılabilir; ardından yeni işlem kendiliğinden başlar.
+- İşlem kontrolü, en üst düzeyden ya da araya başka komut girmeden iç içe CALL/DO çağrılarında çalışır. Arada bir `SELECT` (yani bir fonksiyon) ya da dışarıda açık bir `BEGIN` varsa "invalid transaction termination" alınır.
+- `EXCEPTION`'lı bir bloğun içinde `COMMIT` yapılamaz; PL/pgSQL `SAVEPOINT` de desteklemez. Hata yakalayan bloğu COMMIT'in yanına koy, içine değil.
+- Yeni işlem varsayılan özelliklerle başlar; izolasyon seviyesini korumak için `COMMIT AND CHAIN` kullan.
+- `FOR ... IN SELECT` döngüsünde `COMMIT` çalışır: cursor ilk commit'te tamamen hesaplanır ve kilitleri bırakılır. `UPDATE ... RETURNING` gibi veri değiştiren bir komutla sürülen döngüde `COMMIT` yapılamaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir PL/pgSQL fonksiyonunun içinde COMMIT yapabilir miyim?"**
+
+"Hayır. COMMIT ve ROLLBACK yalnızca CALL ile çağrılan prosedürlerde ve DO bloklarında kullanılabilir. Fonksiyon her zaman onu çağıran sorgunun işleminde çalışır. Bir işi parçalara bölüp her parçayı ayrı kaydetmem gerekiyorsa onu prosedür olarak yazar ve CALL ile, açık bir BEGIN bloğunun dışından çağırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Toplu iş prosedürün her ürünü işleyip COMMIT ediyor. Bir ürün hata verirse yalnızca onu atlamak, diğerlerine devam etmek istiyorsun. Nasıl yazarsın?"**
+
+"Hata yakalayan EXCEPTION bloğu bir alt işlem açtığı için içinde COMMIT yapılamaz; bunu denersem 'cannot commit while a subtransaction is active' hatası alırım. Bu yüzden döngünün her turunda önce ürünün işini EXCEPTION'lı bir iç blokta yaparım; hata olursa iç blok yalnızca kendi değişikliklerini geri alır, ben hatayı bir hata tablosuna yazarım. İç blok bittikten sonra, dış blokta COMMIT çalıştırırım. Böylece her ürün ayrı işlemde kaydedilir, hatalı olanlar atlanır ve kaydı tutulur. Döngü bir SELECT üzerindeyse ilk COMMIT'te cursor tamamen hesaplanır ve kilitleri bırakılır; bunu da hesaba katarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"SERIALIZABLE izolasyonla çalışması gereken bir toplu iş prosedürünü parçalı COMMIT'lerle yazıyorsun. Nelere dikkat edersin?"**
+
+"Birincisi izolasyon seviyesi: COMMIT'ten sonra başlayan yeni işlem varsayılan özelliklerle, yani genellikle read committed ile başlar. Her parçanın SERIALIZABLE kalması için COMMIT AND CHAIN kullanırım ya da her COMMIT'ten sonra SET TRANSACTION ile seviyeyi yeniden ayarlarım; sonucu current_setting('transaction_isolation') ile doğrularım. İkincisi serialization hataları: SERIALIZABLE'da her parça serialization_failure ile geri alınabilir, bu yüzden işi parça bazında yeniden denenebilir yazarım ve hangi parçaların bittiğini bir kayıt tablosunda tutarım. Üçüncüsü döngünün cursor'ı: FOR ... IN SELECT döngüsü ilk COMMIT'te tamamen hesaplanıp holdable olur; döngü o anki görüntüyü dolaşır ve FOR UPDATE kilitleri bırakılır. Yani parçalar arasında başka oturumların aynı satırları değiştirebileceğini varsayar, her parçada satırı yeniden okuyup kontrol ederim. Son olarak prosedürün en üst düzeyden, autocommit açık bir bağlantıdan çağrıldığından emin olurum."
+</Mulakat>
+
+<Kaynak page="plpgsql-transactions.html" label="41.8 Transaction Management" />
+
+<Gezinti id="41.8" />

@@ -1,0 +1,101 @@
+export const metadata = {
+  title: "41.7 PL/pgSQL Cursor'ları",
+  description: "PL/pgSQL'de cursor: sorgunun sonucunu birkaç satır birkaç satır okumak. Argümanlı bağlı cursor, OPEN, FETCH ve FOUND, SCROLL ile geri gitmek ve NO SCROLL hatası, UPDATE ... WHERE CURRENT OF, fonksiyondan cursor döndürüp çağıranın FETCH etmesi ve cursor'ların işlem sonunda kapanması; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="41.7"
+  lead="Cursor, bir sorguyu sarmalar ve sonucunu bir kerede değil, birkaç satır birkaç satır okumanı sağlar. PL/pgSQL'de çoğu zaman ona doğrudan ihtiyaç duymazsın; FOR döngüsü zaten arka planda bir cursor kullanır. Cursor'ı elle kullanmanın iki asıl nedeni vardır: satırlarda ileri geri gezinmek ve büyük bir sonucu, fonksiyonun içinde biriktirmeden çağırana vermek."
+/>
+
+<Senaryo>
+**Mimar** ofisinin proje arşivinde her projenin onlarca paftası var. Bir rapor ekranı paftaları sayfa sayfa göstermek istiyor; bir bakım işi de yalnızca mimari paftaların revizyon numarasını artırmalı.
+</Senaryo>
+
+<Sql id="41.7/kurulum" title="Çizimler" />
+
+## Neden cursor?
+
+Doküman iki neden sayar. Birincisi, çok satırlı bir sonucu bir kerede belleğe almadan, birkaç satır birkaç satır okumak. Ama doküman hemen ekler: PL/pgSQL kullanıcılarının genellikle bunu dert etmesine gerek yoktur, çünkü FOR döngüleri bellek sorunlarını önlemek için arka planda kendiliğinden bir cursor kullanır. İkinci ve daha ilginç neden: bir fonksiyonun oluşturduğu cursor'a bir **referans** döndürmek ve satırları çağıranın okumasını sağlamak.
+
+## Tanımlamak ve açmak
+
+Bütün cursor erişimi `refcursor` tipindeki değişkenlerle yapılır. İki türü vardır:
+
+| Tür | Tanım | Açılış |
+|---|---|---|
+| Bağlı (bound) | `c CURSOR (pr text) FOR SELECT ... WHERE proje = pr;` | `OPEN c('Kule');` |
+| Bağsız (unbound) | `c refcursor;` | `OPEN c FOR SELECT ...;` ya da `OPEN c FOR EXECUTE ...;` |
+
+Bağlı cursor'ın sorgusu tanımlanırken bellidir; argümanları açılırken verilir. Bağsız cursor'a sorgu açılırken verilir; `OPEN ... FOR EXECUTE` ile dinamik bir sorgu da olabilir (41.5'teki `format()` ve `USING` kurallarıyla).
+
+<Sql id="41.7/bagli" title="Argümanlı bağlı cursor, FETCH döngüsü" caption="Satır kalmayınca FETCH hedefe NULL atadı ve FOUND yanlış oldu; döngü EXIT ile bitti." />
+
+`FETCH` bir sonraki satırı hedefe yazar. Satır kalmamışsa hedef NULL olur; satırın gelip gelmediğini `FOUND` söyler. `CLOSE` cursor'ı kapatır; doküman bunun kaynakları işlem bitmeden önce bırakmak ya da değişkeni yeniden açabilmek için kullanıldığını söyler.
+
+## İleri ve geri: SCROLL
+
+`FETCH` bir yön alabilir: `NEXT` (varsayılan), `PRIOR`, `FIRST`, `LAST`, `ABSOLUTE n`, `RELATIVE n`, `FORWARD`, `BACKWARD`. Geriye giden yönler, dokümanın deyişiyle, cursor `SCROLL` ile tanımlanmadıkça muhtemelen başarısız olur:
+
+<Sql id="41.7/scroll" title="SCROLL CURSOR" caption="Sona git, bir geri, iki geri, en başa." />
+
+`NO SCROLL` ile tanımlanan cursor geri gitmeyi açıkça reddeder:
+
+<Sql id="41.7/no-scroll" title="NO SCROLL ve FETCH PRIOR" />
+
+İkisi de yazılmazsa geri gidip gidemeyeceği sorguya bağlıdır. Doküman, volatile fonksiyon içeren sorgularda `NO SCROLL` kullanmanın en iyisi olduğunu söyler. `MOVE`, `FETCH` gibi konum değiştirir ama veri döndürmez.
+
+## Cursor'ın bulunduğu satırı güncellemek
+
+`UPDATE ... WHERE CURRENT OF c` ya da `DELETE ... WHERE CURRENT OF c`, cursor'ın o an bulunduğu satırı değiştirir. Doküman, cursor'ın sorgusunda `FOR UPDATE` kullanmanın en iyisi olduğunu söyler. Bağlı bir cursor, `OPEN` yazmadan `FOR` döngüsüyle de dolaşılabilir; döngü cursor'ı kendisi açar ve bitince kapatır:
+
+<Sql id="41.7/current-of" title="FOR r IN c ... WHERE CURRENT OF c" caption="Kule'nin yalnızca A- paftalarının revizyonu bir arttı." />
+
+## Cursor döndürmek
+
+Bir fonksiyon cursor açıp onun referansını döndürebilir; çağıran satırları `FETCH` ile, istediği kadar okur. Doküman bunun çok büyük sonuçlar için kullanışlı olduğunu söyler. Bir `refcursor` aslında bir **portal**'ın, yani sunucu içindeki açık sorgunun adıdır. Adı çağıran verebilir; değişken NULL ise `OPEN` çakışmayan bir ad üretir:
+
+<Sql id="41.7/dondur" title="Cursor döndüren iki fonksiyon" />
+
+<Sql id="41.7/dondur-kullan" title="Aynı işlemde FETCH" caption="Çağıranın verdiği adla açılan cursor'dan önce 2, sonra kalan satırlar okundu. Adsız açılan cursor'a PostgreSQL kendisi bir ad verdi." />
+
+<Tuzak>
+**Cursor işlem bitince kapanır.** Doküman açıkça söyler: bütün portallar işlem sonunda kendiliğinden kapanır; bu yüzden bir `refcursor` değeri ancak işlem bitene kadar açık bir cursor'ı gösterir. Cursor döndüren fonksiyonu autocommit açık bir bağlantıdan çağırırsan, `SELECT` biter bitmez işlem de biter ve cursor kaybolur:
+
+<Sql id="41.7/kapandi" title="COMMIT'ten sonra FETCH" caption="Fonksiyon cursor'ı açtı ve adını döndürdü; ama COMMIT onu kapattı." />
+
+Cursor döndüren fonksiyonları her zaman açık bir işlemin (`BEGIN ... COMMIT`) içinde çağır ve `FETCH`'leri aynı işlemde yap. Uygulama kütüphanelerinde autocommit'in kapalı olduğundan emin ol. Bir istisna için 41.8'e bak: prosedürde `COMMIT` yapan bir döngünün cursor'ı korunur.
+</Tuzak>
+
+## Akılda kalsın
+
+<Ozet>
+- Sorgunun satırlarını dolaşmak için önce `FOR r IN sorgu LOOP`'u düşün; arka planda zaten bir cursor kullanır. Cursor'ı elle, gezinmek ya da sonucu çağırana vermek için kullan.
+- Bağlı cursor'ın sorgusu tanımda, argümanları `OPEN`'da verilir; bağsız cursor'a sorgu `OPEN ... FOR` ile verilir.
+- `FETCH` satır kalmayınca hedefe NULL atar; döngüyü `EXIT WHEN NOT FOUND` ile bitir.
+- Geri gitmek için `SCROLL` gerekir; `NO SCROLL` geri gitmeyi reddeder. Volatile fonksiyonlu sorgularda `NO SCROLL` kullan.
+- `WHERE CURRENT OF` cursor'ın o anki satırını günceller ya da siler; cursor sorgusunu `FOR UPDATE` ile yaz.
+- Cursor'lar işlem sonunda kapanır. Cursor döndüren bir fonksiyonu açık bir işlemde çağır ve `FETCH`'leri aynı işlemde yap.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"PL/pgSQL'de cursor ne zaman gerekir?"**
+
+"Çoğu zaman gerekmez: bir sorgunun satırlarını dolaşmak için FOR r IN SELECT ... LOOP yeterli, arka planda zaten bir cursor kullanır. Cursor'ı elle kullanmak, satırlar arasında ileri geri gitmem gerektiğinde, cursor'ın bulunduğu satırı WHERE CURRENT OF ile güncellemek istediğimde ya da büyük bir sonucu fonksiyonun içinde biriktirmeden çağırana bir refcursor olarak vermek istediğimde gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Cursor döndüren bir fonksiyonu uygulamadan çağırıyorsun; FETCH'te 'cursor does not exist' hatası alıyorsun. Neden?"**
+
+"Cursor'lar, yani portallar, işlem bittiğinde kendiliğinden kapanır. Uygulama büyük ihtimalle autocommit açık çalışıyor: fonksiyonu çağıran SELECT tek başına bir işlem olarak commit ediliyor ve cursor onunla birlikte kapanıyor; sonraki FETCH artık var olmayan bir cursor'ı arıyor. Çözüm, fonksiyon çağrısını ve FETCH'leri aynı açık işlemin içinde yapmak: BEGIN, SELECT fonksiyon, FETCH, COMMIT. Ayrıca cursor'a çağıran taraf bir ad verirse, FETCH'te hangi adı kullanacağı da belli olur."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Milyonlarca satırı istemciye akıtmak için PL/pgSQL'de RETURN QUERY mi, refcursor mı kullanırsın?"**
+
+"RETURN QUERY ve RETURN NEXT sonucun tamamını fonksiyon dönmeden önce biriktirir; doküman büyük sonuçların diske yazıldığını ama fonksiyonun bütün sonuç üretilene kadar dönmediğini söyler. İstemci ilk satırı ancak sonuncusu üretildikten sonra alır. Refcursor ise fonksiyon yalnızca sorguyu açar ve adını döndürür; istemci satırları FETCH ile, örneğin biner biner çeker ve bellek kullanımı sınırlı kalır. Bunun bedeli, bütün okumanın tek bir açık işlemde yapılması: uzun açık işlem VACUUM'un ölü satırları temizlemesini geciktirir ve bağlantı havuzlarında, özellikle işlem modundaki PgBouncer'da, işlem boyunca bir bağlantıyı tutar. Büyük ihracatlarda ise çoğu zaman en iyisi COPY ya da istemci tarafında sunucu taraflı bir cursor kullanmaktır."
+</Mulakat>
+
+<Kaynak page="plpgsql-cursors.html" label="41.7 Cursors" />
+
+<Gezinti id="41.7" />

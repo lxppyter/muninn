@@ -1,0 +1,100 @@
+export const metadata = {
+  title: "39.2 View'lar",
+  description: "View nedir ve PostgreSQL onu nasıl çalıştırır: depolaması olmayan bir ilişki ve _RETURN adlı bir ON SELECT kuralı. Planlayıcının view'ı sorguya katması, basit view'ların güncellenebilmesi, view'dan eklenen satırın view'dan kaybolması ve WITH CHECK OPTION, güncellenemeyen view'lar ve SELECT * ile tanımlanan view'ın yeni kolonu görmemesi; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="39.2"
+  lead="View, adı olan bir sorgudur. Bir tablo gibi sorgulanır ama veri tutmaz: her kullanımda arkasındaki sorgu çalışır. PostgreSQL view'ları kural sistemiyle (rule system) uygular. Bunun nasıl işlediğini bilmek, view'ların neden yavaşlatmadığını, ne zaman güncellenebildiğini ve hangi durumlarda sürpriz yaptığını anlamanı sağlar."
+/>
+
+<Senaryo>
+**Veteriner** kliniğinde resepsiyon yalnızca köpekleri, kedi bölümü yalnızca kedileri görmek istiyor. Muayene ücretleriyle birlikte hayvan özetleri de raporlarda sürekli tekrarlanan bir sorgu. Bunların her biri için bir view tanımlanıyor.
+</Senaryo>
+
+<Sql id="39.2/kurulum" title="Hayvanlar ve muayeneler" />
+
+## View: depolaması olmayan bir tablo ve bir kural
+
+<Sql id="39.2/view" title="CREATE VIEW kopekler" />
+
+Doküman bir view'ı şöyle tanımlar: depolaması olmayan, boş bir tablo ve onun üzerinde bir `ON SELECT DO INSTEAD` kuralı. Bu kuralın adı geleneksel olarak `_RETURN`'dür. Katalogda tam olarak bu görünür:
+
+<Sql id="39.2/return" title="pg_class ve pg_rewrite" caption="relkind v (view), diskte 0 sayfa; _RETURN kuralı SELECT olayında (ev_type 1) ve INSTEAD." />
+
+Bir sorgu view'ı kullandığında, kural sistemi view'ın adını onun sorgusuyla değiştirir; sonuç, sorguyu alt sorguyla elle yazmışsın gibi olur. Doküman bunun verimsiz görünebileceğini, ama planlayıcının alt sorguyu "yukarı çekerek" tek düzeyli bir sorguya indirdiğini söyler:
+
+<Sql id="39.2/duzlesme" title="View ile JOIN" caption="Planda view yok: view'ın koşulu (tur = 'köpek') ile sorgunun koşulu (sahip = 'Ayşe') aynı Filter satırında birleşti." />
+
+Doküman bunun gücünü şöyle açıklar: planlayıcı her şeyi tek bir sorgu ağacında görür: hangi tabloların taranacağını, aralarındaki ilişkileri, view'ların koşullarını ve asıl sorgunun koşullarını. Planlayıcının bilgisi ne kadar çoksa kararı o kadar iyi olur.
+
+## View'ı güncellemek
+
+Doküman bir view'a INSERT, UPDATE ya da DELETE yapmanın üç yolunu, karmaşıklık sırasıyla sayar:
+
+1. **Kendiliğinden güncellenebilir view:** view yeterince basitse PostgreSQL komutu alttaki tabloya çevirir. Koşulları `CREATE VIEW` sayfasında anlatılır.
+2. **INSTEAD OF trigger'ı** (37.1): ne yapılacağını trigger fonksiyonu belirler.
+3. **INSTEAD kuralı:** komutu tablolara yönelik komutlara yeniden yazan bir kural.
+
+Kurallar önce değerlendirilir; kendiliğinden güncelleme en son denenir. Yani bir view'da kural ya da trigger varsa varsayılan davranışın yerine geçer.
+
+`kopekler` basit bir view: tek tablo, yalnızca kolonlar ve bir `WHERE`. Doğrudan güncellenebilir:
+
+<Sql id="39.2/guncelle" title="UPDATE kopekler" caption="Değişiklik hayvanlar tablosuna yazıldı." />
+
+<Tuzak>
+**Basit bir view'dan, view'ın koşuluna uymayan bir satır eklenebilir.** Köpekleri gösteren view'a bir kedi ekleyelim:
+
+<Sql id="39.2/kayan-satir" title="kopekler view'ına bir kedi" caption="INSERT başarılı oldu. Satır tabloda var, ama onu ekleyen view'da yok." />
+
+Hata yok; satır view'ın koşulunun dışında kaldığı için, onu ekleyen kişi bir daha göremez. Bunu engellemek için view `WITH CHECK OPTION` ile tanımlanır. O zaman view'dan eklenen ya da güncellenen her satırın view'ın koşuluna uyması gerekir:
+
+<Sql id="39.2/check-option" title="WITH CHECK OPTION" caption="Kediyi köpeğe çeviren UPDATE reddedildi." />
+
+Bir kullanıcıya yalnızca belirli satırları gösteren ve yazma izni de veren view'lar her zaman `WITH CHECK OPTION` ile tanımlanmalıdır.
+</Tuzak>
+
+GROUP BY, aggregate, birden çok tablo gibi öğeler içeren bir view kendiliğinden güncellenemez. PostgreSQL nedenini ve çözümü de söyler:
+
+<Sql id="39.2/guncellenemez" title="GROUP BY'lı view'a UPDATE" />
+
+Ne kural ne trigger varsa ve komut kendiliğinden yeniden yazılamıyorsa, doküman hata verileceğini söyler; çünkü yürütücü bir view'ı olduğu gibi güncelleyemez.
+
+## SELECT * ile tanımlanan view
+
+<Sql id="39.2/yildiz" title="Tabloya kolon eklendi, view görmüyor" caption="Tabloda artık dogum kolonu var, ama view'ın tanımı hâlâ dört kolonu sayıyor." />
+
+View tanımındaki `*`, view **oluşturulurken** o anki kolonlara açılır ve tanım böyle saklanır. Tabloya sonradan eklenen kolonlar view'a kendiliğinden girmez; view'ı `CREATE OR REPLACE VIEW` ile yeniden tanımlamak gerekir. Bu yüzden view tanımlarında kolonları açıkça yazmak daha iyidir: tanım ne döndürdüğünü belli eder.
+
+## Akılda kalsın
+
+<Ozet>
+- View veri tutmaz: depolaması olmayan bir ilişki ve `_RETURN` adlı bir `ON SELECT DO INSTEAD` kuralıdır. Her kullanımda arkasındaki sorgu çalışır.
+- Planlayıcı view'ı sorgunun içine katar; view'ın koşulları ile sorgunun koşulları birlikte planlanır. Basit bir view, sorgunun elle yazılmış hâlinden farklı çalışmaz.
+- Tek tabloya dayanan basit view'lar kendiliğinden güncellenebilir. GROUP BY, aggregate gibi öğeler içerenler için INSTEAD OF trigger'ı gerekir.
+- Güncellenebilir bir view'dan, view'ın koşuluna uymayan satır eklenebilir ve bu satır view'dan kaybolur. Satır kısıtlayan, yazılabilir view'ları `WITH CHECK OPTION` ile tanımla.
+- View'daki `SELECT *` oluşturma anında kolon listesine açılır; tabloya eklenen kolonlar view'a girmez. View'larda kolonları açıkça yaz.
+- Bir view'da hem kural hem INSTEAD OF trigger'ı varsa önce kurallar değerlendirilir; trigger hiç çalışmayabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"View nedir, veri saklar mı?"**
+
+"View adı olan bir sorgudur ve tablo gibi sorgulanır. Veri saklamaz; her kullanıldığında arkasındaki sorgu çalışır. PostgreSQL'de bir view, depolaması olmayan bir ilişki ve _RETURN adlı bir ON SELECT kuralı olarak tutulur. Veriyi saklayan türü materialized view'dır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir kullanıcıya yalnızca kendi şubesinin satırlarını gösteren ve yazma izni veren bir view tasarlıyorsun. Nelere dikkat edersin?"**
+
+"View'ı WHERE sube = ... koşuluyla tanımlar ve kullanıcıya tabloya değil yalnızca view'a yetki veririm. Basit, tek tablolu bir view kendiliğinden güncellenebilir; ama koşula uymayan bir satır da eklenebilir, yani kullanıcı başka şubeye satır yazabilir ve o satırı bir daha göremez. Bunu WITH CHECK OPTION ile engellerim. View tanımında SELECT * yerine kolonları açıkça yazarım; böylece tabloya eklenen hassas bir kolon kendiliğinden görünmez. Daha katı bir ayrım gerekiyorsa satır düzeyi güvenliği (5.10) değerlendiririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip arkadaşın 'view'lar yavaştır, sorguyu doğrudan yazalım' diyor. Ne dersin?"**
+
+"Basit view'lar için bu doğru değil. Kural sistemi view'ın adını onun sorgusuyla değiştirir ve planlayıcı bu alt sorguyu ana sorgunun içine çeker; plan, sorguyu elle yazmakla aynı olur. EXPLAIN'de view'ın hiç görünmediğini, koşulların birleştiğini gösterebilirim. Sorun çıkabilecek durumlar başka: GROUP BY, DISTINCT, LIMIT ya da pencere fonksiyonu içeren view'lar içeri çekilemeyebilir ve dışarıdaki koşul her zaman içeri itilemez; view'ları iç içe çok katmanlı kurmak planı okumayı zorlaştırır; view gerekenden fazla tabloyu birleştiriyorsa her sorgu o maliyeti öder. Bu yüzden view'ları ayrı ayrı değil, kullanıldıkları sorgularla EXPLAIN ederek değerlendiririm. Sonuç tekrar tekrar aynı ve pahalıysa materialized view'ı düşünürüm."
+</Mulakat>
+
+<Kaynak page="rules-views.html" label="39.2 Views and the Rule System" />
+
+<Gezinti id="39.2" />

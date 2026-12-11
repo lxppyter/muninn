@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "36.4 Kullanıcı Tanımlı Prosedürler",
+  description: "CREATE PROCEDURE ve CALL: değer döndürmeyen ama OUT parametreyle veri verebilen rutinler, prosedür içinde COMMIT ile her adımı ayrı işlemde kaydetmek, açık bir işlem bloğunda ve fonksiyonda COMMIT'in hata vermesi, ALTER ROUTINE ve DROP ROUTINE; hepsi gerçek bir sunucuda.",
+};
+
+<Baslik
+  id="36.4"
+  lead="Prosedür, fonksiyona çok benzer. Farkı şudur: bir sorgunun içinde değil, tek başına CALL ile çağrılır ve çalışırken işlemi kaydedebilir (COMMIT) ya da geri alabilir. Uzun süren toplu işler için fonksiyonun yapamadığı budur."
+/>
+
+<Senaryo>
+**Cüzdan**'da her ay sonu bütün hesaplardan aylık hesap ücreti kesiliyor. Hesap sayısı milyonlarca. İş tek bir işlem olarak çalışırsa, sondaki bir hata baştaki bütün kesintileri geri alır ve işlem süresince kilitler tutulur. Ekip her hesabı ayrı kaydeden bir prosedür istiyor.
+</Senaryo>
+
+<Sql id="36.4/kurulum" title="Hesaplar" />
+
+## Fonksiyondan farkları
+
+Doküman, prosedürü fonksiyondan ayıran noktaları şöyle sayar:
+
+- **CREATE PROCEDURE** ile tanımlanır, `CREATE FUNCTION` ile değil.
+- **Değer döndürmez**; bu yüzden `RETURNS` yazılmaz. Çağırana veri vermek isterse bunu **OUT parametreleriyle** yapar.
+- Fonksiyon bir sorgunun ya da DML komutunun parçası olarak çağrılır. Prosedür **tek başına, CALL ile** çağrılır.
+- Prosedür çalışırken işlemi **kaydedebilir ya da geri alabilir**; ardından otomatik olarak yeni bir işlem başlar. Bunun şartı, `CALL`'ın açık bir işlem bloğunun içinde olmamasıdır. Fonksiyon bunu yapamaz.
+- `STRICT` gibi fonksiyon özellikleri prosedürlere uygulanmaz.
+
+Bunların dışında, fonksiyon tanımlamakla ilgili her şey prosedürler için de geçerlidir.
+
+## CALL ve OUT parametresi
+
+Para transferi bir prosedür olsun. Gönderenin yeni bakiyesini bir OUT parametresiyle geri versin:
+
+<Sql id="36.4/transfer" title="CREATE PROCEDURE ve CALL" caption="OUT parametresinin yerine NULL yazıldı; sonuç, parametrenin adıyla bir satır olarak geldi." />
+
+Fonksiyonda OUT parametreleri çağrıda yazılmaz. Prosedürde ise **CALL'a yazılmaları gerekir**. Doküman, bu yere `NULL` yazmanın alışılmış yol olduğunu söyler; oraya yazılan değer zaten kullanılmaz.
+
+Prosedürü `SELECT` ile çağırmaya çalışmak işe yaramaz. PostgreSQL ne yapılması gerektiğini de söyler:
+
+<Sql id="36.4/select-ile" title="Prosedürü SELECT ile çağırmak" />
+
+## Her adımı ayrı kaydetmek
+
+Ay sonu ücretini kesen prosedür, her hesaptan sonra `COMMIT` yapıyor. Böyle bir prosedür PL/pgSQL ile yazılır. SQL ile yazılan fonksiyon ve prosedürlerde `COMMIT` gibi işlem kontrol komutları kullanılamaz (36.5):
+
+<Sql id="36.4/aylik" title="aylik_ucret: her hesaptan sonra COMMIT" />
+
+<Sql id="36.4/aylik-cagir" title="CALL aylik_ucret(5)" caption="Bakiyesi ücrete yetmeyen bir hesap WHERE koşulu yüzünden atlanırdı; burada üçünün de bakiyesi yetiyor. Her hesap ayrı bir işlemde kaydedildi." />
+
+Prosedür yarıda kesilseydi, o ana kadar kaydedilmiş hesaplar kaydedilmiş olarak kalırdı. Tek büyük işlemin aksine, işlem kısa sürer ve kilitler her `COMMIT`'te bırakılır. Bunun bedeli, işin artık bölünmez olmamasıdır: yarıda kalan bir iş, kaldığı yerden devam edebilecek şekilde yazılmalıdır (41.8).
+
+<Tuzak>
+**Prosedürdeki COMMIT, CALL açık bir işlemin içindeyse hata verir.** Aynı prosedürü `BEGIN` ile başlatılmış bir işlemin içinden çağıralım:
+
+<Sql id="36.4/blok-icinde" title="BEGIN; CALL aylik_ucret(5);" caption="Dışarıdaki işlem, prosedürün kendi kendine COMMIT yapmasına izin vermez." />
+
+Bazı uygulama kütüphaneleri ve araçlar her komutu kendiliğinden bir işlemin içinde gönderir (autocommit kapalı). Böyle bir bağlantıdan çağrılan prosedür aynı hatayı verir. Toplu iş prosedürlerini autocommit açık bir bağlantıdan çağır.
+
+Fonksiyonlar ise hiçbir koşulda `COMMIT` yapamaz:
+
+<Sql id="36.4/fonksiyon-commit" title="Fonksiyon içinde COMMIT" caption="Fonksiyon oluşturuldu ama çağrıldığında hata verdi." />
+</Tuzak>
+
+## Rutin: fonksiyon ya da prosedür
+
+Doküman fonksiyon ve prosedürlerin ikisine birlikte **rutin** (routine) der. `ALTER ROUTINE` ve `DROP ROUTINE` ikisinde de çalışır; `CREATE ROUTINE` diye bir komut ise yoktur. `pg_proc`'taki `prokind` kolonu hangisi olduğunu söyler: `f` fonksiyon, `p` prosedür.
+
+<Sql id="36.4/routine" title="prokind, ALTER ROUTINE, DROP ROUTINE" caption="ALTER ROUTINE prosedürün adını değiştirdi, DROP ROUTINE bir fonksiyonu sildi." />
+
+## Akılda kalsın
+
+<Ozet>
+- Prosedür `CREATE PROCEDURE` ile tanımlanır, `CALL` ile tek başına çağrılır, değer döndürmez. Veri vermesi gerekiyorsa OUT parametresi kullanır; CALL'da bu parametrenin yerine `NULL` yazılır.
+- Prosedürü kullanmanın asıl nedeni işlem kontrolüdür: PL/pgSQL prosedürü içinde `COMMIT` ve `ROLLBACK` yapılabilir. Fonksiyon bunu hiçbir koşulda yapamaz.
+- Prosedürdeki `COMMIT`, `CALL` açık bir işlemin içindeyse "invalid transaction termination" hatası verir. Toplu iş prosedürlerini autocommit açık bir bağlantıdan çağır.
+- Adım adım `COMMIT` eden bir iş bölünmez değildir. Yarıda kalırsa kaldığı yerden devam edebilecek şekilde yaz.
+- Fonksiyon ve prosedür birlikte "rutin"dir. `ALTER ROUTINE` ve `DROP ROUTINE` ikisinde de çalışır. Hangisi olduğunu `pg_proc.prokind` söyler.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Fonksiyon ile prosedür arasındaki fark nedir?"**
+
+"Fonksiyon bir değer döndürür ve bir sorgunun içinde, örneğin SELECT'te çağrılır. Prosedür değer döndürmez, RETURNS yazılmaz; CALL ile tek başına çağrılır, veri vermesi gerekirse OUT parametresi kullanır. En önemli fark işlem kontrolüdür: prosedür çalışırken COMMIT ya da ROLLBACK yapabilir, fonksiyon yapamaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir toplu iş prosedürü test ortamında çalışıyor ama uygulamadan çağrılınca 'invalid transaction termination' hatası veriyor. Neden?"**
+
+"Prosedürün içindeki COMMIT, ancak CALL açık bir işlem bloğunun içinde değilse çalışır. Testte psql'den autocommit açıkken çağrılmış. Uygulamanın kullandığı kütüphane ise büyük ihtimalle autocommit kapalı çalışıyor, yani her komutu bir BEGIN'in içinde gönderiyor. Bu durumda dışarıdaki işlem prosedürün kendi COMMIT'ine izin vermez. Çözüm, prosedürü autocommit açık bir bağlantıdan ya da önce bekleyen işlemi bitirip tek başına çağırmaktır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Milyonlarca satırı güncelleyen bir ay sonu işini tek bir UPDATE ile mi, adım adım COMMIT eden bir prosedürle mi yaparsın?"**
+
+"Tek UPDATE bölünmezdir: ya hepsi olur ya hiçbiri. Ama uzun süren tek bir işlem satır kilitlerini sonuna kadar tutar, VACUUM'un ölü satırları temizlemesini geciktirir ve bir hata bütün işi geri alır. Adım adım COMMIT eden bir prosedür işlemleri kısa tutar, kilitleri her adımda bırakır ve yarıda kalırsa yapılan iş kaybolmaz. Bunun bedeli bölünmezliğin kaybıdır. Bu yüzden işi tekrar çalıştırılabilir yazarım: hangi hesabın işlendiğini bir kayıt tablosunda tutar ya da koşulla zaten işlenmiş satırları atlarım. Her satırda değil, örneğin bin satırlık gruplar halinde COMMIT ederim; her COMMIT'in bir maliyeti var. Prosedürü autocommit açık bir bağlantıdan çağırırım."
+</Mulakat>
+
+<Kaynak page="xproc.html" label="36.4 User-Defined Procedures" />
+
+<Gezinti id="36.4" />
