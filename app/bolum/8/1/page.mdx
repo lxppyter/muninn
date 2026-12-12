@@ -43,7 +43,7 @@ Tam sayı tipleri aralıklarının dışına çıkan bir sonucu kabul etmez:
 **Tam sayı bölmesi sessizce küsuratı atar.** Hata vermez; yanlış sonuç verir. `SELECT basarili / toplam * 100` gibi bir oran hesabı, iki kolon da integer ise her zaman 0 ya da 100 çıkar. Oranlarda bölmeden önce birini dönüştür: `basarili::numeric / toplam * 100`.
 </Tuzak>
 
-Otomatik artan kimlikler için `smallserial`, `serial` ve `bigserial` kısa yolları var. Bunlar gerçek tipler değildir: bir dizi (sequence) ve varsayılan değer oluşturan kısaltmalardır. Yeni tablolarda bunların yerine SQL standardındaki `GENERATED ... AS IDENTITY` kullanılır (5.3).
+Otomatik artan kimlikler için `smallserial`, `serial` ve `bigserial` kısa yolları var. Bunlar gerçek tipler değildir: bir dizi (sequence) ve varsayılan değer oluşturan kısaltmalardır. Aynı işin SQL standardındaki yolu `GENERATED ... AS IDENTITY`'dir; farkları 5.3'te.
 
 ## numeric: kesin ondalık sayılar
 
@@ -78,13 +78,25 @@ Kayan noktalı tipler ölçümler için uygundur: sıcaklık, oran, koordinat, b
 - Tam sayı aralığı aşılınca hata verir. İki tam sayının bölümü tam sayıdır.
 - Para ve kesinlik gereken her şey için `numeric(p,s)`. Ondalıklar yuvarlanır, sığmayan tam kısım hata verir.
 - `real` ve `double precision` yaklaşık değer tutar. Ölçümler için uygundur, para için asla.
-- `serial` gerçek bir tip değil, bir kısaltmadır; yeni tablolarda identity kullan.
+- `serial` gerçek bir tip değil, bir kısaltmadır; standart yol identity (5.3).
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Para tutarlarını hangi tipte saklarsın? Neden float değil?"**
 
 "numeric(p,s) ile, örneğin numeric(12,2). float ve double precision değerleri ikili tabanda yaklaşık saklar; 0,1 gibi değerler tam yazılamaz ve toplamalarda kuruş farkları birikir. Örneğin 0,1'i on kez toplayınca double precision 0,9999999999999999 verir. numeric ondalık değeri tam saklar ve yuvarlamayı benim belirlediğim ölçekte yapar. Biraz daha yavaştır ama para için doğruluk hızdan önemlidir. money tipini de kullanmam; çıktısı lc_monetary ayarına bağlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir rapor başarı oranını SELECT basarili / toplam * 100 ile hesaplıyor ve hep 0 ya da 100 çıkıyor. Neden?"**
+
+"İki kolon da integer olduğu için bölme tam sayı bölmesidir ve küsurat sessizce atılır; hata da vermez. basarili toplamdan küçükse sonuç 0, eşitse 1 olur, 100 ile çarpınca da 0 ya da 100 çıkar. Bölmeden önce birini dönüştürürüm: basarili::numeric / toplam * 100. Sonucu gerekirse round ile istediğim ölçeğe yuvarlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sensör tablosunda değerleri double precision mı numeric mi tutarsın? Neden?"**
+
+"Ölçümler için double precision uygundur: değerler zaten yaklaşıktır, küçük hata kabul edilir ve hesaplar hızlıdır. Ama bu değerler ikili tabanda yaklaşık saklandığı için eşitlik karşılaştırmasına ve toplamaya güvenmem; 0,1'i on kez toplamak tam 1 vermez. Yuvarlama da farklıdır: numeric ,5'i sıfırdan uzağa yuvarlar, kayan noktalı tipler çoğu makinede en yakın çift sayıya. Değer para, adet ya da kesin karşılaştırma gerektiren bir şeyse, örneğin faturalanacak bir tüketimse, numeric kullanırım."
 </Mulakat>
 
 <Kaynak page="datatype-numeric.html" label="8.1 Numeric Types" />

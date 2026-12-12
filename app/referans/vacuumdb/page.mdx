@@ -20,7 +20,7 @@ VACUUM ve ANALYZE'ın ne yaptığı 24. bölümde, REINDEX 24.2'de anlatıldı. 
 
 `-e` vacuumdb'nin sunucuya gönderdiği komutları gösterir. vacuumdb önce hangi tabloları işleyeceğini bulmak için katalog sorguları da gönderir; örnekte yalnızca asıl komutlar bırakıldı:
 
-<Komut id="vacuumdb/echo" title="-z ve -Z, -t ile" caption="-z: VACUUM (ANALYZE). -Z: yalnızca ANALYZE, burada iki sütunla sınırlı." />
+<Komut id="vacuumdb/echo" title="-z ve -Z, -t ile" caption="-z: VACUUM (ANALYZE). -Z: yalnızca ANALYZE, burada iki kolonla sınırlı." />
 
 | Seçenek | SQL karşılığı |
 |---|---|
@@ -31,7 +31,7 @@ VACUUM ve ANALYZE'ın ne yaptığı 24. bölümde, REINDEX 24.2'de anlatıldı. 
 | `-F`, `--freeze` | `VACUUM (FREEZE)` |
 | `-P n` | `VACUUM (PARALLEL n)`: indeksler için paralel işçiler |
 
-Sütun listesi (`-t 'tablo(sütun, ...)'`) yalnızca `-z` ya da `-Z` ile kullanılabilir; doküman, parantezleri kabukta tırnaklamak gerektiğini hatırlatır.
+Kolon listesi (`-t 'tablo(kolon, ...)'`) yalnızca `-z` ya da `-Z` ile kullanılabilir; doküman, parantezleri kabukta tırnaklamak gerektiğini hatırlatır.
 
 ## Neyi işleyecek?
 
@@ -41,7 +41,7 @@ Sütun listesi (`-t 'tablo(sütun, ...)'`) yalnızca `-z` ya da `-Z` ile kullan�
 
 ## İstatistikler: --missing-stats-only ve --analyze-in-stages
 
-`--missing-stats-only`, doküman deyişiyle yalnızca bir sütun, indeks ifadesi ya da genişletilmiş istatistik nesnesi için istatistiği **eksik** olan tabloları analiz eder; `-Z` ya da `--analyze-in-stages` ile birlikte kullanılır:
+`--missing-stats-only`, doküman deyişiyle yalnızca bir kolon, indeks ifadesi ya da genişletilmiş istatistik nesnesi için istatistiği **eksik** olan tabloları analiz eder; `-Z` ya da `--analyze-in-stages` ile birlikte kullanılır:
 
 <Komut id="vacuumdb/eksik" title="--analyze-only --missing-stats-only" caption="konuklar az önce analiz edilmişti, atlandı. odalar hiç analiz edilmemiş; arsiv.eski_konuklar boş olduğu için istatistiği yok." />
 

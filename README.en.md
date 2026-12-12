@@ -25,6 +25,8 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 - **Scenario first.** Every section opens with a real situation: an error, a question, a business request. Five recurring scenarios carry the examples: a bookshop (Sayfa kitapçısı), a wallet app (Cüzdan), a vet clinic (Patili Veteriner), a hotel (Martı Otel) and a courier company (Hızlı Kargo).
 - **Real outputs only.** No result is typed by hand. Every query on the site runs on PostgreSQL 19 and its output, including error messages, is saved and shown as is. Command-line tools (initdb, pg_ctl, psql) are run the same way.
 - **Interactive visuals.** More than 30 visuals (joins, set operations, recursion, time zones, row-level security, partition pruning…) let you change the input and see what PostgreSQL does.
+- **Roadmap.** The [roadmap page](https://lxppyter.github.io/muninn/yol-haritasi/) orders every lesson in the order a DBA learns it, in 13 stages: from SQL to server setup, from backups to monitoring, from performance to replication. Opened lessons are ticked in your browser and "Kaldığın yer" points to the next one. Every lesson also shows its stage. Stages live in `lib/roadmap.ts`; the build fails if a lesson is missing.
+- **Level badges.** Every lesson has a level: Junior (needed from day one), Mid (everyday DBA work and tuning), Senior (internals, high availability, rare but critical topics). The badge shows in the lesson header, the sidebar and search results; levels live in `lib/levels.ts`.
 - **Pitfalls and interview questions.** Each section ends with a common mistake, a short summary and an interview question with a model answer.
 - **Curated where the docs are huge.** From chapter 9 on, sections are chosen by what is used daily and asked in interviews; the menu keeps the documentation's numbering. Installation (chapters 16–17) and Regression Tests (31) are left out.
 
@@ -75,15 +77,15 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 
 The plan follows this order. Like every page on the site, new content is based on the official documentation, and every output is verified by running it on a real PostgreSQL 19 server.
 
-The planned PostgreSQL scope is complete: developer topics, psql, DBA tools and the missing DBA topics (pg_stat_statements, auto_explain, kernel resources, physical storage) are now on the site. Next:
+The planned PostgreSQL scope is complete: developer topics, psql, DBA tools and the missing DBA topics (pg_stat_statements, auto_explain, kernel resources, physical storage) are now on the site. Search, level badges and the roadmap are in too. Next:
 
-1. **Findability:** site search, a level badge on every heading and a learning roadmap built from the site's content.
-2. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL. Widely used PostgreSQL tools (PgBouncer, pgBackRest, Patroni) are under consideration.
+1. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL. Widely used PostgreSQL tools (PgBouncer, pgBackRest, Patroni) are under consideration.
 
 ## Tech stack
 
 - [Next.js 16](https://nextjs.org) with static export: the site is plain HTML, CSS and JS, no server or database at runtime
 - [MDX](https://mdxjs.com) for lesson pages, [Tailwind CSS v4](https://tailwindcss.com) for styling
+- Site search: our own title matcher, which ignores Turkish letters and tolerates typos, plus a [Pagefind](https://pagefind.app) full-text index built at compile time (`Ctrl K`)
 - [node-postgres](https://node-postgres.com) and a local PostgreSQL 19 Docker container to produce the outputs
 
 ## Project structure
@@ -122,6 +124,12 @@ npm run data              # run all examples, build and check visual data
 
 ```bash
 npm run build        # writes the static site to out/
+```
+
+After the build, Pagefind writes the search index to `out/pagefind/`. Full-text search only works on the built site; under `npm run dev` only titles are searched. To try the built site locally:
+
+```bash
+npm run serve:out    # http://localhost:3420/muninn/
 ```
 
 Deploy the `out/` folder to any static host.

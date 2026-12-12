@@ -36,7 +36,7 @@ export function PruningMap() {
   const scannedRows = d.parts.filter((p) => scanned.has(p.name)).reduce((s, p) => s + p.rows, 0);
   const total = d.parts.reduce((s, p) => s + p.rows, 0);
   return (
-    <Frame label="Hangi bölümler taranıyor?" hint="Cüzdan · islem">
+    <Frame label="Hangi bölümler taranıyor?" hint="CÜZDAN · İSLEM">
       <Chips
         label="WHERE"
         items={d.conds.map((x) => ({ id: x.id, label: x.sql || "(yok)" }))}

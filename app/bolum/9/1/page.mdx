@@ -47,10 +47,22 @@ Bilinmeyenleri de istiyorsan `IS NOT TRUE` kullan; false ve NULL için true dön
 - WHERE yalnızca true'yu tutar; "true olmayan her şey" için `IS NOT TRUE`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"WHERE yalnızca hangi satırları tutar?"**
+
+"Koşulun sonucu true olan satırları. Sonucu false ya da NULL olan satırlar elenir. Bu yüzden NULL içeren bir koşul, satırı sessizce sonuçtan çıkarabilir; hata verilmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"NULL AND false ve NULL OR true ne döner? WHERE NOT (a AND b) neden bazı satırları getirmez?"**
 
 "NULL bilinmeyen demek; sonucu bilinmeyen değerin her iki ihtimaline göre düşünürüm. NULL AND false her durumda false, NULL OR true her durumda true; ama NULL AND true ya da NULL OR false bilinmeyen değere bağlı olduğu için NULL. NOT NULL da NULL. WHERE yalnızca true olan satırları tuttuğu için, a AND b'nin NULL olduğu satırlarda NOT (a AND b) de NULL olur ve satır elenir. Bunları da istiyorsam (a AND b) IS NOT TRUE yazarım ya da kolonları baştan NOT NULL tasarlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir raporda 'tamamlanmamış işler' sayısı ile 'tamamlanmış işler' sayısının toplamı toplam iş sayısını tutmuyor. Neye bakarsın?"**
+
+"Koşulda NULL olabilecek bir kolona. WHERE tamamlandi ve WHERE NOT tamamlandi, kolonu NULL olan satırları ikisi de almaz, çünkü NULL'un değili de NULL'dur. Eksik satırları WHERE tamamlandi IS NULL ile sayarım; fark tam bunlardır. Raporda 'tamamlanmamış' sayısını IS NOT TRUE ile alırım. Kalıcı çözüm olarak kolonun bilinmeyen bir durumu gerçekten yoksa onu NOT NULL ve bir varsayılanla tanımlarım."
 </Mulakat>
 
 <Kaynak page="functions-logical.html" label="9.1 Logical Operators" />

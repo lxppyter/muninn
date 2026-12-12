@@ -98,9 +98,9 @@ Parantez, ORDER BY ve LIMIT'i tek bir sorguya uygulamak için de gerekir. Her ş
 **Alışkanlıkla UNION yazmak.** UNION, tekrarları atmak için bütün sonucu sıralar ya da hash'ler. İki tarafın zaten çakışmadığını biliyorsan (iki ayrı ayın kayıtları gibi) ya da tekrarlar sende önemliyse `UNION ALL` yaz: hem daha hızlıdır hem de satır kaybetmez. UNION, aynı müşterinin iki eşit ziyaretini sessizce teke indirir.
 </Tuzak>
 
-<Derin title="Planda küme işlemleri">
-- `UNION ALL` planda bir **Append** düğümüdür: dalların çıktısı arka arkaya verilir. UNION bunun üstüne tekrarları atmak için bir HashAggregate ya da Sort + Unique ekler.
-- INTERSECT ve EXCEPT, **HashSetOp** ya da sıralama gerektiren **SetOp** düğümleriyle yapılır. Her satırın iki taraftaki kopya sayısını sayar ve sonucu bu sayılardan hesaplar; ALL biçimlerindeki min(a, b) ve max(a − b, 0) kuralları buradan gelir.
+<Derin title="Küme işlemleri hakkında üç not">
+- `UNION ALL` dalların çıktısını arka arkaya verir; `UNION` bunun üstüne tekrarları atmak için ek bir iş yapar.
+- ALL biçimlerinin kuralı dokümanda şöyle: bir satır solda m, sağda n kez varsa INTERSECT ALL'da min(m, n), EXCEPT ALL'da max(m − n, 0) kez kalır.
 - `EXCEPT` ile `NOT EXISTS` benzer sorular cevaplar ama aynı değildir: EXCEPT bütün satırı karşılaştırır, tekrarları atar ve NULL'ları eşit sayar. `NOT IN` ise sağ tarafta bir NULL varsa hiç satır döndürmez (9. bölüm).
 </Derin>
 
@@ -124,16 +124,22 @@ Parantez, ORDER BY ve LIMIT'i tek bir sorguya uygulamak için de gerekir. Her ş
 - Tekrar atmaya ihtiyacın yoksa `UNION ALL` kullan.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"UNION ile UNION ALL arasındaki fark nedir? Hangisini ne zaman kullanırsın?"**
 
 "UNION, iki sorgunun sonucunu birleştirip tekrar eden satırları atar; UNION ALL atmaz. Tekrarları atmak için PostgreSQL sonucu sıralamak ya da hash tablosuna koymak zorunda kalır, bu da büyük sonuçlarda pahalıdır. UNION ALL ise planda sadece bir Append'tir. Bu yüzden iki tarafın çakışmayacağını bildiğimde ya da tekrarlar anlamlı olduğunda, örneğin iki şubenin bütün ziyaretlerini sayarken, UNION ALL kullanırım. UNION'ı yalnızca gerçekten benzersiz bir liste istediğimde yazarım."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir tabloda olup diğerinde olmayan satırları nasıl bulursun?"**
 
 "Bütün satırı karşılaştırmak istiyorsam EXCEPT kullanırım: SELECT ... FROM a EXCEPT SELECT ... FROM b. Sıra önemli; b EXCEPT a farklı sonuç verir. Tekrarları korumak gerekirse EXCEPT ALL. Bir anahtar üzerinden bakıyorsam ve a'nın diğer kolonlarını da istiyorsam NOT EXISTS ile ilişkili bir alt sorgu yazarım. NOT IN'den kaçınırım, çünkü alt sorgu bir NULL döndürürse hiçbir satır gelmez."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"A UNION B INTERSECT C sorgusu beklenmedik sonuç veriyor. Neden olabilir?"**
+
+"INTERSECT, UNION ve EXCEPT'ten daha sıkı bağlanır; bu sorgu A UNION (B INTERSECT C) olarak işlenir, (A UNION B) INTERSECT C olarak değil. UNION ve EXCEPT ise kendi aralarında soldan sağa işlenir. Niyetimi parantezle açıkça yazarım. Ayrıca ALL yazılmamışsa tekrarların atıldığını, iki NULL'ın eşit sayıldığını ve sondaki ORDER BY ile LIMIT'in bütün sonuca uygulandığını kontrol ederim. Bir dalın kendi ORDER BY ya da LIMIT'i olacaksa o dalı da paranteze alırım."
 </Mulakat>
 
 <Kaynak page="queries-union.html" label="7.4 Combining Queries" />

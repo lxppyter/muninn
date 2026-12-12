@@ -18,10 +18,10 @@ Bir bağlantı sırayla dört kapıdan geçer. Hata mesajı, hangisinde takıld�
 
 1. **Sunucuya ulaşmak:** doğru adres ve port, sunucu dinliyor mu (18.3).
 2. **pg_hba.conf:** bu adres, rol ve veritabanı için bir satır var mı (20.1).
-3. **Kimlik doğrulama:** satırın yöntemi geçiyor mu: şifre, peer, sertifika (20.5, 20.9, 20.11).
+3. **Kimlik doğrulama:** satırın yöntemi geçiyor mu: parola, peer, sertifika (20.5, 20.9, 20.11).
 4. **Yetki:** rol giriş yapabilir mi, veritabanı var mı, bağlanma izni ve bağlantı hakkı var mı.
 
-Deneme sunucusu: yerel soketten postgres peer ile, 127.0.0.1'den herkes scram-sha-256 ile giriyor. **log_connections**, girişlerin doğrulama ve yetki aşamalarını log'a yazıyor. Bu sayfadaki şifreler örnek için uydurulmuş değerlerdir.
+Deneme sunucusu: yerel soketten postgres peer ile, 127.0.0.1'den herkes scram-sha-256 ile giriyor. **log_connections**, girişlerin doğrulama ve yetki aşamalarını log'a yazıyor. Bu sayfadaki parolalar örnek için uydurulmuş değerlerdir.
 
 <Komut id="20.15/kur" title="Sunucu, veritabanları ve roller" caption="muhasebe veritabanında CONNECT yetkisi PUBLIC'ten alındı; arsiv NOLOGIN; kasa'nın tek bağlantı hakkı var." />
 
@@ -29,7 +29,7 @@ Deneme sunucusu: yerel soketten postgres peer ile, 127.0.0.1'den herkes scram-sh
 
 <Komut id="20.15/basarili" title="Başarılı giriş ve log'u" caption="authenticated: kim, hangi yöntemle, pg_hba.conf'un hangi satırıyla. authorized: hangi rol hangi veritabanına girdi." />
 
-Bir kural değişikliğinin beklenen satıra gidip gitmediğini anlamanın en kolay yolu, bu satırdaki dosya ve satır numarasıdır. log_connections PostgreSQL 18'den beri bir listedir: `receipt`, `authentication`, `authorization`, `setup_durations` ya da `all`.
+Bir kural değişikliğinin beklenen satıra gidip gitmediğini anlamanın en kolay yolu, bu satırdaki dosya ve satır numarasıdır. log_connections bir listedir: `receipt`, `authentication`, `authorization`, `setup_durations` ya da `all`.
 
 ## 1. Sunucuya ulaşılamıyor
 
@@ -52,7 +52,7 @@ Rol adında bir harf hatası:
 <Komut id="20.15/rol-yok" title="odemee" caption="Rol yok; mesaj yine 'password authentication failed'." />
 
 <Tuzak>
-**Olmayan bir rol de "password authentication failed" verir.** Sunucu, rolün var olup olmadığını istemciye söylemez; söyleseydi saldırgan rol adlarını tek tek deneyerek bulabilirdi. Bu yüzden "şifre yanlış" diye şifreyi sıfırlamadan önce log'daki DETAIL satırına bak. Aynı mesajın arkasında yanlış şifre, md5 olarak saklanmış şifre ya da süresi dolmuş şifre de olabilir (20.5). Asıl sebep her zaman sunucu log'undadır.
+**Olmayan bir rol de "password authentication failed" verir.** Sunucu, rolün var olup olmadığını istemciye söylemez; söyleseydi saldırgan rol adlarını tek tek deneyerek bulabilirdi. Bu yüzden "parola yanlış" diye parolayı sıfırlamadan önce log'daki DETAIL satırına bak. Aynı mesajın arkasında yanlış parola, md5 olarak saklanmış parola ya da süresi dolmuş parola de olabilir (20.5). Asıl sebep her zaman sunucu log'undadır.
 </Tuzak>
 
 ## 4. Yetki sorunları
@@ -91,14 +91,14 @@ Pazartesi sabahının bütün hataları sunucu log'unda yan yana:
 - Bir bağlantı sırayla dört aşamadan geçer: sunucuya ulaşmak, pg_hba.conf satırı, kimlik doğrulama, yetki. Hata mesajı hangi aşamada düştüğünü söyler; teşhise oradan başla.
 - "Connection refused" işletim sisteminden gelir; sunucu log'unda iz bırakmaz. listen_addresses, port ve güvenlik duvarına bak.
 - "no pg_hba.conf entry" adres, rol, veritabanı ve şifrelemenin dördünü de verir; `localhost`'un `::1`'e çözülmesine dikkat.
-- "password authentication failed" olmayan bir rolü de gizler. Şifreyi sıfırlamadan önce log'daki DETAIL satırını oku.
+- "password authentication failed" olmayan bir rolü de gizler. Parolayı sıfırlamadan önce log'daki DETAIL satırını oku.
 - log_connections = 'authentication,authorization' her başarılı girişin hangi pg_hba.conf satırıyla geçtiğini yazar; kural değişikliklerini doğrulamanın en kolay yolu budur.
 </Ozet>
 
 <Mulakat seviye="junior">
 **"Bir kullanıcı veritabanına bağlanamıyor. İlk ne yaparsın?"**
 
-"Kullanıcıdan tam hata mesajını isterim, çünkü mesaj bağlantının hangi aşamada düştüğünü söyler. 'Connection refused' ise bağlantı sunucuya hiç ulaşmamıştır: sunucunun çalıştığını, listen_addresses'ı ve portu kontrol ederim. 'no pg_hba.conf entry' ise mesajdaki adres, rol ve veritabanına uyan bir satır yoktur. 'password authentication failed' ise sunucu log'undaki DETAIL satırına bakarım; rol olmayabilir, şifre yanlış ya da süresi dolmuş olabilir. 'database does not exist', 'not permitted to log in' ya da 'permission denied for database' ise kimlik doğrulanmıştır ama yetki eksiktir."
+"Kullanıcıdan tam hata mesajını isterim, çünkü mesaj bağlantının hangi aşamada düştüğünü söyler. 'Connection refused' ise bağlantı sunucuya hiç ulaşmamıştır: sunucunun çalıştığını, listen_addresses'ı ve portu kontrol ederim. 'no pg_hba.conf entry' ise mesajdaki adres, rol ve veritabanına uyan bir satır yoktur. 'password authentication failed' ise sunucu log'undaki DETAIL satırına bakarım; rol olmayabilir, parola yanlış ya da süresi dolmuş olabilir. 'database does not exist', 'not permitted to log in' ya da 'permission denied for database' ise kimlik doğrulanmıştır ama yetki eksiktir."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -110,7 +110,7 @@ Pazartesi sabahının bütün hataları sunucu log'unda yan yana:
 <Mulakat seviye="senior">
 **"Bağlantı sorunlarını nöbetçinin hızlı çözebileceği hâle getirmek için ne kurarsın?"**
 
-"Önce görünürlük: log_connections'ı en azından authentication ve authorization ile açarım, log_line_prefix'e istemci adresi, rol, veritabanı ve uygulama adını koyarım; böylece her başarılı ve başarısız giriş tek satırda kime ait olduğuyla görünür. FATAL seviyesindeki doğrulama hatalarını rol ve adrese göre sayan bir izleme kurarım; ani bir artış ya bir şifre değişikliğini ya bir saldırıyı gösterir. pg_hba.conf'u yapılandırma yönetiminde tutar, değişiklikleri pg_hba_file_rules'ta hata kontrolünden geçirmeden uygulamam. Rol başına CONNECTION LIMIT, şifre süreleri ve sertifika bitiş tarihleri için önceden uyarı veren kontroller eklerim. Son olarak nöbetçi için mesajdan aşamaya, aşamadan kontrol edilecek yere giden kısa bir teşhis listesi yazarım; istemcinin gördüğü mesaj bilerek az bilgi verdiği için listenin her adımı sunucu log'una çıkar."
+"Önce görünürlük: log_connections'ı en azından authentication ve authorization ile açarım, log_line_prefix'e istemci adresi, rol, veritabanı ve uygulama adını koyarım; böylece her başarılı ve başarısız giriş tek satırda kime ait olduğuyla görünür. FATAL seviyesindeki doğrulama hatalarını rol ve adrese göre sayan bir izleme kurarım; ani bir artış ya bir parola değişikliğini ya bir saldırıyı gösterir. pg_hba.conf'u yapılandırma yönetiminde tutar, değişiklikleri pg_hba_file_rules'ta hata kontrolünden geçirmeden uygulamam. Rol başına CONNECTION LIMIT, parola süreleri ve sertifika bitiş tarihleri için önceden uyarı veren kontroller eklerim. Son olarak nöbetçi için mesajdan aşamaya, aşamadan kontrol edilecek yere giden kısa bir teşhis listesi yazarım; istemcinin gördüğü mesaj bilerek az bilgi verdiği için listenin her adımı sunucu log'una çıkar."
 </Mulakat>
 
 <Kaynak page="client-authentication-problems.html" label="20.15 Authentication Problems" />

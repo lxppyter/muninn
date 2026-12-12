@@ -41,8 +41,8 @@ export default function Home() {
       <section aria-labelledby="hero-title">
         <div className="flex items-baseline justify-between border-t-4 border-pale pt-3 font-mono text-[11px] tracking-[0.2em] text-muted uppercase">
           <span>
-            <span lang="en">Muninn</span> <span className="text-signal">·</span>{" "}
-            Türkçe <span lang="en">PostgreSQL </span>
+            MUNINN <span className="text-signal">·</span>{" "}
+            Türkçe POSTGRESQL{" "}
             rehberi
           </span>
           <span>Sayı {PG_VERSION}</span>
@@ -85,6 +85,12 @@ export default function Home() {
                 className="border-b-2 border-signal pb-1 font-mono text-[12px] tracking-[0.16em] text-pale uppercase hover:text-signal"
               >
                 4.0&apos;dan başla →
+              </Link>
+              <Link
+                href="/yol-haritasi/"
+                className="border-b-2 border-rule pb-1 font-mono text-[12px] tracking-[0.16em] text-muted uppercase hover:border-signal hover:text-pale"
+              >
+                Yol haritası →
               </Link>
               <span
                 lang="en"
@@ -146,9 +152,9 @@ export default function Home() {
               <h2 className="font-serif text-3xl text-pale">{part.tr}</h2>
               <div
                 lang="en"
-                className="font-mono text-[11px] tracking-[0.16em] text-muted uppercase"
+                className="font-mono text-[11px] tracking-[0.16em] text-muted"
               >
-                {part.title}
+                {part.title.toUpperCase()}
               </div>
             </div>
           </div>

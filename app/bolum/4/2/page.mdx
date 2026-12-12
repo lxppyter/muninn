@@ -89,9 +89,6 @@ Dokümandaki diğer kullanım fonksiyon gövdeleri. Fonksiyona verilen birinci a
 
 <Sql id="4.2/parametre-fonksiyon" title="Fonksiyonda $1" caption="Bornova'nın cirosu 0 değil NULL. Hiç satış yoksa sum() sıfır değil NULL döndürür. Bunu toplama fonksiyonlarında tekrar göreceğiz." />
 
-<Derin title="Parametreler ve SQL enjeksiyonu">
-Uygulamalar (Python, Java, Node.js...) PostgreSQL'e sorguyu ve değerleri **ayrı ayrı** gönderebilir; sorgu metninde değerin yerinde yalnızca `$1` durur. Değer hiçbir zaman sorgu metnine yapıştırılmadığı için, içinde `'; DROP TABLE satis; --` yazsa bile SQL olarak okunmaz, sıradan bir metin olarak kalır. SQL enjeksiyonuna karşı ilk savunma budur.
-</Derin>
 
 ## 4.2.3 İndisler: dizinin içinden eleman almak
 
@@ -122,7 +119,7 @@ Dizi bir kolon ya da parametre ise doğrudan `kitaplar[1]` yazabilirsin. Ama diz
 Aynı kural 4.1'de `(ARRAY[10, 20, 30])[1]` yazarken de geçerliydi: `ARRAY[...]` bir kurucu, kolon değil.
 
 <Derin title="Çok boyutlu diziler">
-Dizi çok boyutluysa indisleri art arda yazarsın: önce satır, sonra sütun.
+Dizi çok boyutluysa indisleri art arda yazarsın: önce satır, sonra kolon.
 
 <Sql id="4.2/indis-iki-boyut" title="Matris gibi" />
 </Derin>
@@ -319,13 +316,13 @@ Görselde denemen gereken birkaç şey:
 
 ### Varsayılan çerçevenin tuzakları
 
-Varsayılan çerçeve `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`. İki sonucu var.
+Varsayılan çerçeve `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`. Doküman bunun anlamını şöyle verir: pencerede `ORDER BY` varsa çerçeve bölümün başından şu anki satırın **son akranına** kadardır; `ORDER BY` yoksa bütün satırlar akran sayıldığı için çerçeve **bölümün tamamıdır**. `ORDER BY`'lı pencerede bunun iki sonucu var.
 
 Birincisi: akranlar **birlikte** sayılır. Aynı gün yapılan satışlarda kümülatif toplam satır satır değil, gün gün atlar:
 
-<Sql id="4.2/pencere-akran-tuzagi" title="Aynı gündeki satışlar" caption="varsayilan_cerceve sütununda 1 Aralık'ın üç satışı da 280 gösteriyor: üçü akran olduğu için her biri diğerlerini de hesaba kattı. ROWS kullanınca toplam satır satır büyüdü." />
+<Sql id="4.2/pencere-akran-tuzagi" title="Aynı gündeki satışlar" caption="varsayilan_cerceve kolonunda 1 Aralık'ın üç satışı da 280 gösteriyor: üçü akran olduğu için her biri diğerlerini de hesaba kattı. ROWS kullanınca toplam satır satır büyüdü." />
 
-İkincisi: çerçeve **şu anki satırda biter**. Bu yüzden `last_value` "bölümün son değeri"ni değil, çoğu zaman **şu anki satırı** döndürür:
+İkincisi: çerçeve **şu anki satırın son akranında biter**. Bu yüzden `last_value` "bölümün son değeri"ni değil, çoğu zaman **şu anki satırı** (ya da onun son akranını) döndürür:
 
 <Sql id="4.2/pencere-last-value" title="last_value neden kendini döndürüyor?" caption="Varsayılan çerçevede her satır için 'son satır' kendisi. Çerçeveyi bölümün sonuna kadar uzatınca gerçekten son satır olan 8 geldi." />
 
@@ -433,7 +430,7 @@ Skaler alt sorgudan beklenen şekil tek bir hücre:
 <Sql id="4.2/altsorgu-bos" title="Hiç satır yoksa" />
 
 <Tuzak>
-"Birden fazla satır" hatası bazen **aylar sonra** çıkar. Alt sorgu bugün her şube için tek satır döndürüyor olabilir; bir gün aynı koşula uyan ikinci satır eklenince sorgu üretimde kırılır. Alt sorgunun gerçekten tek değer döndürdüğünden emin değilsen `max()`, `min()` veya `LIMIT 1` ile bunu garanti et.
+"Birden fazla satır" hatası bazen **aylar sonra** çıkar. Alt sorgu bugün her şube için tek satır döndürüyor olabilir; bir gün aynı koşula uyan ikinci satır eklenince sorgu üretimde kırılır. Alt sorgunun gerçekten tek değer döndürdüğünden emin değilsen `max()`, `min()` ya da `ORDER BY ... LIMIT 1` ile bunu garanti et. `ORDER BY` olmadan `LIMIT 1` hangi satırı getireceği belirsiz bir satır seçer (7.6).
 </Tuzak>
 
 ## 4.2.12 Dizi kurucuları
@@ -504,7 +501,7 @@ Programlama dillerinde `if (x != 0 && y / x > 1.5)` güvenlidir: sol taraf yanl�
 SQL'de `WHERE x > 0 AND y / x > 1.5` **güvenli değildir**. Planner, `AND`'in iki tarafını istediği sırayla, hatta önce sağ tarafı değerlendirebilir. SQL bir talimat listesi değil, bir **tanımdır**: "bu koşulları sağlayan satırları ver" dersin, nasıl yapılacağına PostgreSQL karar verir.
 </Zihin>
 
-Doküman iki çıkış yolu gösteriyor. Birincisi `CASE` kullanmak. İkincisi, daha iyisi, sorunu baştan ortadan kaldırmak: bölme yerine çarpma.
+Doküman iki çıkış yolu gösteriyor. Birincisi `CASE` kullanmak: `WHERE CASE WHEN x > 0 THEN y/x > 1.5 ELSE false END`. Ama doküman bu şekilde kullanılan `CASE`'in sorgu iyileştirme girişimlerini boşa çıkardığını, bu yüzden yalnızca gerektiğinde kullanılması gerektiğini de söyler; PL/pgSQL'de riskli bir hesabı `IF-THEN-ELSE` ile korumak onu `CASE`'e gömmekten çok daha güvenlidir. İkincisi, bu örnekte daha iyisi, sorunu baştan ortadan kaldırmak: bölme yerine çarpma (`y > 1.5*x`).
 
 <Sql id="4.2/degerlendirme-toplama-kur" title="Bölümler ve giderleri" />
 
@@ -537,32 +534,32 @@ Bunun gerçekten **planlama** sırasında olduğunu kanıtlayabiliriz. `EXPLAIN`
 <Ozet>
 - Değer ifadesi **tek bir değer** üretir. Tablo ifadesi tablo üretir.
 - İki tabloda aynı kolon adı varsa takma adla yaz: `s.ad`, `m.ad`.
-- `$1` dışarıdan gelecek değerin yeri. Parametreler SQL enjeksiyonunu önler.
+- `$1` dışarıdan gelecek değerin yeri: `PREPARE`/`EXECUTE` ile ya da fonksiyon gövdesinde kullanılır.
 - Dizi indisleri **1'den** başlar. Dışarıdaki indis NULL döner, dilim kırpılır. Fonksiyon sonucuna indis için parantez: `(f(x))[1]`.
 - Bileşik kolondan alan: `(adres).sehir`. Parantezsiz yazarsan PostgreSQL bir tablo arar.
 - Toplama fonksiyonları çoğunlukla **NULL'ları yok sayar** (`avg` dahil). `count(*)` ve `array_agg` NULL satırları atlamaz.
 - Sıra önemliyse `ORDER BY` fonksiyonun içine, **bütün argümanlardan sonra**.
 - `WHERE` toplamadan ve pencereden önce çalışır. Toplama üzerinden eleme `HAVING`'de.
-- Pencere fonksiyonu satırları **silmez**. Varsayılan çerçeve akranları birlikte sayar ve şu anki satırda biter.
+- Pencere fonksiyonu satırları **silmez**. `ORDER BY`'lı pencerede varsayılan çerçeve bölümün başından şu anki satırın son akranına kadardır; `ORDER BY` yoksa bütün bölümdür.
 - `CAST(x AS t)` ve `x::t` aynı. Fonksiyon gibi yazımdan kaçın.
 - Türkçe sıralama ve büyük-küçük harf için `COLLATE "tr-TR-x-icu"`.
 - Skaler alt sorgu: 1 satır 1 kolon. 0 satır NULL, fazlası hata.
 - SQL'de ifade parçalarının hesaplanma sırası **garanti değildir**. Sabitler planlamada, toplamalar `CASE`'ten önce hesaplanabilir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"COUNT(*) ile COUNT(kolon) arasındaki fark nedir?"**
 
 "`count(*)` satırları sayar. `count(kolon)` o kolonun NULL olmayan değerlerini sayar. Bizim örnekte 8 satış vardı ama birinin tutarı girilmemişti; `count(*)` 8, `count(tutar)` 7 döndü. Aynı mantıkla `avg(tutar)` da NULL satırı hesaba katmaz, 7'ye böler. NULL'ın sıfır olarak sayılması gerekiyorsa bunu veride ya da `coalesce` ile açıkça belirtmek gerekir."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"GROUP BY ile pencere fonksiyonu arasındaki fark nedir?"**
 
 "`GROUP BY` satırları gruplara indirger; her gruptan bir satır kalır. Pencere fonksiyonu satır sayısını değiştirmez; her satırın yanına, `PARTITION BY` ile belirlediğim gruptaki satırlardan hesaplanan bir değer ekler. Bu sayede bir satışın kendi tutarını ve şubesinin toplam cirosunu aynı satırda görüp oranlayabilirim. Pencere fonksiyonlarında varsayılan çerçeveye dikkat ederim: `ORDER BY` varsa çerçeve şu anki satırın akranlarına kadar uzanır, bu yüzden `last_value` gibi fonksiyonlarda çerçeveyi açıkça yazarım."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="senior">
 **"WHERE x > 0 AND y / x > 1 sıfıra bölme hatası verebilir mi?"**
 
 "Verebilir. SQL'de `AND`'in sol tarafının önce hesaplanacağı garanti değil; planner koşulları istediği sırayla değerlendirebilir. Güvenli yazım bölmeyi ortadan kaldırmak: `x > 0 AND y > x`. Sabit bir alt ifade de planlama sırasında hesaplanabildiği için `CASE` her zaman koruma sağlamaz."

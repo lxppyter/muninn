@@ -97,7 +97,19 @@ Danışma kilidi (advisory lock) bir tabloya değil, **bir sayıya** konan bir k
 - `set_config`, `pg_reload_conf` ile ayarlar; `pg_try_advisory_lock` ile "aynı anda tek iş".
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"pg_cancel_backend ile pg_terminate_backend arasındaki fark nedir?"**
+
+"pg_cancel_backend, oturumun o an çalışan sorgusunu iptal eder; oturum açık kalır. pg_terminate_backend ise oturumu tamamen kapatır: açık işlem geri alınır, kilitler bırakılır ve uygulamanın bağlantısı kopar. Önce kibar yolu, cancel'ı denerim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Disk dolmaya başladı. Hangi tabloların en çok yer kapladığını nasıl bulursun?"**
+
+"pg_total_relation_size ile her tablonun verisini, indekslerini ve TOAST verisini birlikte ölçer, büyükten küçüğe sıralarım; pg_size_pretty değeri okunur hâle getirir. pg_relation_size yalnızca tablonun kendi verisini, pg_indexes_size indekslerini verir; ikisini ayrı görmek yerin indekste mi veride mi olduğunu gösterir. Bütün veritabanı için pg_database_size(current_database()) kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Üretimde uygulama donmuş gibi; birçok sorgu bekliyor. Adım adım ne yaparsın?"**
 
 "Önce pg_stat_activity'ye bakarım: state, wait_event_type, wait_event ve now() - query_start ile en uzun bekleyen sorguları sıralarım. wait_event_type 'Lock' olanlar kilit bekliyordur; her biri için pg_blocking_pids(pid) ile engelleyeni bulurum. Engelleyen zincirin başındaki oturuma bakarım: çoğunlukla uzun süredir 'idle in transaction' duran bir oturum ya da uzun bir migration olur. Ne yaptığını ve hangi uygulamaya ait olduğunu (application_name, usename, client_addr) kontrol eder, mümkünse sahibine sorarım. Önce pg_cancel_backend denerim; oturum sorgu çalıştırmıyorsa ya da cancel işe yaramazsa pg_terminate_backend kullanırım. Sonra kalıcı önlem: idle_in_transaction_session_timeout, lock_timeout ve statement_timeout ayarları, uzun işlemleri küçük parçalara bölmek ve bu sorguyu bir izleme panosuna eklemek."

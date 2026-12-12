@@ -101,7 +101,7 @@ Sıralama kuralları kütüphane sürümüyle değişebilir; değişirse indeksl
 <Mulakat seviye="senior">
 **"Bir sağlayıcı seçerken kararlılık ve doğruluk arasında nasıl karar verirsin?"**
 
-"Doğruluk dile özgü kural ister: Türkçe sıralama ve harf dönüşümü için ICU tr-TR. Ama ICU ve libc kuralları kütüphane sürümüyle değişebilir. Değişirse indeksler eski sırada kalır ve yanlış sonuç döndürebilir. Bu yüzden işletim sistemi ve ICU yükseltmelerini planlı yaparım; datcollversion ile pg_database_collation_actual_version'ı karşılaştırarak değişikliği tespit eder, etkilenen indeksleri yeniden oluşturur ve sonra ALTER DATABASE ... REFRESH COLLATION VERSION ile kaydı güncellerim. Kararlılık gereken, dil kuralı istemeyen veriler için builtin C.UTF-8'i seçerim; büyük sürüm içinde kararlıdır ve hızlıdır. Pratikte veritabanını builtin ya da C ile kurup, dil kuralı gereken kolonlara ICU collation'ı vermek iki ihtiyacı birlikte karşılar."
+"Doğruluk dile özgü kural ister: Türkçe sıralama ve harf dönüşümü için ICU tr-TR. Ama ICU ve libc kuralları kütüphane sürümüyle değişebilir. Değişirse indeksler eski sırada kalır. Bu yüzden işletim sistemi ve ICU yükseltmelerini planlı yaparım; datcollversion ile pg_database_collation_actual_version'ı karşılaştırarak değişikliği tespit eder, etkilenen indeksleri yeniden oluşturur ve sonra ALTER DATABASE ... REFRESH COLLATION VERSION ile kaydı güncellerim. Kararlılık gereken, dil kuralı istemeyen veriler için builtin C.UTF-8'i seçerim; büyük sürüm içinde kararlıdır ve hızlıdır. Pratikte veritabanını builtin ya da C ile kurup, dil kuralı gereken kolonlara ICU collation'ı vermek iki ihtiyacı birlikte karşılar."
 </Mulakat>
 
 <Kaynak page="locale.html#LOCALE-PROVIDERS" label="23.1.4 Locale Providers" />

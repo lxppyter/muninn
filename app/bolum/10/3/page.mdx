@@ -31,7 +31,7 @@ Kural kabaca şöyle işler:
 
 <Sql id="10.3/round-hata" title="Doluluk oranı, float ile" caption="İpucu açık dönüşüm eklemeyi öneriyor." />
 
-double precision numeric'e örtük olarak çevrilmez (bilgi kaybedebilir), bu yüzden PostgreSQL kendisi uydurmaz. Ya hesabı baştan numeric yap ya da yuvarlamadan önce `::numeric` ile çevir:
+double precision numeric'e örtük olarak çevrilmez, bu yüzden PostgreSQL kendisi uydurmaz. Ya hesabı baştan numeric yap ya da yuvarlamadan önce `::numeric` ile çevir:
 
 <Sql id="10.3/round-dogru" title="İki doğru yol" />
 
@@ -75,7 +75,19 @@ Aynı adla birden fazla fonksiyon tanımlamadan önce mevcut çağrıların hang
 - Aynı adla yeni bir sürüm eklemek eski çağrıları "is not unique" hatasıyla bozabilir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Oda numarası integer bir kolonla left(oda_no, 1) neden hata veriyor?"**
+
+"left gibi metin fonksiyonları sayı almaz ve sayıdan metne örtük dönüşüm yoktur. Argümanı açıkça çeviririm: left(oda_no::text, 1). concat ve format ise her tipi kabul eder ve argümanları kendileri metne çevirir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"round(avg(puan), 2) neden 'function round(double precision, integer) does not exist' hatası veriyor?"**
+
+"İki argümanlı round, yani virgülden sonra şu kadar basamak, yalnızca numeric için tanımlıdır. puan double precision ise avg de double precision döner ve uyan bir round bulunamaz; double precision numeric'e örtük olarak çevrilmez. Yuvarlamadan önce açıkça çeviririm: round(avg(puan)::numeric, 2). Hesap para ya da kesin değerse kolonu baştan numeric yapmayı düşünürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir deploy'dan sonra, hiç değiştirilmemiş sorgular 'function … is not unique' hatası vermeye başladı. Ne olmuş olabilir?"**
 
 "Büyük ihtimalle deploy aynı adla yeni bir fonksiyon sürümü (overload) ekledi. Eski çağrının argüman tipi iki sürüme de örtük dönüşümle uyuyor ve PostgreSQL birini seçemiyor. pg_proc'tan o adı taşıyan fonksiyonları ve argüman tiplerini listeleyip (\df ad) yeni sürümü bulurum. Hızlı çözüm olarak ya yeni sürümü geri alırım ya da yeni fonksiyona farklı bir ad veririm. Çağrıları düzeltmek de bir yol: argümanları açıkça çevirmek (ad(1500::numeric)). Önlem olarak migration'larda aynı adla yeni bir fonksiyon eklemeyi gözden geçirme maddesi yaparım ve fonksiyonları kullanan sorguları testlerde çalıştırırım. Aynı nedenle bir fonksiyonun argüman tipini değiştirmek için CREATE OR REPLACE yetmez; eski imza yerinde kalır, önce DROP etmek gerekir."

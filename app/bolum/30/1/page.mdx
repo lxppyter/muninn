@@ -44,8 +44,6 @@ Planın sonundaki **JIT** bölümü:
 - **Functions:** üretilen fonksiyon sayısı.
 - **Options:** hangi özelliklerin kullanıldığı: inlining, optimizasyon, ifadeler, deforming.
 
-Dikkat: `EXPLAIN (COSTS OFF)` ile bu bölüm görünmez; JIT kararını incelerken maliyetleri açık bırak.
-
 ## Hızlandırılan işlemleri ayırmak
 
 <Komut id="30.1/islemler" title="jit_expressions ve jit_tuple_deforming" caption="İfadeler kapalıyken JIT hiç kullanılmadı; deforming kapalıyken 5 fonksiyon kaldı." />
@@ -75,7 +73,7 @@ Dikkat: `EXPLAIN (COSTS OFF)` ile bu bölüm görünmez; JIT kararını incelerk
 - PostgreSQL 19'da `jit` varsayılan olarak kapalıdır; `pg_jit_available()` ancak açıkken `true` döner.
 - Hızlandırılan iki işlem: ifade değerlendirme ve tuple deforming.
 - Inlining küçük fonksiyonları ifadelere gömer, optimizasyon üretilen kodu iyileştirir; ikisi de ek maliyettir.
-- `EXPLAIN`'deki JIT bölümü fonksiyon sayısını, seçenekleri ve süreleri verir; `COSTS OFF` ile görünmez.
+- `EXPLAIN`'deki JIT bölümü fonksiyon sayısını, seçenekleri ve süreleri verir.
 </Ozet>
 
 <Mulakat seviye="junior">

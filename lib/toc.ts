@@ -16,6 +16,7 @@ export interface Chapter {
   no: number | string; // "II" for the Reference part's unnumbered chapters
   title: string;
   tr: string;
+  upper?: string; // breadcrumb text when an English word needs a dotless I
   docs: string;
   sections?: Section[];
 }
@@ -289,7 +290,7 @@ export const PARTS: Part[] = [
         sections: [
           { id: "20.1", title: "The pg_hba.conf File", tr: "pg_hba.conf Dosyası", docs: "auth-pg-hba-conf.html", ready: true },
           { id: "20.2", title: "User Name Maps", tr: "Kullanıcı Adı Eşlemeleri", docs: "auth-username-maps.html", ready: true },
-          { id: "20.5", title: "Password Authentication", tr: "Şifre ile Doğrulama", docs: "auth-password.html", ready: true },
+          { id: "20.5", title: "Password Authentication", tr: "Parola ile Doğrulama", docs: "auth-password.html", ready: true },
           { id: "20.9", title: "Peer Authentication", tr: "Peer Doğrulama", docs: "auth-peer.html", ready: true },
           { id: "20.11", title: "Certificate Authentication", tr: "Sertifika ile Doğrulama", docs: "auth-cert.html", ready: true },
           { id: "20.15", title: "Authentication Problems", tr: "Doğrulama Sorunları", docs: "client-authentication-problems.html", ready: true },
@@ -463,6 +464,7 @@ export const PARTS: Part[] = [
         no: 37,
         title: "Triggers",
         tr: "Trigger'lar",
+        upper: "TRIGGER'LAR",
         docs: "triggers.html",
         sections: [
           { id: "37.1", title: "Overview of Trigger Behavior", tr: "Trigger'ın Davranışı", docs: "trigger-definition.html", ready: true },
@@ -473,6 +475,7 @@ export const PARTS: Part[] = [
         no: 38,
         title: "Event Triggers",
         tr: "Event Trigger'lar",
+        upper: "EVENT TRIGGER'LAR",
         docs: "event-triggers.html",
         sections: [
           { id: "38.1", title: "Overview of Event Trigger Behavior", tr: "Event Trigger'ın Davranışı", docs: "event-trigger-definition.html", ready: true },

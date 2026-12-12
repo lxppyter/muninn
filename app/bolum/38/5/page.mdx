@@ -24,7 +24,7 @@ Fonksiyondaki üç noktayı dokümandaki örnek de aynı şekilde yapar:
 
 - **SECURITY DEFINER:** bağlanan kullanıcının kayıt tablosuna yazma yetkisi olmasa da fonksiyon, sahibinin yetkileriyle çalışır (21.6).
 - **pg_is_in_recovery():** doküman bunun çok önemli olduğunu söyler. Login olayı standby sunucularda da çalışır. Standby'da yazmaya çalışmak sunucuyu erişilemez hâle getirir; bu yüzden herhangi bir yazmadan önce veritabanının recovery'de olup olmadığı kontrol edilmelidir.
-- **ENABLE ALWAYS:** `ALTER EVENT TRIGGER`'ın bu biçimi, trigger'ın `session_replication_role` ayarı ne olursa olsun çalışmasını sağlar.
+- **ENABLE ALWAYS:** dokümandaki örnek trigger'ı bu biçimle etkinleştirir. `ALTER EVENT TRIGGER` sayfası bu biçimlerin event trigger'ın çalışmasını ayarladığını söyler ve `session_replication_role`'e yönlendirir.
 
 Kasa hesabıyla bağlanalım:
 
@@ -37,7 +37,7 @@ Stajyer hesabıyla bağlanmaya çalışınca trigger hata fırlatır ve bağlant
 <Tuzak>
 **Hatalı bir login trigger'ı herkesi dışarıda bırakır.** Doküman açıkça uyarır: bu olaydaki trigger fonksiyonundaki herhangi bir hata, sisteme başarılı giriş yapılmasını engelleyebilir. Yukarıdaki fonksiyonda `IF` koşulu yanlış yazılsaydı, superuser dahil herkes stajyer gibi reddedilirdi. Doküman ayrıca login trigger'larında uzun süren sorgulardan kaçınılmasını önerir; psql'de bağlantıyı iptal etmek, devam eden login trigger'ını iptal etmez.
 
-Kurtarmanın iki yolu var. Birincisi, `event_triggers` parametresini bağlantı dizesinde ya da yapılandırma dosyasında `false` yapmak. Bu parametreyi bağlantıda yalnızca superuser değiştirebilir:
+Kurtarmanın iki yolu var. Birincisi, `event_triggers` parametresini bağlantı dizesinde ya da yapılandırma dosyasında `false` yapmak. Doküman bu parametreyi yalnızca superuser'ların ve uygun SET yetkisi olan kullanıcıların değiştirebileceğini söyler:
 
 <Sql id="38.5/kurtarma" title="event_triggers=off ile bağlan, trigger'ı kapat" caption="Bu bağlantıda event trigger'lar çalışmadı; trigger devre dışı bırakıldı (durum D)." />
 

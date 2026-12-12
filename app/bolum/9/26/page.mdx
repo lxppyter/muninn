@@ -63,7 +63,19 @@ Bu yönteme **keyset sayfalama** denir. `OFFSET 1000` gibi bir sayfalama baştak
 - Sayfalama: `WHERE (sıra_kolonları) > (son_görülen) ORDER BY sıra_kolonları LIMIT n`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Uygulamadan gelen bir id listesi için neden IN (...) yerine = ANY($1) önerilir?"**
+
+"= ANY tek bir dizi parametresi alır; liste ne kadar uzun ya da kısa olursa olsun sorgu aynı kalır. Boş bir dizi de sorun çıkarmaz, sonuç sadece boştur. IN () ise boş liste ile yazılamaz ve hata verir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"(a, b) `<` (x, y) satır karşılaştırması nasıl çalışır?"**
+
+"Sözlükteki gibi: önce ilk alanlara bakar; a, x'ten küçükse sonuç true'dur. İlk alanlar eşitse ikinci alanlara geçer ve b ile y'yi karşılaştırır. Bu, iki ayrı koşulla (a >= x AND b > y) yazmakla aynı değildir; iki koşullu yazım sıralamada daha sonra gelen ama ikinci alanı küçük olan satırları atlar."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir API milyonlarca satırı sayfa sayfa döndürüyor ve ileri sayfalarda çok yavaşlıyor. Ne yaparsın?"**
 
 "Büyük ihtimalle LIMIT/OFFSET kullanılıyor. OFFSET atlanan satırları da okur; sayfa başına 50 satırla 10.000. sayfada veritabanı önce yarım milyon satırı okuyup atar. Keyset sayfalamaya geçerim: istemci son gördüğü satırın sıralama değerlerini (örneğin created_at ve id) geri gönderir, ben de WHERE (created_at, id) > ($1, $2) ORDER BY created_at, id LIMIT 50 yazarım. Sıralamaya id'yi eklerim ki sıra benzersiz olsun. (created_at, id) üzerinde bir indeks kurarım; her sayfa aynı hızda gelir. Eksisi, 'doğrudan 500. sayfaya git' yapılamaz; ama sonsuz kaydırma ve 'sonraki sayfa' için idealdir. Ayrıca araya yeni satır eklendiğinde OFFSET'teki gibi satır kayması ya da tekrar görünme olmaz."

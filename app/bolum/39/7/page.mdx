@@ -28,7 +28,7 @@ Aynı işi satır düzeyinde bir trigger'la yapalım:
 
 <Sql id="39.7/tetik" title="AFTER DELETE FOR EACH ROW" caption="Trigger 2000 kez çağrıldı; her çağrıda aşıları silen ayrı bir DELETE çalıştı. Sonuç aynı: 24.000 aşı kaldı." />
 
-Doküman farkı şöyle özetler: trigger etkilenen her satır için bir kez çalışır; kural ise sorguyu değiştirir ya da ek bir sorgu üretir. Çok satırı etkileyen bir komutta, tek bir ek komut çıkaran kuralın daha hızlı olması muhtemeldir. Dokümanın kendi örneğinde 2000 satırlık silmede kural tek bir Hash Join planı üretir; trigger ise bir tarama ve 2000 ayrı indeks taraması yapar.
+Doküman farkı şöyle özetler: trigger etkilenen her satır için bir kez çalışır; kural ise sorguyu değiştirir ya da ek bir sorgu üretir. Çok satırı etkileyen bir komutta, tek bir ek komut çıkaran kuralın daha hızlı olması muhtemeldir. Dokümanın kendi örneğinde 2000 satırlık silmede trigger her satır için bir kez çalışır: bir indeks taraması ve 2000 ayrı indeks taraması; kural ise aynı işi indeks kullanan iki komutla yapar.
 
 Ama doküman bunu da ekler: trigger yaklaşımı kavramsal olarak çok daha basittir ve yeni başlayanların doğru yazması daha kolaydır. Kurallar ancak eylemleri büyük ve koşulları kötü yazılmış birleşimlere dönüşürse, yani planlayıcının başarısız olduğu durumlarda, trigger'lardan belirgin şekilde yavaş olur.
 

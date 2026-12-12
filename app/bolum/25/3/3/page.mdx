@@ -26,7 +26,7 @@ Salı iki satış eklendi. Artımlı yedek, referans olarak önceki yedeğin **m
 
 <Komut id="25.3.3/artimli" title="Salı: --incremental" caption="Veri kısmı 44 MB yerine 3,6 MB." />
 
-Artımlı yedekte değişen ilişkiler için yalnızca değişen bloklar (`INCREMENTAL.` önekli dosyalar) bulunur; katalog dosyaları ve ilişki olmayan dosyalar tam kopyalanır. Bu yüzden iki satır için bile birkaç MB tutar, ama büyük ve değişmeyen ürün tablosu hiç kopyalanmadı. 16 MB'lık WAL her iki yedekte de aynı: `-X stream` her yedeğe kendi WAL'ını koyar. `backup_label`'daki `INCREMENTAL FROM LSN`, bu yedeğin hangi noktadan sonrasını içerdiğini söyler.
+Artımlı yedekte değişen ilişkiler için yalnızca değişen bloklar (`INCREMENTAL.` önekli dosyalar) bulunur; ilişki olmayan dosyalar tam kopyalanır. Bu yüzden iki satır için bile birkaç MB tutar, ama büyük ve değişmeyen ürün tablosu hiç kopyalanmadı. 16 MB'lık WAL her iki yedekte de aynı: `-X stream` her yedeğe kendi WAL'ını koyar. `backup_label`'daki `INCREMENTAL FROM LSN`, bu yedeğin hangi noktadan sonrasını içerdiğini söyler.
 
 Çarşamba yeni bir artımlı yedek, salının manifestine göre alınır; böylece bir **yedek zinciri** oluşur: pazartesi ← salı ← çarşamba.
 

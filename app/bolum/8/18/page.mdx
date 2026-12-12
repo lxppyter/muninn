@@ -51,10 +51,22 @@ NOT NULL'u domain'e değil, **kolona** yaz (`miktar tutar NOT NULL`); domain'i C
 - NOT NULL'u domain'e değil kolona yaz.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Domain ne işe yarar, CHECK kısıtından farkı ne?"**
 
 "Domain, bir tipe bağlı tekrar kullanılabilir bir kural kümesidir. CHECK kısıtı tek bir tablonun kolonuna yazılır; aynı kural on tabloda geçerliyse on kez yazılır ve değiştirmek on ALTER TABLE demektir. Domain'de kural bir kez tanımlanır; ALTER DOMAIN ile değiştirildiğinde kullanan bütün kolonlara uygulanır ve mevcut veri kontrol edilir. Tutar, e-posta, posta kodu gibi kurumsal kurallar için kullanırım. Bir dikkat noktası: domain'deki NOT NULL dış birleşimlerde delinebilir, bu yüzden NOT NULL'u kolonda tanımlarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir domain'e yeni bir CHECK kuralı eklerken hata aldın. Neden olabilir?"**
+
+"PostgreSQL domain'e yeni bir kural eklerken onu kullanan bütün kolonlardaki mevcut satırları da kontrol eder. Kurala uymayan bir satır varsa ekleme reddedilir. Önce domain'i kullanan kolonlarda kurala uymayan değerleri bulup düzeltirim, sonra kuralı yeniden eklerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Domain'de NOT NULL tanımlı bir kolon bir sorguda NULL döndü. Nasıl olur?"**
+
+"Domain'deki NOT NULL, değerin hiçbir zaman NULL olmayacağını garanti etmez. Örneğin bir dış birleşimde eşi olmayan satırlarda domain tipindeki kolon NULL gelir. Bu yüzden NOT NULL'u domain'e değil kolonun kendisine yazarım; domain'i CHECK kuralları için kullanırım. Mevcut şemada domain'e konmuş NOT NULL'ları bulup kolonlara taşımayı da öneririm."
 </Mulakat>
 
 <Kaynak page="domains.html" label="8.18 Domain Types" />

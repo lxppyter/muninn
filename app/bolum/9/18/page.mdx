@@ -57,7 +57,19 @@ Aktarımdan sonra sayacı tablodaki en büyük numaraya ayarla. Kolonun hangi di
 - Elle numara verdikten sonra `setval(pg_get_serial_sequence(…), max(id))` ile sayacı düzelt.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Yeni eklenen bir satırın numarasını öğrenmenin en kolay yolu nedir?"**
+
+"INSERT'e RETURNING eklemek: INSERT ... RETURNING id, eklenen satırın numarasını hemen döndürür. currval da aynı bağlantıda son alınan numarayı verir, ama RETURNING ayrı bir çağrı gerektirmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Eski veriyi id'leriyle birlikte aktardıktan sonra ilk normal INSERT 'duplicate key' hatası verdi. Neden ve nasıl düzeltirsin?"**
+
+"Dizi elle verilen numaralardan habersizdir; sayacı hâlâ baştadır ve sıradaki nextval tabloda zaten bulunan bir numarayı verir. Kolonun hangi diziyi kullandığını pg_get_serial_sequence ile bulur, setval ile sayacı tablodaki en büyük numaraya ayarlarım: SELECT setval(pg_get_serial_sequence('tablo', 'id'), max(id)) FROM tablo. Her toplu aktarımdan sonra bu adımı betiğe eklerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Fatura numaralarında boşluk olmamalı. Bunu bir dizi ile yapabilir misin?"**
 
 "Hayır. Dizi hızlı olmak için boşluğa izin verir: bir işlem numara alıp geri alınırsa o numara geri gelmez, sunucu çökerse önbellekteki numaralar atlanabilir. Dizi yalnızca 'her numara bir kez verilir' garantisi verir. Boşluksuz numara gerekiyorsa küçük bir sayaç tablosu tutar, numarayı faturayla aynı işlemde UPDATE … RETURNING ile alırım. Satır kilitlendiği için aynı anda fatura kesenler sıraya girer; bu daha yavaştır ama işlem geri alınırsa sayaç da geri alınır. Genelde öneririm: iç kimlik için dizi, kullanıcıya görünen fatura numarası için ayrı ve boşluksuz sayaç."

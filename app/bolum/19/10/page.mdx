@@ -25,7 +25,7 @@ export const metadata = {
 | Varsayılan davranış | `vacuum_truncate` | aşağıda |
 | Dondurma | `vacuum_freeze_*`, `vacuum_failsafe_age`, multixact karşılıkları | 24.1.5 |
 
-Bağlam sütunu okunmalı: `autovacuum_freeze_max_age` ve `autovacuum_worker_slots` yeniden başlatma ister; autovacuum ayarlarının geri kalanı reload ile değişir; `vacuum_*` ayarları oturumda bile değiştirilebilir, yani elle çalıştırılan bir VACUUM için `SET vacuum_cost_delay` yapılabilir.
+Bağlam kolonu okunmalı: `autovacuum_freeze_max_age` ve `autovacuum_worker_slots` yeniden başlatma ister; autovacuum ayarlarının geri kalanı reload ile değişir; `vacuum_*` ayarları oturumda bile değiştirilebilir, yani elle çalıştırılan bir VACUUM için `SET vacuum_cost_delay` yapılabilir.
 
 Birkaç ayrıntı:
 
@@ -48,7 +48,7 @@ VACUUM, tablonun **sonundaki** tamamen boş sayfaları işletim sistemine geri v
 <Komut id="19.10/truncate" title="Aynı silme, iki tablo" caption="kayit 173 sayfaya indi; vacuum_truncate = false olan kayit2 863 sayfada kaldı." />
 
 <Tuzak>
-**Kısa bir kilit bile yoğun bir tabloda sorun olabilir.** Sonu boşalan bir tabloda VACUUM kesme için `ACCESS EXCLUSIVE` kilit ister; bu kilit o tabloya gelen bütün sorguları kısa süre bekletir ve bekleme sunucularında da sorgu iptallerine yol açabilir (26.4'te gördük). Böyle bir tabloda `vacuum_truncate = false` bu kilidi kaldırır; bedeli, sondaki boş sayfaların diske geri verilmemesidir. Sayfalar kaybolmaz: tablo yeni satırlarla onları yeniden kullanır.
+**Kısa bir kilit bile yoğun bir tabloda sorun olabilir.** Sonu boşalan bir tabloda VACUUM kesme için `ACCESS EXCLUSIVE` kilit ister; bu kilit o tabloya gelen bütün sorguları kısa süre bekletir ve standby'larda da sorgu iptallerine yol açabilir (26.4'te gördük). Böyle bir tabloda `vacuum_truncate = false` bu kilidi kaldırır; bedeli, sondaki boş sayfaların diske geri verilmemesidir. Sayfalar kaybolmaz: tablo yeni satırlarla onları yeniden kullanır.
 </Tuzak>
 
 ## Akılda kalsın
@@ -78,7 +78,7 @@ VACUUM, tablonun **sonundaki** tamamen boş sayfaları işletim sistemine geri v
 <Mulakat seviye="senior">
 **"Gece VACUUM sırasında yoğun bir tabloda sorguların kısa süreliğine kilitlendiğini görüyorsun. Neden olabilir?"**
 
-"Büyük olasılıkla VACUUM'un sondaki boş sayfaları geri vermek için aldığı ACCESS EXCLUSIVE kilit; tablonun sonunda toplu silme varsa olur. pg_locks ve log_lock_waits ile doğrularım. Çözüm tablo için vacuum_truncate = false: kilit kalkar, boş sayfalar tabloda kalır ve yeniden kullanılır. Bekleme sunucuları varsa bu kilit WAL ile onlara da gider ve sorgu iptallerine yol açabilir; bu da ayarı kapatmak için ayrı bir neden. Diski gerçekten geri almam gerekirse bunu planlı bir bakım penceresinde yaparım."
+"Büyük olasılıkla VACUUM'un sondaki boş sayfaları geri vermek için aldığı ACCESS EXCLUSIVE kilit; tablonun sonunda toplu silme varsa olur. pg_locks ve log_lock_waits ile doğrularım. Çözüm tablo için vacuum_truncate = false: kilit kalkar, boş sayfalar tabloda kalır ve yeniden kullanılır. Standby'lar varsa bu kilit WAL ile onlara da gider ve sorgu iptallerine yol açabilir; bu da ayarı kapatmak için ayrı bir neden. Diski gerçekten geri almam gerekirse bunu planlı bir bakım penceresinde yaparım."
 </Mulakat>
 
 <Kaynak page="runtime-config-vacuum.html" label="Vacuuming" />

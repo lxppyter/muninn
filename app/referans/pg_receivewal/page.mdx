@@ -46,7 +46,7 @@ Slot artık alınan konumu biliyor. pg_receivewal bağlı değilken de bu konumd
 
 <Komut id="pg_receivewal/sikistirma" title="-Z lz4" />
 
-Doküman, varsayılan olarak WAL'ın diske yalnızca bir WAL dosyası kapandığında senkronlandığını söyler. `--synchronous` alınan WAL'ı hemen diske yazar ve sunucuya hemen bildirir. `--synchronous` ile çalışan pg_receivewal `synchronous_standby_names`'e eklenirse senkron bir bekleme sunucusu olur (26.2.8): birincil bir commit'i, WAL pg_receivewal'ın makinesinde diske yazılmadan onaylamaz. Doküman bir uyarı ekler: pg_receivewal WAL'ı uygulamadığı için, `synchronous_commit` `remote_apply` iken senkron bekleme sunucusu olmasına izin verilmemelidir; bunun için `synchronous_standby_names`'i ayarlamayı, eşleşmeyen bir `application_name` kullanmayı ya da `synchronous_commit`'i değiştirmeyi önerir.
+Doküman, varsayılan olarak WAL'ın diske yalnızca bir WAL dosyası kapandığında senkronlandığını söyler. `--synchronous` alınan WAL'ı hemen diske yazar ve sunucuya hemen bildirir. `--synchronous` ile çalışan pg_receivewal `synchronous_standby_names`'e eklenirse senkron bir standby olur (26.2.8): birincil bir commit'i, WAL pg_receivewal'ın makinesinde diske yazılmadan onaylamaz. Doküman bir uyarı ekler: pg_receivewal WAL'ı uygulamadığı için, `synchronous_commit` `remote_apply` iken senkron standby olmasına izin verilmemelidir; bunun için `synchronous_standby_names`'i ayarlamayı, eşleşmeyen bir `application_name` kullanmayı ya da `synchronous_commit`'i değiştirmeyi önerir.
 
 <Tuzak>
 **Unutulan slot birincilin diskini doldurur.** Doküman slotun bedelini de söyler: alıcı WAL'ı almaya yetişemezse slot sunucunun diskini doldurur. pg_receivewal durursa (makine kapanır, süreç ölür, kimse fark etmez) slot o andan sonraki bütün WAL'ı tutmaya devam eder:
@@ -64,7 +64,7 @@ pg_receivewal'ı bir servis olarak çalıştır ve durduğunda alarm üret; `pg_
 - Slot kullan; yoksa sunucu almadığın WAL'ı silebilir. Ama slot, alıcı durursa birincilin diskini doldurur: izle.
 - Bitmemiş dosya `.partial` olarak kalır. Yeniden başlatınca dizindeki en yeni tamamlanmış dosyadan sonrasını alır.
 - SIGINT, SIGTERM ve `-E` ile ulaşılan LSN'de çıkış kodu 0.
-- Sıfır veri kaybı için `--synchronous` ve senkron bekleme sunucusu; ama `remote_apply` ile asla.
+- Sıfır veri kaybı için `--synchronous` ve senkron standby; ama `remote_apply` ile asla.
 </Ozet>
 
 <Mulakat seviye="junior">

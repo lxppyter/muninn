@@ -72,13 +72,13 @@ Vardiya şefine pg_signal_backend verildi. Bir usta ile postgres'in birer uzun s
 
 ## pg_maintain: bakım
 
-PostgreSQL 17'den beri bakım komutları için ayrı bir rol var. Bakım işinin rolü, sahibi olmadığı bir tabloyu VACUUM'lamaya çalışıyor:
+Bakım komutları için ayrı bir rol var. Bakım işinin rolü, sahibi olmadığı bir tabloyu VACUUM'lamaya çalışıyor:
 
 <Komut id="21.5/maintain-yok" title="Yetkisiz VACUUM" caption="Hata değil, uyarı: tablo atlandı ve komut 'VACUUM' diyerek başarılı gibi bitti." />
 
 <Komut id="21.5/maintain" title="GRANT pg_maintain TO bakimci" />
 
-pg_maintain; VACUUM, ANALYZE, CLUSTER, REINDEX, REFRESH MATERIALIZED VIEW ve LOCK TABLE izni verir, her tablo için. Tek tek tablolara vermek için `GRANT MAINTAIN ON tablo` da vardır (5.9). Yetkisiz VACUUM'un hata değil uyarı vermesine dikkat et: bakım betiği başarılı görünür ama hiçbir şey yapmamış olabilir.
+pg_maintain; VACUUM, ANALYZE, CLUSTER, REPACK, REINDEX, REFRESH MATERIALIZED VIEW ve LOCK TABLE izni verir, her tablo için. Tek tek tablolara vermek için `GRANT MAINTAIN ON tablo` da vardır (5.9). Yetkisiz VACUUM'un hata değil uyarı vermesine dikkat et: bakım betiği başarılı görünür ama hiçbir şey yapmamış olabilir.
 
 ## Dikkatli verilmesi gerekenler
 

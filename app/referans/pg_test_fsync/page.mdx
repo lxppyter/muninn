@@ -12,7 +12,7 @@ export const metadata = {
 **Kargo** şirketi veritabanını yeni bir sanal makineye taşıyacak. DBA taşımadan önce diskin senkron yazma hızını ve makinenin saatini ölçmek istiyor.
 </Senaryo>
 
-Bu iki aracın çıktısı **ölçümdür** ve her çalıştırmada değişir. Aşağıdaki örneklerde sayıları N ile maskeledik; burada önemli olan çıktının biçimi ve nasıl okunacağı. Örnekleri çalıştırdığımız makine bir Docker kabı, gerçek bir veritabanı sunucusu değil; sayıları zaten bir anlam taşımazdı.
+Bu iki aracın çıktısı **ölçümdür** ve her çalıştırmada değişir. Aşağıdaki örneklerde sayıları N ile maskeledik; burada önemli olan çıktının biçimi ve nasıl okunacağı. Örnekleri çalıştırdığımız makine bir Docker container'ı, gerçek bir veritabanı sunucusu değil; sayıları zaten bir anlam taşımazdı.
 
 ## pg_test_fsync
 
@@ -41,13 +41,13 @@ Bir uyarı işareti daha: PostgreSQL dokümanı (28.1), birçok diskin veri yaln
 
 Doküman: pg_test_timing, sistemdeki zamanlama maliyetini ölçen ve sistem saatinin **hiçbir zaman geriye gitmediğini** doğrulayan bir araç. Desteklenen saat kaynaklarını belirli bir süre boyunca olabildiğince hızlı tekrar tekrar okur ve istatistik yazdırır. `-d` süre (varsayılan 3 saniye), `-c` kesme yüzdesi (varsayılan 99.99).
 
-<Komut id="pg_test_fsync/timing" title="pg_test_timing -d 1" caption="Histogram her çalıştırmada değiştiği için yalnızca özet satırları. Bu kapta TSC saat kaynağı kullanılamıyor." />
+<Komut id="pg_test_fsync/timing" title="pg_test_timing -d 1" caption="Histogram her çalıştırmada değiştiği için yalnızca özet satırları. Bu container'da TSC saat kaynağı kullanılamıyor." />
 
 Doküman neden önemli olduğunu söyler: daha küçük (ama sıfır olmayan) farklar daha iyidir, çünkü hem daha hassas saat donanımı hem de bir saat okumasının daha az maliyeti demektir. **Zamanlama verisini yavaş toplayan sistemler daha az doğru `EXPLAIN ANALYZE` sonuçları verebilir.** Araç ayrıca `track_io_timing`'in yararlı sonuçlar üretip üretmeyeceğine ve TSC saat kaynağının (`timing_clock_source`) kullanılabilir olup olmadığına karar vermeye yardım eder.
 
 Çıktıda iki blok var: bir histogram (her satır o nanosaniye değerine kadar süren okumaların yüzdesi ve sayısı) ve gözlenen kesin süreler. Doküman, kesin süreler listesinin kesme yüzdesinde kesildiğini ama **gözlenen en büyük farkın her zaman** gösterildiğini söyler.
 
-Örnek çıktımızın son satırları bu kabın bir sanallaştırma ortamında olduğunu ve TSC'nin kullanılamadığını söylüyor; PostgreSQL burada sistem saatini (`clock_gettime`) kullanır. Dokümandaki örnekte ise TSC kullanılabiliyor ve varsayılan oluyor; `timing_clock_source` `system` yapılarak kapatılabilir.
+Örnek çıktımızın son satırları bu container'ın bir sanallaştırma ortamında olduğunu ve TSC'nin kullanılamadığını söylüyor; PostgreSQL burada sistem saatini (`clock_gettime`) kullanır. Dokümandaki örnekte ise TSC kullanılabiliyor ve varsayılan oluyor; `timing_clock_source` `system` yapılarak kapatılabilir.
 
 ## Akılda kalsın
 

@@ -230,16 +230,22 @@ Mevcut bir tabloyu silmeden değiştirmek (kolon eklemek, adını değiştirmek)
 - `DROP TABLE` geri alınamaz. `IF EXISTS` hatayı NOTICE'a çevirir ama standart değildir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"SELECT * FROM tablo LIMIT 10 ile son eklenen 10 kaydı alabilir miyim?"**
 
 "Hayır. SQL'de `ORDER BY` olmadan satır sırası garanti değildir. PostgreSQL satırları diskte durdukları sırayla okur. Bir `UPDATE` satırın yeni sürümünü başka bir yere yazar, `VACUUM` sonrası yeni satırlar sayfanın ortasındaki boşluklara yerleşebilir. Son eklenen 10 kaydı istiyorsam bir zaman damgası ya da artan bir kimlik kolonu üzerinden `ORDER BY ... DESC LIMIT 10` yazarım."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir tabloda birebir aynı iki satır varsa yalnızca birini nasıl silersin?"**
 
 "Satırı tarif edecek bir kolon yoksa `WHERE` ikisine de uyar ve ikisi birden silinir. Bu durum tabloda bir birincil anahtar olmadığını gösterir. Acil durumda satırın fiziksel adresi olan `ctid` ile birini silebilirim, ama asıl çözüm tabloya bir kimlik kolonu ve birincil anahtar eklemektir. Her tablonun satırları ayırt eden bir anahtarı olmalı."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip 900 kolonlu bir tablo istiyor; PostgreSQL 1600'e izin veriyor. Ne dersin?"**
+
+"Doküman kolon sınırının tiplere göre 250 ile 1600 arasında değiştiğini söyler. Tablo kurulabilse bile satır diskteki bir sayfaya sığmak zorunda: sabit boyutlu kolonlar satırın içinde durur, değişken boyutlu büyük değerler TOAST ile dışarı taşınabilir. Bu yüzden geniş sabit boyutlu kolonlar dolunca satır ekleme hata verebilir. Daha önemlisi, doküman bu sınırlara yakın tabloların olağandışı olduğunu ve çoğu zaman tasarım sorununa işaret ettiğini söyler. Kolonları anlamlı gruplara ayırıp birkaç tabloya bölmeyi önerir, gerçekten seyrek nitelikler varsa onları ayrı bir tabloda tutarım."
 </Mulakat>
 
 <Kaynak page="ddl-basics.html" label="5.1 Table Basics" />

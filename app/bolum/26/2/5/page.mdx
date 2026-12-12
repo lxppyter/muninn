@@ -23,8 +23,8 @@ export const metadata = {
 Birincilde üç şey gerekir:
 
 - **Bir replikasyon rolü:** `REPLICATION` özelliği olan, yalnızca bu iş için kullanılan bir rol (21.2). Süper kullanıcı kullanma.
-- **pg_hba.conf'ta bir `replication` satırı:** veritabanı sütununa `replication` yazılır; normal veritabanı satırları replikasyon bağlantılarını kapsamaz (20.1). Gerçek kurulumda adres replikanın IP'sidir.
-- **wal_level = replica** ve yeterli **max_wal_senders**: PostgreSQL 10'dan beri varsayılanlar bunlar. Her replika ve her pg_basebackup bir WAL göndericisi kullanır.
+- **pg_hba.conf'ta bir `replication` satırı:** veritabanı kolonuna `replication` yazılır; normal veritabanı satırları replikasyon bağlantılarını kapsamaz (20.1). Gerçek kurulumda adres replikanın IP'sidir.
+- **wal_level = replica** ve yeterli **max_wal_senders**: Varsayılanlar bunlardır. Her replika ve her pg_basebackup bir WAL göndericisi kullanır.
 
 Fiziksel replikada birincil ve replika **aynı major sürümde** ve aynı platformda olmalıdır; replika birincilin blok blok kopyasıdır (26.2.1).
 
@@ -84,7 +84,7 @@ Gecikme, birincilin konumu ile replikanın oynattığı konum arasındaki farkt�
 <Mulakat seviye="junior">
 **"PostgreSQL'de bir streaming replika nasıl kurulur?"**
 
-"Birincilde REPLICATION özelliği olan bir rol oluşturur, pg_hba.conf'a replikanın adresi için veritabanı sütununda replication yazan bir satır eklerim. wal_level replica ve max_wal_senders varsayılanları genellikle yeterlidir. Replika sunucusunda pg_basebackup -h birincil -U rol -D veri_dizini -R çalıştırırım; -R, standby.signal dosyasını ve birincile bağlantı bilgisini (primary_conninfo) ekler. Sonra replikayı başlatırım. Birincilde pg_stat_replication'da state streaming olarak görünmesi, replikada pg_is_in_recovery()'nin true dönmesi kurulumun çalıştığını gösterir."
+"Birincilde REPLICATION özelliği olan bir rol oluşturur, pg_hba.conf'a replikanın adresi için veritabanı kolonunda replication yazan bir satır eklerim. wal_level replica ve max_wal_senders varsayılanları genellikle yeterlidir. Replika sunucusunda pg_basebackup -h birincil -U rol -D veri_dizini -R çalıştırırım; -R, standby.signal dosyasını ve birincile bağlantı bilgisini (primary_conninfo) ekler. Sonra replikayı başlatırım. Birincilde pg_stat_replication'da state streaming olarak görünmesi, replikada pg_is_in_recovery()'nin true dönmesi kurulumun çalıştığını gösterir."
 </Mulakat>
 
 <Mulakat seviye="mid">

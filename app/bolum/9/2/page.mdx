@@ -51,13 +51,25 @@ Tersi `IS NOT DISTINCT FROM`'dur: NULL'ları eşit sayan bir eşitlik.
 <Ozet>
 - `BETWEEN` iki ucu da kapsar. Zaman aralıkları için `>= başlangıç AND < bitiş` yaz.
 - NULL ile `=`, `<>`, `<` sonuçları NULL'dur; NULL'u sormak için `IS NULL`.
-- `IS DISTINCT FROM` NULL'ları da karşılaştırır; değişiklik tespiti ve tetikleyiciler için doğru operatördür.
+- `IS DISTINCT FROM` NULL'ları da karşılaştırır; değişiklik tespiti ve trigger'lar için doğru operatördür.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"NULL = NULL ne döner?"**
+
+"NULL döner, true değil. NULL bilinmeyen demektir ve bilinmeyen iki şeyin eşit olup olmadığı da bilinmez. NULL kontrolü için = NULL değil, IS NULL yazılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Dünün siparişlerini getiren bir sorgu yaz. Sipariş zamanı timestamptz."**
 
 "WHERE siparis_zamani >= current_date - 1 AND siparis_zamani < current_date. BETWEEN kullanmam, çünkü iki ucu da kapsar ve bugünün gece yarısındaki siparişi de alır; '23:59:59' gibi bir üst sınır da mikro saniyeleri kaçırır. Yarı açık aralık her hassasiyette doğru çalışır ve siparis_zamani üzerindeki indeksi kullanabilir. Bir de: kolonu date'e çevirip karşılaştırmam (siparis_zamani::date = ...), çünkü bu, kolon üzerindeki normal indeksin kullanılmasını engeller. current_date oturumun saat dilimine göre hesaplanır; raporun hangi dilime göre 'dün' olduğunu netleştiririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir tablodaki değişiklikleri eski ve yeni kopya arasında karşılaştırarak bulan bir iş, bazı değişiklikleri kaçırıyor. Neden olabilir?"**
+
+"Karşılaştırma büyük ihtimalle eski.kolon `<>` yeni.kolon ile yapılıyor. İki taraftan biri NULL olunca sonuç NULL olur ve satır elenir; yani bir değerin NULL'a dönmesi ya da NULL'dan bir değere geçmesi değişiklik sayılmaz. Karşılaştırmayı IS DISTINCT FROM ile yazarım: NULL'u sıradan bir değer gibi karşılaştırır ve sonucu hiçbir zaman NULL olmaz. Eşitlik için de tersini, IS NOT DISTINCT FROM'u kullanırım."
 </Mulakat>
 
 <Kaynak page="functions-comparison.html" label="9.2 Comparison Functions and Operators" />

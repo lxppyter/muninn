@@ -106,10 +106,22 @@ Var olan bir tablonun kolon tiplerini görmek için psql'de `\d tablo` yeterli. 
 - Tip değiştirmek büyük tablolarda pahalıdır; baştan doğru seç.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Doğum tarihlerini neden text değil de date kolonunda saklarsın?"**
+
+"date kolonu geçersiz bir tarihi, örneğin 30 Şubat'ı, daha girişte reddeder; text her şeyi kabul eder. Tarihler doğru sıralanır, metinde ise karakter karakter sıralama yapılır. Tarihe gün eklemek ya da iki tarihin farkını almak doğrudan yapılır, metinde her sorguda dönüştürmek gerekir. Ayrıca date 4 bayt yer kaplar."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Yeni bir tablo tasarlıyorsun. Kolon tiplerini seçerken nelere dikkat edersin?"**
 
 "Önce kolonun anlamına bakarım: tarih date, bir an timestamptz, para numeric, evet-hayır boolean. Böylece veritabanı geçersiz değerleri kendisi reddeder ve doğru işlemler kullanılabilir. Sonra aralığa bakarım: büyüyecek bir kimlik için integer yerine bigint seçerim, çünkü integer 2,1 milyarda biter ve sonradan değiştirmek bütün tabloyu yeniden yazar. Metin için gerçek bir uzunluk kuralı yoksa text kullanırım. Esnek veri için jsonb, ama sorgulanan ve kısıt gereken alanları ayrı kolonlara çıkarırım. Bir de boyutu düşünürüm: milyonlarca satırda her bayt tabloya, indekslere ve yedeklere yansır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yıllardır her şeyin text kolonlarda tutulduğu büyük bir tabloyu doğru tiplere geçireceksin. Nasıl planlarsın?"**
+
+"Önce her kolonda yeni tipe dönüşmeyecek değerleri sorguyla bulurum; yıllar içinde geçersiz veri birikmiş olur ve dönüşüm tek bir satırda bile başarısız olursa bütün komut geri alınır. Bu satırları iş birimiyle birlikte düzeltirim. Tip değişikliği çoğu durumda tabloyu ve indekslerini yeniden yazar ve bu sırada tablo kilitlenir; büyük bir tabloda bu uzun sürer. Bu yüzden değişikliği önce bir kopyada deneyip süresini ölçer, düşük trafikli bir zamana koyarım. Kolona bağlı kısıtları önce silip dönüşümden sonra yeni tipe uygun biçimde yeniden eklerim."
 </Mulakat>
 
 <Kaynak page="datatype.html" label="8. Data Types" />

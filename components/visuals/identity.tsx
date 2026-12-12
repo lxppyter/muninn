@@ -16,7 +16,7 @@ const ID = visuals.identity as {
 };
 
 const KIND_LABEL: Record<string, string> = {
-  serial: "serial",
+  serial: "SERIAL",
   bydefault: "BY DEFAULT",
   always: "ALWAYS",
 };

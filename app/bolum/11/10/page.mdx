@@ -59,10 +59,22 @@ Diğer önemli örnekler başka bölümlerde: GIN'de jsonb için daha küçük a
 - text_pattern_ops sıralamaya ve büyüktür/küçüktür karşılaştırmalarına yaramaz; ikisi de gerekiyorsa iki indeks kur.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"text_pattern_ops ne işe yarar?"**
+
+"Değerleri collation'a bakmadan harf harf karşılaştıran bir operatör sınıfıdır. Veritabanı C collation ile kurulmamışsa normal B-tree indeksi LIKE 'abc%' önek aramasında kullanılamaz; text_pattern_ops ile kurulan indeks kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Geliştirme ortamında LIKE 'abc%' sorgusu indeks kullanıyor, üretimde kullanmıyor. Neden olabilir?"**
 
 "İlk bakacağım şey iki veritabanının collation'ı. Geliştirme veritabanı büyük ihtimalle C ya da POSIX collation ile kurulmuş; orada normal B-tree indeksi önek aramasını destekler. Üretim ise en_US.UTF-8 ya da tr_TR gibi dile özgü bir collation kullanıyorsa normal indeks LIKE için kullanılamaz. \l ile veritabanının, \d tablo ile kolonun collation'ına bakarım. Çözüm, o kolona text_pattern_ops sınıfıyla ikinci bir indeks eklemek; sıralama sorguları için mevcut indeksi silmem. Arama ortada geçen kelimeleri de bulmalıysa (LIKE '%abc%') bu da yetmez; o zaman pg_trgm eklentisiyle GIN trigram indeksi düşünürüm. Ayrıca geliştirme ve üretim ortamlarının aynı collation ile kurulmasını sağlarım ki bu tür farklar önceden görülsün."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip arkadaşın 'text_pattern_ops indeksi LIKE'ı da yapıyor' diyerek kolonun normal indeksini silmek istiyor. Ne dersin?"**
+
+"Silmemesini söylerim. text_pattern_ops indeksi harf harf sıralıdır; ORDER BY kolon ise veritabanının collation'ına göre, örneğin Türkçe sıraya göre ister. Bu iki sıra farklı olduğu için sıralama sorguları ve `<`, > karşılaştırmaları bu indeksi kullanamaz. Hem önek araması hem dile göre sıralama gerekiyorsa iki indeks birlikte durmalı. Silmeden önce pg_stat_user_indexes'te normal indeksin idx_scan sayısına bakar, kullanıldığını gösteririm."
 </Mulakat>
 
 <Kaynak page="indexes-opclass.html" label="11.10 Operator Classes and Operator Families" />

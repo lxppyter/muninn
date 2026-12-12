@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { DOCS_BASE } from "@/lib/toc";
 
 // Labels are uppercased by CSS with lang="tr", which turns an English or SQL
-// "i" into "İ" (JUNİOR, JİT). So only the fixed Turkish label is uppercased;
-// a free-form title is shown as written, and English words carry lang="en".
+// "i" into "İ". So English words in a label are written in capitals in the
+// source (JUNIOR), and a free-form title is shown as written.
 function Box({
   label,
   title,
@@ -51,8 +51,19 @@ export const Senaryo = ({ children }: { children: ReactNode }) => (
 
 /** An analogy or picture to hold in your head. */
 // Pages write titles as "Zihnindeki resim: huni"; the part after the colon is the title.
-export const Zihin = ({ children, title = "Zihnindeki resim" }: { children: ReactNode; title?: string }) => (
-  <Box label="Zihnindeki resim" title={title.replace(/^Zihnindeki resim:?\s*/, "") || undefined} icon="◎" tone="green">
+export const Zihin = ({
+  children,
+  title = "Zihnindeki resim",
+}: {
+  children: ReactNode;
+  title?: string;
+}) => (
+  <Box
+    label="Zihnindeki resim"
+    title={title.replace(/^Zihnindeki resim:?\s*/, "") || undefined}
+    icon="◎"
+    tone="green"
+  >
     {children}
   </Box>
 );
@@ -74,13 +85,19 @@ export const Ozet = ({ children }: { children: ReactNode }) => (
 /** A sentence you can say in an interview. */
 // Interview questions come in three levels: junior (concepts), mid
 // (troubleshooting) and senior (design and trade-offs).
-const SEVIYE = { junior: "Junior", mid: "Mid", senior: "Senior" } as const;
-export const Mulakat = ({ seviye, children }: { seviye?: keyof typeof SEVIYE; children: ReactNode }) => (
+const SEVIYE = { junior: "JUNIOR", mid: "MID", senior: "SENIOR" } as const;
+export const Mulakat = ({
+  seviye,
+  children,
+}: {
+  seviye?: keyof typeof SEVIYE;
+  children: ReactNode;
+}) => (
   <Box
     label={
       seviye ? (
         <>
-          Mülakatta · <span lang="en">{SEVIYE[seviye]}</span>
+          Mülakatta · {SEVIYE[seviye]}
         </>
       ) : (
         "Mülakatta"
@@ -94,22 +111,38 @@ export const Mulakat = ({ seviye, children }: { seviye?: keyof typeof SEVIYE; ch
 );
 
 /** Link to the official PostgreSQL 19 docs. */
-export function Kaynak({ page, anchor, label }: { page: string; anchor?: string; label: string }) {
+export function Kaynak({
+  page,
+  anchor,
+  label,
+}: {
+  page: string;
+  anchor?: string;
+  label: string;
+}) {
   const href = DOCS_BASE + page + (anchor ? `#${anchor}` : "");
   return (
     <a
+      data-pagefind-ignore
       href={href}
       target="_blank"
       rel="noreferrer"
       className="not-prose my-4 inline-flex items-center gap-2 rounded border border-rule bg-raised px-3 py-1.5 font-mono text-[11px] tracking-[0.14em] text-muted uppercase no-underline hover:border-signal hover:text-pale"
     >
-      <span className="text-signal">§</span> Resmi doküman: <span lang="en">{label}</span> ↗
+      <span className="text-signal">§</span> Resmi doküman:{" "}
+      {label.toUpperCase()} ↗
     </a>
   );
 }
 
 // A deep-dive block: goes one step beyond the main explanation.
-export function Derin({ title, children }: { title?: string; children: ReactNode }) {
+export function Derin({
+  title,
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) {
   return (
     <aside className="my-8 rounded-lg border border-dashed border-rule bg-raised/60 p-5">
       <div className="mb-2 font-mono text-[11px] text-signal">

@@ -76,16 +76,16 @@ VALUES, birçok satırı farklı değerlerle tek komutta güncellemek için de k
 
 <Sql id="7.7/toplu-update" title="UPDATE ... FROM (VALUES ...)" caption="Tek komut, üç farklı değer. RETURNING'deki old ve new 6.4'te." />
 
-<Derin title="Planda VALUES ve uzun listeler">
-- VALUES planda bir **Values Scan** düğümüdür; satırlar sorgu metninden gelir, diskten okunmaz.
+<Derin title="VALUES ve uzun listeler">
+- VALUES'un satırları sorgu metninden gelir, diskten okunmaz.
 - Planlayıcı bir VALUES listesinin satır sayısını tam bilir, ama kolonlar için istatistiği yoktur. Binlerce satırlık bir liste büyük bir tabloyla birleştirilecekse, listeyi geçici bir tabloya koyup `ANALYZE` çalıştırmak daha iyi bir plan verebilir.
 - Uygulamadan çok sayıda değer gönderirken uzun bir VALUES metni yerine bir dizi parametresi de kullanılabilir: `FROM unnest($1::int[], $2::numeric[]) AS d (hesap_id, tutar)`. Sorgu metni sabit kalır ve hazırlanmış ifade olarak yeniden kullanılabilir.
 </Derin>
 
 <Zihin title="Zihnindeki resim: kâğıda yazılmış küçük bir tablo">
 - **VALUES:** Veritabanında olmayan, sorgunun yanına iliştirilmiş küçük bir tablo.
-- **AS kur (para_birimi, oran):** Kâğıdın başına sütun başlıklarını yazmak.
-- **Tip çözümü:** Sütundaki yazıların hepsini aynı biçime getirmek; biri uymazsa kâğıt geri gelir.
+- **AS kur (para_birimi, oran):** Kâğıdın başına kolon başlıklarını yazmak.
+- **Tip çözümü:** Kolondaki yazıların hepsini aynı biçime getirmek; biri uymazsa kâğıt geri gelir.
 </Zihin>
 
 ## Akılda kalsın
@@ -99,16 +99,22 @@ VALUES, birçok satırı farklı değerlerle tek komutta güncellemek için de k
 - `UPDATE … FROM (VALUES …)` birçok satırı farklı değerlerle tek komutta günceller.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Binlerce satırı, her biri farklı bir değerle güncellemen gerekiyor. Nasıl yaparsın?"**
 
 "Her satır için ayrı bir UPDATE göndermem; her biri sunucuya ayrı bir gidiş-dönüş olur. Değerleri bir VALUES listesi ya da dizi parametreleriyle unnest olarak verir, UPDATE ... FROM ile tek komutta birleştiririm: UPDATE hesap SET bakiye = bakiye + d.tutar FROM (VALUES ...) AS d (hesap_id, tutar) WHERE hesap.hesap_id = d.hesap_id. Liste çok büyükse önce COPY ile geçici bir tabloya yükler, ANALYZE çalıştırır ve o tabloyla güncellerim. Bir hedef satırın listede iki kez geçmemesine de dikkat ederim: UPDATE ... FROM'da bir satır birden çok eşleşirse hangisinin uygulanacağı belli değildir."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"SELECT * FROM (VALUES ('2026-12-01')) v WHERE column1 > CURRENT_DATE hata veriyor. Neden?"**
 
 "VALUES içindeki tırnaklı sabitin tipi yok; başka bir ipucu olmadığı için kolon text olur. Sonra text ile date karşılaştırılmaya çalışılıyor ve bunun için bir operatör yok. Çözüm, değere tip vermek: VALUES ('2026-12-01'::date). INSERT ... VALUES'ta bu sorun çıkmaz, çünkü orada değerler hedef kolonun tipini alır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Uygulama bir tarih listesini FROM (VALUES ...) içinde gönderiyor ve sorgu 'operator does not exist: date > text' hatası veriyor. Ne yaparsın?"**
+
+"VALUES'taki tırnaklı sabitlerin kendi tipi yoktur; kolondaki değerlerin hepsi böyleyse kolon text olur. INSERT ... VALUES'ta değerler hedef kolonun tipini aldığı için sorun çıkmaz, ama FROM'daki bir VALUES'un hedef kolonu yoktur. İlk satırdaki değere tip veririm: VALUES ('2026-12-01'::date); diğer satırlar ona uyar. Liste uygulamadan geliyorsa sorgu metnini sabit tutmak için dizi parametresiyle unnest($1::date[]) kullanırım; böylece tip de parametrede belirlenmiş olur."
 </Mulakat>
 
 <Kaynak page="queries-values.html" label="7.7 VALUES Lists" />

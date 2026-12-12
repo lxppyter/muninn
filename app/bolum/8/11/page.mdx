@@ -27,7 +27,7 @@ Tam metin araması gerekiyorsa bu tipler doğru araçtır; GIN indeksiyle büyü
 Basit bir "içinde geçiyor mu?" sorusu için ise `ILIKE` yeterlidir.
 
 <Tuzak>
-**Kelime aramasını LIKE '%...%' ile yapmak.** LIKE büyük-küçük harfi ayırır, ek almış kelimeleri bulmaz ve baştaki `%` yüzünden normal bir B-tree indeksi kullanamaz; her aramada bütün tablo taranır. Kelimeyle arama yapılacaksa tsvector, tsquery ve GIN indeksi kullan.
+**Kelime aramasını LIKE '%...%' ile yapmak.** LIKE büyük-küçük harfi ayırır, yalnızca yazılan harf dizisini arar (kelimenin kökünü ya da farklı biçimlerini tanımaz) ve baştaki `%` yüzünden normal bir B-tree indeksi kullanamaz; her aramada bütün tablo taranır. Kelimeyle arama yapılacaksa tsvector, tsquery ve GIN indeksi kullan.
 </Tuzak>
 
 ## Akılda kalsın
@@ -38,10 +38,22 @@ Basit bir "içinde geçiyor mu?" sorusu için ise `ILIKE` yeterlidir.
 - Hızlı arama için GIN indeksi; ayrıntılar 12. bölümde.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"to_tsvector bir metne ne yapar?"**
+
+"Metni kelimelere ayırır, küçük harfe çevirir ve seçilen dilin kurallarına göre kelimeleri köklerine indirir. Sonuç bir tsvector'dür. Bir tsquery ile @@ operatörü kullanılarak belgenin sorguya uyup uymadığı sorulur."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Ürün açıklamalarında arama için LIKE '%kelime%' kullanılıyor ve yavaş. Ne önerirsin?"**
 
-"Baştaki % yüzünden B-tree indeksi kullanılamıyor, her sorgu bütün tabloyu tarıyor. Üstelik LIKE büyük-küçük harfe ve kelime eklerine takılıyor. Tam metin aramaya geçerim: to_tsvector ile açıklamadan bir tsvector üretip (ifade indeksi ya da üretilen kolon olarak) üzerine GIN indeksi kurarım, sorguları to_tsquery ve @@ ile yazarım. Yalnızca kelime parçası araması gerekiyorsa pg_trgm eklentisinin trigram GIN indeksi de bir seçenektir."
+"Baştaki % yüzünden B-tree indeksi kullanılamıyor, her sorgu bütün tabloyu tarıyor. Üstelik LIKE büyük-küçük harfi ayırıyor ve yalnızca yazılan harf dizisini arıyor; kelimenin kökünü tanımıyor. Tam metin aramaya geçerim: to_tsvector ile açıklamadan bir tsvector üretip (ifade indeksi ya da üretilen kolon olarak) üzerine GIN indeksi kurarım, sorguları to_tsquery ve @@ ile yazarım. Yalnızca kelime parçası araması gerekiyorsa pg_trgm eklentisinin trigram GIN indeksi de bir seçenektir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Tam metin arama için tsvector'ı ayrı bir kolonda elle mi tutarsın, başka bir yol mu seçersin?"**
+
+"Elle tutulan bir kolon, metin değiştiğinde güncellenmeyi unutabilir. Çoğu zaman to_tsvector(...) ifadesi üzerine bir GIN indeksi kurarım ya da tsvector'ı üretilen bir kolon olarak tanımlarım; ikisinde de değer metinden kendiliğinden hesaplanır. İfade indeksinde sorgunun indeksteki ifadeyle aynı yazılması gerekir; üretilen kolon bunu kolaylaştırır. Dil ayarını açıkça veririm ki sonuç sunucunun varsayılan ayarına bağlı kalmasın. Ayrıntılar 12. bölümde."
 </Mulakat>
 
 <Kaynak page="datatype-textsearch.html" label="8.11 Text Search Types" />

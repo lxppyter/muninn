@@ -47,7 +47,7 @@ Ayarlar:
 - **min_parallel_table_scan_size** (1024 × 8 kB = 8 MB): bundan küçük tablolar için paralel tarama düşünülmez.
 - **parallel_setup_cost**, **parallel_tuple_cost**: işçi başlatmanın ve işçiden lidere satır taşımanın planlayıcıdaki maliyeti.
 
-İşçi sayısı tablo boyutuna göre seçilir: kabaca tablo boyutu min_parallel_table_scan_size'ın her **3 katında** bir işçi daha (8 MB → 1, 24 MB → 2, 72 MB → 3…). Sınırı kaldırınca 100 MB'lık tablomuz için:
+Planlanan işçi sayısı tablo boyutuyla birlikte artar. Sınırı kaldırınca 100 MB'lık tablomuz için:
 
 <Sql id="15.1/dort" title="max_parallel_workers_per_gather = 8" caption="Workers Planned: 3. Sınır 8 olsa da tablo boyutu 3 işçiye yetiyor." />
 
@@ -67,7 +67,6 @@ Sorgu hata vermez, yalnızca beklenenden yavaş çalışır. Yoğun saatlerde bi
 
 - **Az satır döndüren hızlı sorgular:** indeksle birkaç satır bulan bir sorgu için işçi başlatmak sorgudan uzun sürer. Planlayıcı bunu bilir ve paralel plan seçmez.
 - **Çok sayıda eşzamanlı küçük sorgu çalışan sistemler (OLTP):** çekirdekler zaten diğer oturumlarla meşguldür. Paralellik en çok, az sayıda büyük rapor sorgusu çalışan sistemlerde işe yarar.
-- **Disk darboğazı:** paralel işçiler işlemciyi paylaştırır; disk zaten tam hızda okuyorsa kazanç sınırlıdır.
 
 ## Akılda kalsın
 
@@ -79,7 +78,19 @@ Sorgu hata vermez, yalnızca beklenenden yavaş çalışır. Yoğun saatlerde bi
 - **Workers Launched**, Planned'dan az olabilir: işçi havuzu doluysa sorgu sessizce daha az işçiyle çalışır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Bir planın paralel çalıştığını nasıl anlarsın?"**
+
+"Planda Gather ya da sıralı sonuç gerektiğinde Gather Merge düğümü görürüm. Bu düğümün altındaki her şey paralel çalışır, üstündeki her şey yalnızca liderde. Workers Planned planlanan, Workers Launched gerçekten başlatılan işçi sayısını gösterir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Paralel bir planda Parallel Seq Scan satırında loops=3 ve actual rows=600000 görüyorsun. Toplam kaç satır okundu, neden 3?"**
+
+"actual rows süreç başına ortalamadır; toplam yaklaşık 1,8 milyon satırdır. 3 sürecin ikisi işçi, üçüncüsü sorguyu çalıştıran lider süreçtir. Doküman liderin de planın o kısmını çalıştırdığını, ayrıca işçilerden gelen satırları okumakla görevli olduğunu söyler."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"16 çekirdekli bir sunucuda büyük bir rapor sorgusu yalnızca 3 süreçle çalışıyor. Daha fazla çekirdek kullanmasını nasıl sağlarsın? Riski ne?"**
 
 "Önce EXPLAIN ANALYZE ile Workers Planned ve Workers Launched'a bakarım. Planned 2 ise sınır büyük ihtimalle max_parallel_workers_per_gather'ın varsayılan değeri 2'dir; Planned yüksek ama Launched düşükse havuz (max_parallel_workers ya da max_worker_processes) doludur. Yalnızca bu rapor için oturumda SET max_parallel_workers_per_gather = 8 yapabilirim; tablo boyutu da işçi sayısını sınırlar, gerekirse ALTER TABLE … SET (parallel_workers = 8) ile tablo bazında belirtirim. Riski: her işçi ayrı bir süreç ve kendi work_mem'ini kullanır; 8 işçili bir sıralama 8 kat bellek harcayabilir. Ayrıca bir sorgu 8 çekirdeği kaplarsa aynı anda çalışan diğer sorgular yavaşlar. Bu yüzden genel varsayılanları düşük tutar, yüksek paralelliği yalnızca rapor oturumlarına ya da rapor sunucusuna veririm. max_parallel_workers'ı da çekirdek sayısını aşmayacak şekilde ayarlarım."

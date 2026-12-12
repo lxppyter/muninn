@@ -38,7 +38,7 @@ Her fonksiyonun bir paralel etiketi vardır; `pg_proc.proparallel` kolonunda dur
 | `r` RESTRICTED | yalnızca liderde çalışabilir | random |
 | `u` UNSAFE | sorgu paralel olamaz | nextval |
 
-- **UNSAFE:** sorguda bir tane bile varsa planın hiçbir yerinde paralellik olmaz. Veritabanına yazan, sequence kullanan (`nextval`), işlem durumunu değiştiren (PL/pgSQL'de `EXCEPTION` bloğu da buna dahil) ya da ayarları kalıcı değiştiren fonksiyonlar böyledir.
+- **UNSAFE:** sorguda bir tane bile varsa planın hiçbir yerinde paralellik olmaz. Veritabanına yazan, sequence kullanan (`nextval`), işlem durumunu değiştiren (doküman, hata kurtarma için alt işlem kullanmayı bunun dışında tutar; PL/pgSQL'deki `EXCEPTION` bloğu böyle bir alt işlemdir) ya da ayarları kalıcı değiştiren fonksiyonlar böyledir.
 - **RESTRICTED:** sorgu paralel olabilir, ama bu fonksiyon yalnızca liderde, yani Gather'ın üstünde çalışır. Geçici tablolara, imleçlere, hazırlanmış komutlara ya da oturuma özel duruma (random'ın tohumu gibi) dokunan fonksiyonlar böyledir.
 - **SAFE:** her yerde çalışabilir. Yalnızca verilen değerlerle hesap yapan fonksiyonlar.
 
@@ -67,7 +67,7 @@ Yeni fonksiyonlarda etiketi en baştan yaz: `CREATE FUNCTION … PARALLEL SAFE`.
 
 Burada şanslıyız: PostgreSQL yazmayı yakaladı ve hata verdi. Rapor dün çalışıyordu, bugün hata veriyor. Her yanlış etiket bu kadar görünür olmaz: doküman, yanlış etiketlenmiş bir fonksiyonun paralel sorguda hata verebileceğini **ya da yanlış sonuç döndürebileceğini** açıkça söyler. Hata en iyi ihtimaldir.
 
-Kural: bir fonksiyonu SAFE işaretlemeden önce içini oku. Veritabanına yazıyor, sequence kullanıyor, EXCEPTION bloğu açıyor ya da geçici tablolara dokunuyorsa SAFE değildir.
+Kural: bir fonksiyonu SAFE işaretlemeden önce içini oku. Veritabanına yazıyor, sequence kullanıyor, işlem durumunu değiştiriyor ya da geçici tablolara dokunuyorsa SAFE değildir.
 </Tuzak>
 
 ## Akılda kalsın
@@ -76,13 +76,25 @@ Kural: bir fonksiyonu SAFE işaretlemeden önce içini oku. Veritabanına yazıy
 - Kendi yazdığın fonksiyonlar varsayılan olarak **PARALLEL UNSAFE**'tir; sorguda bir tanesi bile varsa plan paralel olmaz.
 - Rapor bir fonksiyon eklenince yavaşladıysa `pg_proc.proparallel`'e bak: `u` mu?
 - Yalnızca verilen değerlerle hesap yapan fonksiyonları `PARALLEL SAFE` işaretle (`CREATE` ya da `ALTER FUNCTION`).
-- PostgreSQL etiketi kontrol etmez. Veri yazan, sequence kullanan, EXCEPTION bloğu açan fonksiyon UNSAFE'tir; geçici tablolara dokunan RESTRICTED'tir. Yanlış SAFE etiketi hata ya da yanlış sonuç demektir.
+- PostgreSQL etiketi kontrol etmez. Veri yazan, sequence kullanan ya da işlem durumunu değiştiren fonksiyon UNSAFE'tir; geçici tablolara dokunan RESTRICTED'tir. Yanlış SAFE etiketi hata ya da yanlış sonuç demektir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Kendi yazdığın bir fonksiyonun paralel etiketi varsayılan olarak nedir?"**
+
+"PARALLEL UNSAFE. Doküman, aksi belirtilmedikçe bütün kullanıcı tanımlı fonksiyonların paralel için güvensiz sayıldığını söyler. Böyle bir fonksiyon içeren sorgu paralel plan kullanamaz. Fonksiyon yalnızca hesap yapıyorsa CREATE FUNCTION ... PARALLEL SAFE ile ya da sonradan ALTER FUNCTION ile işaretlenir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"PARALLEL RESTRICTED ile PARALLEL UNSAFE arasındaki fark nedir?"**
+
+"UNSAFE bir fonksiyon sorguda bir tane bile varsa planın hiçbir yerinde paralellik olmaz. RESTRICTED fonksiyon ise sorgunun paralel olmasına izin verir, ama kendisi yalnızca liderde, Gather'ın üstünde çalışır. Geçici tablolara, imleçlere, hazırlanmış komutlara ya da oturuma özel duruma dokunan fonksiyonlar RESTRICTED'tir; doküman random ve setseed'i örnek verir."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Uygulamada 200 tane PL/pgSQL fonksiyonu var ve raporların çoğu paralel çalışmıyor. Bir geliştirici hepsini tek komutla PARALLEL SAFE yapmayı öneriyor. Ne dersin?"**
 
-"Toplu olarak yapmam. PostgreSQL bu etiketi doğrulamaz, ona güvenir; veri yazan bir fonksiyonu SAFE yaparsam paralel planlarda hata alırım, doküman yanlış etiketin yanlış sonuç da üretebileceğini söylüyor. Önce raporlarda gerçekten kullanılan fonksiyonları bulurum; yavaş raporların EXPLAIN çıktısında Gather olmamasının sebebi bunlar mı, pg_proc.proparallel ile bakarım. Sonra her birinin içini okurum: yalnızca hesap yapan fonksiyonları SAFE, geçici tabloya ya da oturuma özel duruma dokunanları RESTRICTED işaretlerim; yazan, sequence kullanan ya da EXCEPTION bloğu açanları UNSAFE bırakırım. Değişikliği bir migration olarak ekler, kod incelemesinde yeni fonksiyonlarda etiketin baştan yazılmasını kural yaparım. Son olarak raporların EXPLAIN ANALYZE'ında Gather'ı ve sonuçların değişmediğini doğrularım."
+"Toplu olarak yapmam. PostgreSQL bu etiketi doğrulamaz, ona güvenir; veri yazan bir fonksiyonu SAFE yaparsam paralel planlarda hata alırım, doküman yanlış etiketin yanlış sonuç da üretebileceğini söylüyor. Önce raporlarda gerçekten kullanılan fonksiyonları bulurum; yavaş raporların EXPLAIN çıktısında Gather olmamasının sebebi bunlar mı, pg_proc.proparallel ile bakarım. Sonra her birinin içini okurum: yalnızca hesap yapan fonksiyonları SAFE, geçici tabloya ya da oturuma özel duruma dokunanları RESTRICTED işaretlerim; yazan, sequence kullanan ya da işlem durumunu değiştirenleri UNSAFE bırakırım. Değişikliği bir migration olarak ekler, kod incelemesinde yeni fonksiyonlarda etiketin baştan yazılmasını kural yaparım. Son olarak raporların EXPLAIN ANALYZE'ında Gather'ı ve sonuçların değişmediğini doğrularım."
 </Mulakat>
 
 <Kaynak page="parallel-safety.html" label="15.4 Parallel Safety" />

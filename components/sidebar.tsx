@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PARTS, sectionHref } from "@/lib/toc";
+import { LevelDot } from "./level-badge";
 
 // "/bolum/9/2/" → 9, "/referans/psql/1/" → "II": the chapter holding the page.
 const chapterOf = (path: string) => {
@@ -39,8 +40,12 @@ export function Sidebar() {
   const nav = useRef<HTMLElement>(null);
 
   // Moving to a page in another chapter opens that chapter too.
+  const [lastCurrent, setLastCurrent] = useState(current);
+  if (current !== lastCurrent) {
+    setLastCurrent(current);
+    if (current && !open.has(current)) setOpen(new Set(open).add(current));
+  }
   useEffect(() => {
-    if (current) setOpen((s) => (s.has(current) ? s : new Set(s).add(current)));
     setTimeout(() => centerActive(nav.current), 0);
   }, [current, path]);
 
@@ -65,6 +70,11 @@ export function Sidebar() {
 
   return (
     <nav ref={nav} className="space-y-4 text-sm">
+      <div className="flex items-center gap-3 pt-5 font-mono text-[10px] tracking-[0.12em] text-muted uppercase" title="Her başlığın seviyesi">
+        <span className="flex items-center gap-1.5"><span className="level-dot level-junior" /> JUNIOR</span>
+        <span className="flex items-center gap-1.5"><span className="level-dot level-mid" /> MID</span>
+        <span className="flex items-center gap-1.5"><span className="level-dot level-senior" /> SENIOR</span>
+      </div>
       {PARTS.map((part) => (
         <div key={part.id}>
           {/* The part title stays at the top while its chapters scroll under it. */}
@@ -118,11 +128,16 @@ export function Sidebar() {
                                 href={href}
                                 data-active={active || undefined}
                                 aria-current={active ? "page" : undefined}
-                                className={`-ml-px block border-l py-1 pl-3 ${
+                                className={`-ml-px flex items-baseline gap-2 border-l py-1 pl-3 ${
                                   active ? "border-rose text-pale" : "border-transparent text-muted hover:text-pale"
                                 }`}
                               >
-                                <span className="font-mono text-[11px] text-muted">{s.id}</span> {s.tr}
+                                <span className="flex-1">
+                                  <span className="font-mono text-[11px] text-muted">{s.id}</span> {s.tr}
+                                </span>
+                                <span className="mr-1 self-center leading-none">
+                                  <LevelDot id={s.id} />
+                                </span>
                               </Link>
                             ) : (
                               <span className="block py-1 pl-3 text-muted/50">

@@ -25,7 +25,7 @@ export function SearchPathLab() {
     ? `SET search_path TO ${path.map((id) => d.schemas.find((s) => s.id === id)!.sql).join(", ")};`
     : "SET search_path = '';";
   return (
-    <Frame label="Bu ad hangi tabloya gider?" hint="Martı Otel · rol: selin">
+    <Frame label="Bu ad hangi tabloya gider?" hint="MARTI OTEL · ROL: SELİN">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="mr-1 w-full font-mono text-[10px] tracking-[0.16em] text-muted uppercase sm:w-auto">
           Yola ekle / çıkar

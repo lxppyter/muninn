@@ -66,7 +66,19 @@ jsonb, yapısı gerçekten değişen veri içindir: türe göre değişen özell
 - Her satırda olan ve sorgulanan alanlar normal kolon olmalı; jsonb yalnızca gerçekten değişken kısım için.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"jsonb'de -> ile ->> arasındaki fark nedir?"**
+
+"-> alanı jsonb olarak döndürür; zincirleyip daha içe inmek için kullanılır. ->> alanı metin olarak döndürür. Dizilerde sayı sıra numarasıdır ve 0'dan başlar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WHERE veri->>'fiyat' > '100' neden yanlış sonuç veriyor?"**
+
+"->> her zaman metin döndürür ve metinler karakter karakter karşılaştırılır; '90', '100'den büyük çıkar. Sayısal bir alanı karşılaştırmadan önce sayıya çeviririm: (veri->>'fiyat')::numeric > 100. Bu alan sık sorgulanıyorsa onu normal bir numeric kolona çıkarmayı da düşünürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir tabloya ekip 'esnek olsun' diye bütün alanları tek bir jsonb kolonuna koymak istiyor. Ne dersin?"**
 
 "Değişken kısım için jsonb iyi bir araç, ama her şeyi içine koymak yanlış. jsonb içindeki alanlara tip, NOT NULL, CHECK ya da yabancı anahtar uygulanamaz; planlayıcı bu alanlar için kolon istatistiği tutmaz ve tahminleri kötüleşir. Ayrıca ->> metin döndüğü için sayısal karşılaştırmalar dönüşüm unutulunca sessizce yanlış sonuç verir. Her satırda bulunan ve sorgulanan alanları normal kolon yaparım; yalnızca gerçekten değişen kısmı jsonb'de tutarım ve sık kullanılan sorgular için GIN indeksi kurarım. json yerine de jsonb seçerim; json'u yalnızca metnin bayt bayt korunması gerekiyorsa kullanırım."

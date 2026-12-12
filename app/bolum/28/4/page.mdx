@@ -43,7 +43,7 @@ Doküman, her işlemin COMMIT modunun **COMMIT başladığı andaki** `synchrono
 Böylece aynı uygulama, ödemeleri senkron, skor ve tıklama olaylarını asenkron yazabilir. Doküman örneğini de verir: bir banka, bir ATM'nin para verdiğini kaydeden işlemde asenkron commit kullanmaz.
 
 <Tuzak>
-**"Asenkron" iki farklı şey için kullanılır.** Buradaki asenkron commit, yerel diske yazmayı beklememek demektir. 26.2.8'deki asenkron replikasyon ise bekleme sunucusunu beklememek. `synchronous_commit` ikisini de yönetir: `off` yerel diski bile beklemez; `local` yerel diski bekler ama bekleme sunucusunu beklemez; `on`, `remote_write`, `remote_apply` senkron bekleme sunucusu tanımlıysa onu da bekler.
+**"Asenkron" iki farklı şey için kullanılır.** Buradaki asenkron commit, yerel diske yazmayı beklememek demektir. 26.2.8'deki asenkron replikasyon ise standby'ı beklememek. `synchronous_commit` ikisini de yönetir: `off` yerel diski bile beklemez; `local` yerel diski bekler ama standby'ı beklemez; `on`, `remote_write`, `remote_apply` senkron standby tanımlıysa onu da bekler.
 
 `commit_delay` adı benzese de bambaşkadır: doküman, onun aslında **senkron** bir commit yöntemi olduğunu ve asenkron commit sırasında yok sayıldığını söyler (28.5).
 </Tuzak>

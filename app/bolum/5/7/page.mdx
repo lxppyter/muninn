@@ -5,7 +5,7 @@ export const metadata = {
 
 <Baslik
   id="5.7"
-  lead="Sıradan bir tablo bir şeyin şu anki hâlini tutar: odanın fiyatı 4200. Ama otel bilmek ister: geçen ay kaçtı, eylülde kaç olacak, bu oda temmuzun ortasında hizmette miydi? Zamansal tablolar, bir şeyin zaman içindeki geçmişini satırlara bölüp her satıra geçerli olduğu dönemi yazar. PostgreSQL 18 bu tabloların anahtarlarını kısıt olarak tanımlamayı getirdi."
+  lead="Sıradan bir tablo bir şeyin şu anki hâlini tutar: odanın fiyatı 4200. Ama otel bilmek ister: geçen ay kaçtı, eylülde kaç olacak, bu oda temmuzun ortasında hizmette miydi? Zamansal tablolar, bir şeyin zaman içindeki geçmişini satırlara bölüp her satıra geçerli olduğu dönemi yazar. PostgreSQL bu tabloların anahtarlarını kısıt olarak tanımlamana izin verir."
 />
 
 <Senaryo>
@@ -182,7 +182,7 @@ Boş çoklu aralık (`{}`) da, boş aralık gibi, yasak.
 
 ## Sistem zamanı
 
-Doküman kısa ve net: PostgreSQL **şimdilik sistem zamanını desteklemiyor**. Bir satırın veritabanında ne zaman eklenip değiştiğini otomatik tutan bir özellik yok. Doküman iki yol gösteriyor: **tetikleyicilerle** (her değişiklikte eski hâli bir geçmiş tablosuna yazan bir tetikleyici) taklit etmek, ya da bu işi yapan **dış eklentiler** kullanmak. Tetikleyiciler kitabın ilerleyen kısımlarının konusu.
+Doküman kısa ve net: PostgreSQL **şimdilik sistem zamanını desteklemiyor**. Bir satırın veritabanında ne zaman eklenip değiştiğini otomatik tutan bir özellik yok. Doküman iki yol gösteriyor: **trigger'larla** (her değişiklikte eski hâli bir geçmiş tablosuna yazan bir trigger) taklit etmek, ya da bu işi yapan **dış eklentiler** kullanmak. Trigger'lar kitabın ilerleyen kısımlarının konusu.
 
 5.6'daki `xmin` bir sistem zamanı değil: satırı hangi işlemin yazdığını söyler, ne zaman yazdığını değil; ve eski sürümler VACUUM ile silinir.
 
@@ -198,16 +198,22 @@ Doküman kısa ve net: PostgreSQL **şimdilik sistem zamanını desteklemiyor**.
 - Zamansal yabancı anahtarda yalnızca **NO ACTION** var. Başvurulan dönemi silmek ya da kısaltmak, açıkta kalan bir rezervasyon varsa reddedilir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Ürün fiyatlarının geçmişini tutmamız gerekiyor ve bir ürünün aynı gün iki fiyatı olmamalı. Nasıl tasarlarsın?"**
 
-"Fiyat tablosuna bir daterange dönem kolonu koyar, birincil anahtarı PRIMARY KEY (urun_id, donem WITHOUT OVERLAPS) olarak tanımlarım. Bu, PostgreSQL 18'den beri var ve arka planda bir GiST dışlama indeksiyle aynı ürün için çakışan dönemleri engelliyor; btree_gist eklentisi gerekiyor. Açık uçlu aralıkla '[2026-06-01,)' güncel fiyatı ifade ederim. Belli bir tarihteki fiyatı donem @> tarih ile sorarım. Fiyat değişince eski satırın dönemini kapatıp yenisini eklerim; PostgreSQL 19'da FOR PORTION OF olmadığı için bunu bir işlem içinde elle yapmak gerekiyor."
+"Fiyat tablosuna bir daterange dönem kolonu koyar, birincil anahtarı PRIMARY KEY (urun_id, donem WITHOUT OVERLAPS) olarak tanımlarım. Bu anahtar arka planda bir GiST dışlama indeksiyle aynı ürün için çakışan dönemleri engelliyor; btree_gist eklentisi gerekiyor. Açık uçlu aralıkla '[2026-06-01,)' güncel fiyatı ifade ederim. Belli bir tarihteki fiyatı donem @> tarih ile sorarım. Fiyat değişince eski satırın dönemini kapatıp yenisini eklerim; PostgreSQL 19'da FOR PORTION OF olmadığı için bunu bir işlem içinde elle yapmak gerekiyor."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Zamansal yabancı anahtar sıradan yabancı anahtardan nasıl farklıdır?"**
 
 "Sıradan yabancı anahtar yalnızca başvurulan satırın var olup olmadığına bakar. Zamansal yabancı anahtar, PERIOD ile işaretlenen dönem boyunca var olup olmadığına bakar: rezervasyonun her gecesi, odanın hizmette olduğu dönemlerin içinde kalmalı. Bunu tek bir satırın değil, eşleşen bütün satırların birlikte karşılaması yeterli. Başvurulan taraf değişince de kontrol çalışır: bir dönemi silmek ya da bir rezervasyonu açıkta bırakacak kadar kısaltmak reddedilir. Şimdilik yalnızca NO ACTION destekleniyor; CASCADE ya da SET NULL kullanılamaz."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Zamansal yabancı anahtarla bağlı bir oda döneminin bitişini öne çekmek istiyorlar ama hata alıyorlar. Nasıl ilerlersin?"**
+
+"Zamansal yabancı anahtarda yalnızca NO ACTION var; başvuran rezervasyonları açıkta bırakacak bir kısaltma ya da silme reddedilir. CASCADE ya da SET NULL kullanılamaz. Önce kısaltılacak aralığa düşen rezervasyonları bulurum: odası aynı olup kalış dönemi yeni hizmet döneminin dışına taşanlar. Bunlar iş kuralına göre başka bir odaya taşınır, kısaltılır ya da iptal edilir. Sonra oda dönemini kısaltırım. Bu adımları tek bir işlemde yaparım ki arada tutarsız bir durum oluşmasın."
 </Mulakat>
 
 <Kaynak page="ddl-temporal-tables.html" label="5.7 Temporal Tables" />

@@ -34,7 +34,7 @@ Sonuç aynı hızda. Fark boyutta:
 
 Küçük indeksin üç faydası var:
 
-- **Bellekte kalır.** 72 kB'lık indeks önbellekten hiç çıkmaz; her saniye çalışan sorgu diske inmez.
+- **Bellekte kalır.** 72 kB'lık bir indeksin önbellekte kalması kolaydır; her saniye çalışan sorgu diske inmez.
 - **Yazmalar ucuzlar.** Yeni bir bildirim 'gonderildi' olarak eklenirse bu indekse hiç dokunulmaz. İndeks yalnızca koşula uyan satırlarda güncellenir.
 - **Bakım kolaylaşır.** Küçük indeksi yeniden oluşturmak (REINDEX) saniyeler sürer.
 
@@ -53,7 +53,7 @@ Sorgu indeksten **daha dar** bir şey istiyorsa sorun yok. "Bekleyen SMS'ler" be
 
 Planlayıcı koşulları basit mantıkla karşılaştırır: `durum = 'bekliyor'` ile `durum <> 'gonderildi'` arasındaki ilişkiyi, tabloda hangi durumların bulunduğunu bilmeden çıkaramaz. Kısmi indeksin koşulunu sorguda **aynen** tekrarla.
 
-Aynı sebeple parametreli sorgular da dikkat ister. Bir sorgu `durum = $1` ile hazırlanırsa (PREPARE ya da birçok ORM ve sürücünün yaptığı gibi), PostgreSQL bazen değeri bilmeden, her değer için geçerli olacak **genel** (generic) bir plan kurar. O planda $1'in 'bekliyor' olacağı bilinmediği için kısmi indeks kullanılamaz:
+Aynı sebeple parametreli sorgular da dikkat ister. Bir sorgu `durum = $1` ile hazırlanırsa (örneğin PREPARE ile), PostgreSQL bazen değeri bilmeden, her değer için geçerli olacak **genel** (generic) bir plan kurar. O planda $1'in 'bekliyor' olacağı bilinmediği için kısmi indeks kullanılamaz:
 
 <Sql id="11.8/parametre" title="Genel plan" caption="Genel plan zorlandı: kısmi indeks seçilemedi." />
 
@@ -61,7 +61,7 @@ Değer bilinerek yapılan **özel** (custom) planda ise indeks kullanılır:
 
 <Sql id="11.8/parametre-ozel" title="Özel plan" />
 
-PostgreSQL ilk birkaç çalıştırmada özel plan yapar; genel plana ancak onun daha pahalı olmayacağını tahmin ederse geçer. Yine de kısmi indekse dayanan sorgularda koşul değerini parametre yerine sorgunun içine sabit olarak yazmak (`WHERE durum = 'bekliyor'`) en güvenli yoldur.
+Doküman kuralı şöyle anlatır: ilk beş çalıştırma özel planla yapılır, sonra genel planın tahmini maliyeti bu planların ortalamasıyla karşılaştırılır; genel plan çok daha pahalı görünmüyorsa sonraki çalıştırmalarda o kullanılır. Yine de kısmi indekse dayanan sorgularda koşul değerini parametre yerine sorgunun içine sabit olarak yazmak (`WHERE durum = 'bekliyor'`) en güvenli yoldur.
 </Tuzak>
 
 ## Ne zaman kısmi indeks?
@@ -82,7 +82,19 @@ Kısmi indeksi her değer için ayrı ayrı kurmak ise yanlış kullanımdır: `
 - Her değer için ayrı kısmi indeks kurma; kısmi indeks küçük ve sık sorulan bir grup içindir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Kısmi indeks nedir?"**
+
+"CREATE INDEX ... WHERE koşul ile kurulan ve yalnızca koşula uyan satırları içeren indekstir. Sorgular hep küçük bir alt kümeyle ilgileniyorsa, örneğin bekleyen işler ya da silinmemiş kayıtlar, indeks çok küçük kalır ve koşula uymayan satırlar eklenirken indekse hiç dokunulmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WHERE durum = 'bekliyor' kısmi indeksi var ama WHERE durum `<>` 'gonderildi' sorgusu onu kullanmıyor. Neden?"**
+
+"Planlayıcı kısmi indeksi ancak sorgunun koşulundan indeksin koşulunun kesinlikle doğru olduğunu çıkarabildiğinde kullanır. 'gönderilmemiş' koşuluna 'hata' durumundaki satırlar da uyar ve onlar indekste yok; planlayıcı tablodaki değerleri bilmeden iki koşulun aynı olduğunu çıkaramaz. Kısmi indeksin koşulunu sorguda aynen tekrarlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir iş kuyruğu tablosu var; işçiler sürekli SELECT … WHERE status = 'pending' ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED çalıştırıyor. Tablo büyüdükçe veritabanı yavaşlıyor. Ne yaparsın?"**
 
 "Önce bu sorgunun planına bakarım. Uygun indeks kısmi bir indeks: CREATE INDEX ON jobs (created_at) WHERE status = 'pending'. Bekleyen işler tablonun küçük bir kısmı olduğu için indeks çok küçük kalır, bellekten çıkmaz ve sorgu sıralı indeksten 10 satır alıp durur. Sorgudaki koşulu indeksin koşuluyla birebir aynı yazarım; ORM parametre kullanıyorsa 'pending' değerini sabit olarak sorguya gömerim. FOR UPDATE SKIP LOCKED ile işçiler birbirinin kilitlediği satırları atlar, sıraya girmez (13. bölüm). Bir de tablonun kendisini düşünürüm: tamamlanan işler sonsuza kadar bu tabloda kalmamalı; onları düzenli olarak bir arşiv tablosuna taşır ya da tabloyu tarihe göre bölümleyip eski bölümleri silerim. Sık güncellenen bir tablo olduğu için autovacuum ayarlarına da bakarım."

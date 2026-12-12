@@ -303,3 +303,40 @@ html[data-sidebar="closed"] .site-sidebar {
   }
 }
 }
+
+/* Search results: Pagefind marks the matched words with <mark>. */
+.search-excerpt mark {
+  background: transparent;
+  color: var(--signal);
+  font-weight: 600;
+}
+
+/* Level badges: Junior / Mid / Senior, like the interview questions. Colors
+   come from the theme, so both themes keep their contrast. */
+.level-junior { --lv: var(--tk-string); }
+.level-mid { --lv: var(--tk-qident); }
+.level-senior { --lv: var(--danger); }
+.level-badge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--lv) 35%, transparent);
+  background: color-mix(in srgb, var(--lv) 12%, transparent);
+  color: var(--lv);
+  font-family: var(--font-sans, inherit);
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.level-md { padding: 0.46rem 0.75rem; font-size: 12.5px; line-height: 1.35; }
+.level-sm { padding: 0 0.45rem; font-size: 10.5px; line-height: 1.5; }
+.level-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--lv);
+  vertical-align: middle;
+  flex-shrink: 0;
+}

@@ -26,7 +26,7 @@ Varsayılan çıktı düz SQL'dir: tabloyu oluşturan komutlar, verisi (`COPY`),
 
 Düz SQL çıktısı `psql -f yedek.sql` ile geri yüklenir. Okunabilir ama esnek değildir: içinden bir parça seçmek zordur.
 
-pg_dump çalışırken veritabanı kullanılmaya devam eder; pg_dump başladığı andaki tutarlı bir görüntüyü (snapshot, 13) yedekler ve kimseyi bekletmez. Yalnızca tabloların yapısını değiştiren işlemler (`ALTER TABLE`, `DROP`) onu bekler.
+pg_dump çalışırken veritabanı kullanılmaya devam eder; pg_dump başladığı andaki tutarlı bir görüntüyü (snapshot, 13) yedekler ve kimseyi bekletmez. Doküman istisnayı söyler: özel (exclusive) kilit isteyen işlemler, örneğin `ALTER TABLE`'ın çoğu biçimi, onu bekler.
 
 ## Custom biçim ve pg_restore
 

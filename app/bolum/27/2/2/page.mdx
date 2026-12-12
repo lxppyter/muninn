@@ -65,7 +65,7 @@ Görünümlerdeki `stats_reset` kolonu son sıfırlamanın zamanıdır. Sıfırl
 
 <Komut id="27.2.2/yeniden" title="Önce temiz, sonra ani kapatma" caption="Temiz yeniden başlatmada 70 korundu; ani kapatmadan sonra 0. Satırların hepsi yerinde." />
 
-Sunucu temiz kapanırken istatistikleri `pg_stat` dizinine yazar ve açılışta geri yükler. `pg_ctl stop -m immediate` ise bir çökme gibidir: sunucu kurtarma yaparak açılır ve **tüm istatistikleri siler**. Veri kaybolmaz (220 satır yerinde), yalnızca sayaçlar sıfırlanır. Doküman aynısının bir base backup'tan başlatmada ve point-in-time recovery'de de olduğunu söyler. Bir replika da primary'nin tablo sayaçlarını taşımaz; promote edilince sayaçlar orada sıfırdan başlar.
+Sunucu temiz kapanırken istatistikleri `pg_stat` dizinine yazar ve açılışta geri yükler. `pg_ctl stop -m immediate` ise bir çökme gibidir: sunucu kurtarma yaparak açılır ve **tüm istatistikleri siler**. Veri kaybolmaz (220 satır yerinde), yalnızca sayaçlar sıfırlanır. Doküman aynısının bir base backup'tan başlatmada ve point-in-time recovery'de de olduğunu söyler. Replikada da durum benzerdir: doküman, WAL oynatmanın tablo ve veritabanı sayaçlarını (`n_tup_ins` gibi) artırmadığını söyler. Bu yüzden promote edilen bir replikanın sayaçları birincildeki değişiklikleri içermez.
 
 <Tuzak>
 **Çökmeden sonra her şeyin normal olduğunu varsaymak.** İstatistikler silinince `n_dead_tup` ve `n_mod_since_analyze` de sıfırlanır; autovacuum bu tablolarda ölü satır ve değişiklik biriktiğini bilmez ve uzun süre uğramayabilir. Ayrıca izleme panolarındaki "farkı al" hesapları bir anda negatif ya da anlamsız olur. Çökmeden ya da promote'tan sonra büyük ve sık değişen tablolar için elle `VACUUM ANALYZE` çalıştırmak, sayaçların yeniden anlamlı hâle gelmesini hızlandırır; izleme sisteminin de `stats_reset` değişimini fark edip farkı sıfırdan başlatması gerekir.
@@ -96,7 +96,7 @@ Sunucu temiz kapanırken istatistikleri `pg_stat` dizinine yazar ve açılışta
 <Mulakat seviye="senior">
 **"Bir failover'dan sonra yeni primary'de neler ters gidebilir, istatistikler açısından?"**
 
-"Promote edilen replika primary'nin tablo sayaçlarını taşımaz; kümülatif istatistikler sıfırdan başlar. Autovacuum n_dead_tup ve n_mod_since_analyze'ı sıfır görür, bu yüzden en çok yazılan tablolar bile bir süre vakumlanmaz ve analiz edilmez; plan kalitesi ve şişme etkilenebilir. Failover runbook'una büyük ve sık değişen tablolar için hedefli bir VACUUM ANALYZE adımı koyarım. İzleme tarafında stats_reset değişimini olay olarak işaretlerim ki farka dayalı grafikler ve uyarılar yanlış alarm üretmesin. pg_stat_statements gibi eklentilerin sayaçları da sunucuya özeldir; kapasite karşılaştırmalarını failover anını ayırarak yaparım."
+"WAL oynatma tablo sayaçlarını artırmadığı için promote edilen replikanın sayaçları birincildeki değişiklikleri içermez. Autovacuum n_dead_tup ve n_mod_since_analyze'ı sıfır görür, bu yüzden en çok yazılan tablolar bile bir süre vakumlanmaz ve analiz edilmez; plan kalitesi ve şişme etkilenebilir. Failover runbook'una büyük ve sık değişen tablolar için hedefli bir VACUUM ANALYZE adımı koyarım. İzleme tarafında stats_reset değişimini olay olarak işaretlerim ki farka dayalı grafikler ve uyarılar yanlış alarm üretmesin. pg_stat_statements gibi eklentilerin sayaçları da sunucuya özeldir; kapasite karşılaştırmalarını failover anını ayırarak yaparım."
 </Mulakat>
 
 <Kaynak page="monitoring-stats.html#MONITORING-STATS-VIEWS" label="27.2.2 Viewing Statistics" />

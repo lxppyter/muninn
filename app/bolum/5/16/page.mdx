@@ -5,7 +5,7 @@ export const metadata = {
 
 <Baslik
   id="5.16"
-  lead="Yabancı anahtarlarla, görünümlerle, tetikleyicilerle ve fonksiyonlarla karmaşık bir yapı kurduğunda, farkında olmadan nesneler arasında bir bağımlılık ağı da kurarsın. Yabancı anahtarı olan bir tablo, başvurduğu tabloya bağlıdır. Veritabanının bütünlüğünü korumak için PostgreSQL, başka nesnelerin hâlâ dayandığı bir nesneyi silmene izin vermez."
+  lead="Yabancı anahtarlarla, görünümlerle, trigger'larla ve fonksiyonlarla karmaşık bir yapı kurduğunda, farkında olmadan nesneler arasında bir bağımlılık ağı da kurarsın. Yabancı anahtarı olan bir tablo, başvurduğu tabloya bağlıdır. Veritabanının bütünlüğünü korumak için PostgreSQL, başka nesnelerin hâlâ dayandığı bir nesneyi silmene izin vermez."
 />
 
 <Senaryo>
@@ -62,12 +62,12 @@ Zincir her seviyede işler. Ortadaki görünüm de silinemez:
 
 <Sql id="5.16/cascade" title="DROP TABLE kitap CASCADE" caption="NOTICE: üç nesne daha silindi (yabancı anahtar ve iki görünüm). siparis tablosu ise hâlâ orada." />
 
-<Sql id="5.16/cascade-sonra" title="siparis ne durumda?" caption="Satırlar yerinde. Kısıt listesinde birincil anahtar ve NOT NULL kısıtları var, yabancı anahtar yok. (PostgreSQL 18'den beri NOT NULL kısıtları da pg_constraint'te görünüyor.)" />
+<Sql id="5.16/cascade-sonra" title="siparis ne durumda?" caption="Satırlar yerinde. Kısıt listesinde birincil anahtar ve NOT NULL kısıtları var, yabancı anahtar yok. (NOT NULL kısıtları da pg_constraint'te görünüyor.)" />
 
 Yayılma, kendisine bağlı bir şey olmayan nesnede durur. siparis'e bağlı olan **yabancı anahtar kısıtıydı**, tablo değil. Kısıt silindi; kısıta bağlı başka bir şey olmadığı için zincir orada bitti.
 
 <Tuzak>
-**CASCADE, sandığından fazlasını silebilir.** DETAIL'de üç satır görürsün, ama bir görünüm silinince onu kullanan raporlar, uygulamalar ve izinler (GRANT'lar) de gider. Üretimde `CASCADE` yazmadan önce her zaman CASCADE'siz çalıştırıp listeyi oku. Silinen görünümleri ve fonksiyonları geri kurmak için tanımlarını önceden sakla (`pg_dump --schema-only`).
+**CASCADE, sandığından fazlasını silebilir.** DETAIL'de üç satır görürsün, ama bir görünüm silinince onu kullanan raporlar ve uygulamalar bozulur, görünüme verilmiş yetkiler (GRANT'lar) de onunla birlikte gider. Üretimde `CASCADE` yazmadan önce her zaman CASCADE'siz çalıştırıp listeyi oku. Silinen görünümleri ve fonksiyonları geri kurmak için tanımlarını önceden sakla (`pg_dump --schema-only`).
 </Tuzak>
 
 Bir tipi silmek de tablo silmeyebilir:
@@ -126,16 +126,22 @@ Her nesne bir rafta duruyor ve bazıları başkasına yaslanmış. Görünüm, t
 - Metin gövdeli fonksiyonların (SQL ya da PL/pgSQL) gövdesindeki bağımlılıklar izlenmez. `BEGIN ATOMIC` gövdeli SQL fonksiyonlarınınki izlenir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Üretimde bir tabloyu silmen gerekiyor. Nasıl yaparsın?"**
 
 "Önce CASCADE'siz DROP çalıştırırım, tercihen bir işlemin içinde. Hata verirse DETAIL bana bağlı olan görünümleri, kısıtları ve fonksiyonları sayar. Bu liste yeterli değil, çünkü metin gövdeli fonksiyonlardaki ve uygulama kodundaki kullanımlar pg_depend'de görünmez; pg_proc.prosrc'de ve kodda da ararım. Silinecek görünümlerin ve fonksiyonların tanımlarını pg_dump --schema-only ile saklarım. Sonra ya bağımlıları tek tek silerim ya da listeyi okuduğum için CASCADE'i bilerek kullanırım. Mümkünse tabloyu önce yeniden adlandırıp bir süre bekletirim; kimse şikâyet etmezse silerim."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"DROP TABLE ... CASCADE, başvuran tabloyu da siler mi?"**
 
 "Hayır. Başvuran tabloya bağlı olan şey yabancı anahtar kısıtıdır, tablonun kendisi değil. CASCADE kısıtı siler; kısıta bağlı başka bir şey olmadığı için orada durur. Başvuran tablo ve satırları yerinde kalır, sadece artık bir yabancı anahtarı yoktur. Benzer şekilde, bir tipi CASCADE ile silmek o tipi kullanan kolonu siler, tabloyu değil."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir tablonun adını değiştireceksin. DROP ve RENAME öncesi bağımlılıkları nasıl kontrol edersin?"**
+
+"pg_depend ve DROP'un DETAIL'i yalnızca kaydedilmiş bağımlılıkları gösterir. Görünümler tabloyu kimliğiyle hatırladığı için yeniden adlandırmaya uyum sağlar. BEGIN ATOMIC gövdeli SQL fonksiyonlarının bağımlılıkları da kaydedilir. Ama gövdesi metin olarak saklanan fonksiyonlar, PL/pgSQL dahil, izlenmez: tablo adı değişince ilk çağrıldıklarında hata verirler. Bu yüzden pg_proc.prosrc içinde eski adı ararım, uygulama kodunu da tararım. Değişikliği önce bir test kopyasında yapıp bu fonksiyonları çağırarak denerim."
 </Mulakat>
 
 <Kaynak page="ddl-depend.html" label="5.16 Dependency Tracking" />

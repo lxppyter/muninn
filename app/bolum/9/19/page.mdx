@@ -79,10 +79,22 @@ Alfabetik ya da sayısal olmayan bir sıra gerekiyorsa, ORDER BY içinde CASE il
 - Koşullu toplama: `count(*) FILTER (WHERE …)` ya da `sum(CASE … THEN 1 ELSE 0 END)`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"coalesce(a, b, c) ne döner?"**
+
+"Soldan başlayarak NULL olmayan ilk değeri döner; hepsi NULL ise NULL. En çok 'değer yoksa şunu kullan' demek için kullanılır, örneğin coalesce(indirim, 0). Bütün argümanların aynı tipe çevrilebilir olması gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Siparişler tablosunda durum kolonu var: 'hazırlanıyor', 'kargoda', 'teslim'. Her mağaza için bu üç durumun sayısını tek satırda, yan yana kolonlar olarak göster."**
 
 "Bu bir pivot, yani satırları kolonlara çevirmek. Mağazaya göre GROUP BY yaparım ve her durum için ayrı bir koşullu sayım yazarım: count(*) FILTER (WHERE durum = 'hazırlanıyor') AS hazirlaniyor, aynısını 'kargoda' ve 'teslim' için. FILTER PostgreSQL'de okunaklı; her veritabanında çalışması gerekiyorsa sum(CASE WHEN durum = 'kargoda' THEN 1 ELSE 0 END) yazarım. Tablo bir kez okunur, üç ayrı sorgu ya da JOIN gerekmez. Hiç siparişi olmayan mağazaları da görmek istiyorsam mağazalar tablosundan LEFT JOIN yaparım; FILTER'lı sayımlar o mağazalar için 0 döner; toplam sipariş kolonu eklersem count(*) yerine count(s.id) kullanırım, çünkü count(*) eşleşmeyen satırı da 1 sayar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Başka bir veritabanından taşınan bir sorguda GREATEST(a, b, c) farklı sonuç veriyor. Neden?"**
+
+"PostgreSQL'de GREATEST ve LEAST NULL argümanları yok sayar; sonuç ancak hepsi NULL ise NULL olur. Doküman bunun SQL standardından bir sapma olduğunu söyler: standarda göre bir argüman NULL ise sonuç NULL'dur ve bazı veritabanları böyle davranır. Taşınan sorguda eski davranış isteniyorsa NULL kontrolünü CASE ile açıkça yazarım. Taşıma sırasında NULL'a duyarlı bu tür fonksiyonları bir liste halinde tek tek kontrol ederim."
 </Mulakat>
 
 <Kaynak page="functions-conditional.html" label="9.19 Conditional Expressions" />

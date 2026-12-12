@@ -73,7 +73,7 @@ Ayarlar:
 <Mulakat seviye="senior">
 **"Failover sonrası yeni birincilin önbelleği soğuk. Bunu nasıl ele alırsın?"**
 
-"Bekleme sunucusunun önbelleği, birincildeki okuma trafiğini görmediği için birincilinkinden farklıdır. Failover sonrası kritik tabloları ve indeksleri pg_prewarm ile ısıtan bir adımı failover betiğine eklerim; hepsini değil, shared_buffers'a sığacak kadarını, çünkü doküman fazlasının düşük numaralı blokları atacağını söylüyor. Isınma bitene kadar trafiği kademeli açmak da bir seçenek. Etkisini ilk sorguların read/hit oranıyla ölçerim."
+"Standby'ın önbelleği, birincildeki okuma trafiğini görmediği için birincilinkinden farklıdır. Failover sonrası kritik tabloları ve indeksleri pg_prewarm ile ısıtan bir adımı failover betiğine eklerim; hepsini değil, shared_buffers'a sığacak kadarını, çünkü doküman fazlasının düşük numaralı blokları atacağını söylüyor. Isınma bitene kadar trafiği kademeli açmak da bir seçenek. Etkisini ilk sorguların read/hit oranıyla ölçerim."
 </Mulakat>
 
 <Kaynak page="pgprewarm.html" label="pg_prewarm" />

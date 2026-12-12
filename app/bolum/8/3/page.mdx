@@ -76,10 +76,22 @@ Sistem kataloglarında nesne adları için `name` adlı özel bir tip kullanıl�
 - Katalogdaki `name` tipi 63 bayttır; uzun nesne adları kırpılır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"varchar(10) kolona 12 karakterlik bir ad yazınca ne olur?"**
+
+"Hata verir; değer kabul edilmez. n karakter sayısıdır, bayt değil; bu yüzden Türkçe harfler sınırı daha erken doldurmaz. Tek istisna fazlalığın yalnızca boşluk olmasıdır; o zaman değer n karaktere kırpılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"text ile varchar(255) arasında performans farkı var mı? Hangisini seçersin?"**
 
-"PostgreSQL'de yok; ikisi de aynı biçimde saklanır, varchar(n) yalnızca bir uzunluk denetimi ekler. 255 gibi sınırlar başka veritabanlarından gelen bir alışkanlık. Gerçek bir iş kuralı yoksa text seçerim. Kural varsa varchar(n) ya da daha esnek olduğu için text ile bir CHECK kısıtı kullanırım: CHECK eklemek tabloyu yeniden yazmaz, yalnızca bir kez tarar. varchar(n)'in sınırını artırmak ya da text'e çevirmek de yeniden yazmaz; ama sınırı azaltmak bütün tabloyu yeniden yazar."
+"PostgreSQL'de yok; ikisi de aynı biçimde saklanır, varchar(n) yalnızca bir uzunluk denetimi ekler. 255 gibi sınırlar başka veritabanlarından gelen bir alışkanlık. Gerçek bir iş kuralı yoksa text seçerim. Kural varsa varchar(n) ya da daha esnek olduğu için text ile bir CHECK kısıtı kullanırım: CHECK eklemek tabloyu yeniden yazmaz, yalnızca bir kez tarar. Kolon tipini değiştirmek ise normalde tabloyu ve indekslerini yeniden yazar; doküman yalnızca text ile varchar arasındaki geçişin, collation değişmiyorsa, indeksleri yeniden kurmadığını söyler."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir göç betiğinde SELECT ad::varchar(50) ile veri taşınmış. Neyi kontrol edersin?"**
+
+"Açık bir ::varchar(n) dönüşümü uzun değerleri hata vermeden kırpar; INSERT reddederdi ama dönüşüm sessizce keser. Kaynakta 50 karakterden uzun değer olup olmadığını length ile sorgularım; varsa hedefteki değerler eksik demektir ve kaynaktan yeniden yüklenmeleri gerekir. Uzunluk sınırını korumak istediğim yerde dönüşüm yazmam; kolonun kendisinin hata vermesine izin veririm ya da `CHECK (length(ad) <= 50)` kullanırım."
 </Mulakat>
 
 <Kaynak page="datatype-character.html" label="8.3 Character Types" />

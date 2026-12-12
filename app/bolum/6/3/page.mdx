@@ -60,7 +60,7 @@ WHERE yazılmazsa tablodaki **bütün satırlar** silinir:
 
 <Derin title="DELETE, TRUNCATE ve disk alanı">
 - **DELETE** satırları hemen diskten kaldırmaz; onları "silinmiş" olarak işaretler. Alan daha sonra VACUUM ile yeniden kullanılabilir hale gelir (24. bölüm). Milyonlarca satırı DELETE ile silmek yavaştır ve tabloyu küçültmez.
-- **TRUNCATE** bütün tabloyu tek hamlede boşaltır: satırları tek tek işlemez, alanı hemen geri verir. Ama WHERE alamaz, satır başına çalışan tetikleyicileri tetiklemez ve başka tabloların başvurduğu bir tabloda ancak `CASCADE` ile çalışır.
+- **TRUNCATE** bütün tabloyu tek hamlede boşaltır: satırları tek tek işlemez, alanı hemen geri verir. Ama WHERE alamaz ve `ON DELETE` trigger'larını çalıştırmaz (`ON TRUNCATE` trigger'larını çalıştırır). Başka tabloların yabancı anahtarla başvurduğu bir tabloda, o tablolar da aynı komutta boşaltılmıyorsa çalışmaz; `CASCADE` onları da kendiliğinden boşaltır.
 - PostgreSQL'e özgü `DELETE ... USING başka_tablo`, silinecek satırları başka bir tabloyla birleştirerek seçmeye yarar.
 - Silinen satırları görmek için `RETURNING` (6.4).
 </Derin>
@@ -83,16 +83,22 @@ WHERE yazılmazsa tablodaki **bütün satırlar** silinir:
 - Bütün tabloyu boşaltmak için `TRUNCATE` daha hızlıdır ve alanı hemen geri verir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"DELETE FROM t ile TRUNCATE t arasındaki fark nedir?"**
 
-"İkisi de bütün satırları boşaltır ama farklı çalışır. DELETE satırları tek tek işler: WHERE alabilir, satır tetikleyicilerini çalıştırır, her satırı silinmiş olarak işaretler; alan ancak VACUUM'dan sonra yeniden kullanılır ve tablo dosyası küçülmez. TRUNCATE tabloyu tek hamlede boşaltır: çok daha hızlıdır ve alanı hemen geri verir, ama WHERE almaz, satır tetikleyicilerini çalıştırmaz ve başka tabloların başvurduğu bir tabloda CASCADE ister. İkisi de PostgreSQL'de işlem içinde geri alınabilir."
+"İkisi de bütün satırları boşaltır ama farklı çalışır. DELETE satırları tek tek işler: WHERE alabilir, satır trigger'larını çalıştırır, her satırı silinmiş olarak işaretler; alan ancak VACUUM'dan sonra yeniden kullanılır ve tablo dosyası küçülmez. TRUNCATE tabloyu tek hamlede boşaltır: çok daha hızlıdır ve alanı hemen geri verir, ama WHERE almaz, satır trigger'larını çalıştırmaz ve başka tabloların başvurduğu bir tabloda CASCADE ister. İkisi de PostgreSQL'de işlem içinde geri alınabilir."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir tablodan 50 milyon eski satırı silmen gerekiyor. Nasıl yaparsın?"**
 
-"Tek bir büyük DELETE uzun süre kilit tutar, büyük bir WAL üretir ve tablo dosyasını küçültmez. Bunun yerine partiler halinde, örneğin birincil anahtar aralıklarıyla on binlerce satırlık DELETE'ler çalıştırırım ve araya VACUUM'un yetişmesine izin veririm. Tablo tarihe göre bölümlenmiş olsaydı (5.13), eski bölümü DETACH edip DROP etmek saniyeler sürerdi; bu tür temizlik sık oluyorsa bölümlemeyi öneririm."
+"Tek bir büyük DELETE, sildiği her satırı işlem bitene kadar kilitli tutar, büyük bir WAL üretir ve tablo dosyasını küçültmez. Bunun yerine partiler halinde, örneğin birincil anahtar aralıklarıyla on binlerce satırlık DELETE'ler çalıştırırım ve araya VACUUM'un yetişmesine izin veririm. Tablo tarihe göre bölümlenmiş olsaydı (5.13), eski bölümü DETACH edip DROP etmek saniyeler sürerdi; bu tür temizlik sık oluyorsa bölümlemeyi öneririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Test ortamında sık sık bir tabloyu TRUNCATE ediyorsun ama komut yabancı anahtar hatası veriyor. Ne olur, nasıl yaklaşırsın?"**
+
+"Doküman, başka tabloların yabancı anahtarla başvurduğu bir tablonun, o tablolar da aynı komutta boşaltılmıyorsa TRUNCATE edilemeyeceğini söyler. İki yol var: başvuran tabloları aynı TRUNCATE komutunda listelemek ya da CASCADE yazmak. CASCADE başvuran bütün tabloları da kendiliğinden boşalttığı için önce hangi tabloların etkileneceğini çıkarırım; üretimde bunu asla düşünmeden yazmam. TRUNCATE'in ON DELETE trigger'larını çalıştırmadığını, ama ON TRUNCATE trigger'larını çalıştırdığını da bilirim; silmeyi kaydeden bir trigger'a güveniliyorsa TRUNCATE onu atlar."
 </Mulakat>
 
 <Kaynak page="dml-delete.html" label="6.3 Deleting Data" />

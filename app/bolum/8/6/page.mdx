@@ -56,10 +56,22 @@ Bir boolean değer diskte 1 bayt yer kaplar:
 - Durum her zaman biliniyorsa kolonu `NOT NULL` yap.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Bir boolean kolonda 'evet' yazınca neden hata alıyorsun?"**
+
+"boolean, true ve false anahtar kelimelerini ve 'yes', 'on', '1', 't' gibi İngilizce metin yazımlarını kabul eder; Türkçe karşılıkları kabul etmez. Kullanıcıdan gelen 'evet' gibi değerleri true ya da false'a çevirmek uygulamanın işidir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"WHERE NOT aktif sorgusu, aktif durumu bilinmeyen kullanıcıları neden getirmiyor?"**
 
 "Çünkü aktif kolonu NULL olan satırlarda NOT aktif de NULL olur ve WHERE yalnızca true olan satırları tutar. Bunları da istiyorsam WHERE aktif IS NOT TRUE yazarım; IS NOT TRUE, false ve NULL için true döner. Ama asıl soruyu tasarımda sorarım: bu kolonun bilinmeyen bir durumu gerçekten var mı? Yoksa kolonu NOT NULL ve bir varsayılan değerle tanımlarım; böylece sorun hiç çıkmaz."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Evet-hayır bilgisini 'E'/'H' metniyle tutan eski bir tabloyu devraldın. Ne önerirsin?"**
+
+"Metin kolonu 'e', 'Evet' gibi geçersiz değerlere kapı açar ve her sorguda = 'E' yazmayı gerektirir. Önce kolondaki farklı değerleri sayıp geçersiz olanları düzeltirim. Sonra kolonu USING ile boolean'a çeviririm; bu tabloyu yeniden yazacağı için zamanlamasını planlarım. 'Bilinmiyor' gerçek bir durum değilse kolonu NOT NULL ve bir varsayılanla tanımlarım; böylece sorgularda üç değerli mantıkla uğraşmak gerekmez."
 </Mulakat>
 
 <Kaynak page="datatype-boolean.html" label="8.6 Boolean Type" />

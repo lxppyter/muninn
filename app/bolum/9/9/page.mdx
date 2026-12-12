@@ -20,7 +20,7 @@ export const metadata = {
 
 <Sql id="9.9/date-trunc" title="Aylık toplam" />
 
-`'year'`, `'week'` (pazartesi başlar), `'day'`, `'hour'` gibi birimler de aynı şekilde çalışır.
+`'year'`, `'week'`, `'day'`, `'hour'` gibi birimler de aynı şekilde çalışır.
 
 <Tuzak>
 **Ayın sınırını yanlış saat diliminde çizmek.** `timestamptz` değerinde date_trunc, oturumun saat dilimine göre keser. Aynı işlem UTC'ye göre başka bir aya düşebilir:
@@ -85,7 +85,19 @@ Hiç işlem olmayan günler `GROUP BY` sonucunda görünmez; grafik bu günleri 
 - Boş günler için `generate_series` + LEFT JOIN.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"date_trunc('month', zaman) ne döner?"**
+
+"Zamanı ayın başına indirir. Sonuç hâlâ bir zaman değeridir; bu yüzden doğru sıralanır, gruplanabilir ve üzerinde tarih aritmetiği yapılabilir. Aylık raporlarda gruplama için kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"31 Ocak'a bir ay, sonra bir ay daha eklersen ne çıkar? Tekrarlayan ödeme tarihlerini nasıl hesaplarsın?"**
+
+"İlk adım 28 Şubat'ı verir, çünkü Şubat'ın 31'i yoktur. İkinci adım 28 Mart'ı verir, 31 Mart'ı değil; gün bir kez düştükten sonra geri gelmez. Bu yüzden her ödeme tarihini bir öncekinin üzerine ekleyerek değil, ilk tarihten hesaplarım: ilk_tarih + n * interval '1 month'."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Her kullanıcının art arda giriş yaptığı en uzun gün serisini bul."**
 
 "Bu bir 'gaps and islands' sorusu. Her kullanıcının giriş günlerini sıralayıp row_number veririm ve günden bu sırayı çıkarırım. Art arda günlerde gün ve sıra birlikte birer artar, yani fark sabit kalır; seri kırıldığında fark değişir. Bu farkı grup anahtarı yapıp min, max ve count alırım; en uzun seri için kullanıcı başına count'un en büyüğünü seçerim. Aynı gün birden fazla giriş varsa önce DISTINCT ile günleri tekilleştiririm, yoksa sıra bozulur. Girişler timestamptz ise günü de hangi saat diliminde aldığıma dikkat ederim."

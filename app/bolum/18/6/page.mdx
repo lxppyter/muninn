@@ -22,7 +22,7 @@ Bu sayfadaki komutlar, içinde hem PostgreSQL 18 hem 19 kurulu olan bir makinede
 
 Sürüm numarası iki parçadır: **18.7**'de 18 major, 7 minor sürümdür. `server_version_num` aynı bilgiyi sayı olarak verir: 180007.
 
-- **Minor sürüm** (18.6 → 18.7): yalnızca hata ve güvenlik düzeltmeleri. Veri dizininin biçimi değişmez; yeni programları kurup sunucuyu yeniden başlatmak yeter. Minor sürümleri geciktirme. Yine de sürüm notlarını oku: bazen bir indeksin yeniden kurulması gibi ek bir adım ister.
+- **Minor sürüm** (18.6 → 18.7): yalnızca hata ve güvenlik düzeltmeleri. Veri dizininin biçimi değişmez; yeni programları kurup sunucuyu yeniden başlatmak yeter. Minor sürümleri geciktirme. Doküman da böyle anlatır: minor sürümler depolama biçimini hiç değiştirmez, programları değiştirip sunucuyu yeniden başlatmak yeter. Yine de geçmeden önce sürüm notlarını oku.
 - **Major sürüm** (18 → 19): sistem kataloglarının biçimi değişir. Eski veri dizinini yeni programlarla doğrudan açamazsın; veriyi bir yolla taşıman gerekir.
 
 Major yükseltmenin üç yolu var:
@@ -46,7 +46,7 @@ pg_upgrade, eski kümenin verisini yeniden yazmadan yeni sürüme taşır. Veri 
 
 <Komut id="18.6/check-hata" title="pg_upgrade --check" caption="old cluster uses data checksums but the new one does not" />
 
-pg_upgrade, eski ve yeni kümenin kurulumda verilen bazı kararlarının (checksum, locale, kodlama) aynı olmasını ister. Gerçek hayatta bu hata ters yönden gelir: PostgreSQL 17 ve öncesinde initdb checksum'ı varsayılan olarak **kapalı** kuruyordu, 18'den beri **açık** kuruyor (18.2). Checksum'sız eski bir kümeyi yükseltirken yeni kümeyi varsayılanlarla kurarsan pg_upgrade reddeder. Ya yeni kümeyi `initdb --no-data-checksums` ile kurarsın ya da yükseltmeden önce eski kümede checksum'ı `pg_checksums --enable` ile açarsın (sunucu kapalıyken).
+pg_upgrade, eski ve yeni kümenin kurulumda verilen bazı kararlarının (checksum, locale, kodlama) aynı olmasını ister. Gerçek hayatta bu hata çoğu zaman ters yönden gelir: initdb checksum'ı varsayılan olarak **açık** kurar (18.2), ama eski küme checksum'sız kurulmuş olabilir. Checksum'sız eski bir kümeyi yükseltirken yeni kümeyi varsayılanlarla kurarsan pg_upgrade reddeder. Ya yeni kümeyi `initdb --no-data-checksums` ile kurarsın ya da yükseltmeden önce eski kümede checksum'ı `pg_checksums --enable` ile açarsın (sunucu kapalıyken).
 
 Bu yüzden yeni kümeyi kurarken eski kümenin ayarlarına bak (`SHOW data_checksums`, pg_database'deki locale ve kodlama) ve aynılarını ver.
 </Tuzak>
@@ -83,7 +83,7 @@ Yeni sunucuyu başlatalım:
 
 ### İstatistikler
 
-PostgreSQL 17 ve öncesinde pg_upgrade planlayıcı istatistiklerini (14.2) taşımazdı. Yükseltmeden sonra sunucu açıldığında pg_stats boştu; ANALYZE bitene kadar planlayıcı körü körüne tahmin ederdi ve büyük veritabanlarında bu, yükseltmeden sonraki ilk saatlerin yavaş geçmesi demekti. "Yükseltmeden sonra hemen ANALYZE" kuralı buradan gelir. Hedef sürüm 18 ya da sonrasıysa pg_upgrade istatistikleri de taşır:
+İstatistikler (14.2) eksik olursa planlayıcı ANALYZE bitene kadar körü körüne tahmin eder. Doküman, pg_upgrade'in planlayıcı istatistiklerinin çoğunu eski kümeden yeni kümeye taşıdığını söyler (`--no-statistics` verilmedikçe):
 
 <Komut id="18.6/istatistik" title="Yükseltmeden hemen sonra pg_stats" caption="Hiç ANALYZE çalıştırılmadı; istatistikler eski kümeden geldi." />
 
@@ -104,7 +104,7 @@ Kalan adımlar:
 - pg_upgrade'den önce mutlaka `--check` çalıştır, tercihen yükseltme gününden önce; eski sunucu çalışırken de olur.
 - Yeni kümeyi eskisinin ayarlarıyla kur: checksum, locale, kodlama. 17'den yükseltirken checksum varsayılanının değiştiğini unutma.
 - copy modu geri dönüş imkânı bırakır; `--link` hızlıdır ama yeni sunucu başladıktan sonra eski kümeye dönüş yoktur.
-- Hedef sürüm 18 ve sonrasıysa istatistikler taşınır; yine de pg_upgrade'in önerdiği `vacuumdb --missing-stats-only` adımını, eklenti güncellemelerini ve ayar dosyalarını atlama.
+- pg_upgrade istatistiklerin çoğunu taşır; yine de pg_upgrade'in önerdiği `vacuumdb --missing-stats-only` adımını, eklenti güncellemelerini ve ayar dosyalarını atlama.
 </Ozet>
 
 <Mulakat seviye="junior">
@@ -122,7 +122,7 @@ Kalan adımlar:
 <Mulakat seviye="senior">
 **"2 TB'lık bir PostgreSQL 16 veritabanını 19'a yükselteceksin. Kesinti en fazla 30 dakika olabilir. Planın ne?"**
 
-"pg_upgrade'i --link moduyla kullanırım; dosyaları kopyalamadığı için süre veri boyutundan bağımsızdır ve 2 TB 30 dakikaya rahatça sığar. Kesinti istenen süreden çok daha kısa olmalıysa mantıksal replikasyonla yeni sürüme taşımayı düşünürüm. Hazırlıkta yeni sunucuya 16 ve 19'un programlarını kurar, yeni kümeyi eskisinin locale, kodlama ve checksum ayarlarıyla initdb ile oluştururum; 16'da checksum büyük ihtimalle kapalıdır, bu yüzden ya yeni kümede --no-data-checksums kullanırım ya da önceden checksum'ı açarım. Kullanılan eklentilerin 19 sürümlerini kurar, günler önce pg_upgrade --check çalıştırırım. Aynı işlemi yedekten açılmış bir kopyada baştan sona prova eder, süreyi ölçerim. Link modunda geri dönüş olmadığı için yükseltmeden hemen önce yedeğin ve WAL arşivinin sağlam olduğunu doğrularım. Yeni sunucu açılınca pg_upgrade'in önerdiği vacuumdb --missing-stats-only adımını çalıştırır, pg_stats'ın dolu olduğunu kontrol ederim. Sonra eklentileri günceller, ayar dosyalarını taşır, replikaları yeni sürümle yeniden kurarım."
+"pg_upgrade'i --link moduyla kullanırım; dosyaları kopyalamadığı için süre veri boyutundan bağımsızdır ve 2 TB 30 dakikaya rahatça sığar. Kesinti istenen süreden çok daha kısa olmalıysa mantıksal replikasyonla yeni sürüme taşımayı düşünürüm. Hazırlıkta yeni sunucuya 16 ve 19'un programlarını kurar, yeni kümeyi eskisinin locale, kodlama ve checksum ayarlarıyla initdb ile oluştururum; Eski kümede checksum kapalıysa ya yeni kümede --no-data-checksums kullanırım ya da önceden checksum'ı açarım. Kullanılan eklentilerin 19 sürümlerini kurar, günler önce pg_upgrade --check çalıştırırım. Aynı işlemi yedekten açılmış bir kopyada baştan sona prova eder, süreyi ölçerim. Link modunda geri dönüş olmadığı için yükseltmeden hemen önce yedeğin ve WAL arşivinin sağlam olduğunu doğrularım. Yeni sunucu açılınca pg_upgrade'in önerdiği vacuumdb --missing-stats-only adımını çalıştırır, pg_stats'ın dolu olduğunu kontrol ederim. Sonra eklentileri günceller, ayar dosyalarını taşır, replikaları yeni sürümle yeniden kurarım."
 </Mulakat>
 
 <Kaynak page="upgrading.html" label="18.6 Upgrading a PostgreSQL Cluster" />

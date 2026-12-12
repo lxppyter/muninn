@@ -1,18 +1,18 @@
 export const metadata = {
   title: "pg_rewind",
-  description: "Failover'dan sonra eski birincili yeni birincilin bekleme sunucusu yapmak: iki sunucunun zaman çizgilerinin ayrılması, eski birincilin doğrudan bağlanamaması, pg_rewind -n, eksik WAL hatası ve -c ile arşivden almak, -R ile bekleme ayarları; eski birincildeki satışın kaybolması, gerçek bir sunucuda.",
+  description: "Failover'dan sonra eski birincili yeni birincilin standby yapmak: iki sunucunun zaman çizgilerinin ayrılması, eski birincilin doğrudan bağlanamaması, pg_rewind -n, eksik WAL hatası ve -c ile arşivden almak, -R ile bekleme ayarları; eski birincildeki satışın kaybolması, gerçek bir sunucuda.",
 };
 
 <Baslik
   id="pg_rewind"
-  lead="Bir failover'dan sonra eski birincil, yeni birincilden ayrı bir yola girmiş olabilir. pg_rewind onu, doküman deyişiyle zaman çizgileri ayrıldıktan sonra aynı kümenin başka bir kopyasıyla eşitler. Tipik kullanımı: eski birincili, yeni birincili izleyen bir bekleme sunucusu olarak yeniden devreye almak."
+  lead="Bir failover'dan sonra eski birincil, yeni birincilden ayrı bir yola girmiş olabilir. pg_rewind onu, doküman deyişiyle zaman çizgileri ayrıldıktan sonra aynı kümenin başka bir kopyasıyla eşitler. Tipik kullanımı: eski birincili, yeni birincili izleyen bir standby olarak yeniden devreye almak."
 />
 
 <Senaryo>
-**Tiyatro**'nun bilet satışı bir gece bekleme sunucusuna geçirildi. Ama eski birincil tam kapanmamıştı ve o arada bir bilet daha sattı. DBA eski birincili yeni birincilin bekleme sunucusu yapmak istiyor; 2 TB'lık veriyi baştan kopyalamadan.
+**Tiyatro**'nun bilet satışı bir gece standby'a geçirildi. Ama eski birincil tam kapanmamıştı ve o arada bir bilet daha sattı. DBA eski birincili yeni birincilin standby yapmak istiyor; 2 TB'lık veriyi baştan kopyalamadan.
 </Senaryo>
 
-<Komut id="pg_rewind/kur" title="a birincil, b bekleme sunucusu" caption="İkisi de WAL arşivliyor; a'nın restore_command'ı arşivden okuyor." />
+<Komut id="pg_rewind/kur" title="a birincil, b standby" caption="İkisi de WAL arşivliyor; a'nın restore_command'ı arşivden okuyor." />
 
 ## Ayrılma
 
@@ -22,7 +22,7 @@ b promote edildiğinde 2. zaman çizgisine geçti (pg_ctl sayfası). a ise 1. za
 
 ## Doğrudan bağlanamaz
 
-a'yı olduğu gibi b'nin bekleme sunucusu yapmayı deneyelim:
+a'yı olduğu gibi b'nin standby yapmayı deneyelim:
 
 <Komut id="pg_rewind/dogrudan" title="standby.signal + primary_conninfo" caption="a açılmadı: kendi geçmişi, b'nin 2. zaman çizgisinin ayrıldığı noktayı geçmiş." />
 
@@ -58,7 +58,7 @@ Doküman iki yol verir: eksik dosyaları arşivden elle kopyalamak ya da `-c` (`
 
 ## Geri sarmak
 
-<Komut id="pg_rewind/geri-sar" title="-c -R" caption="a artık b'yi izleyen bir bekleme sunucusu: B1 var, C9 yok." />
+<Komut id="pg_rewind/geri-sar" title="-c -R" caption="a artık b'yi izleyen bir standby: B1 var, C9 yok." />
 
 `-R` (`--write-recovery-conf`), `standby.signal` oluşturur ve bağlantı ayarlarını `postgresql.auto.conf`'a ekler; `--source-server` ile birlikte kullanılır. a açıldığında doküman deyişiyle arşiv kurtarmasına girdi ve kaynakta, ayrılmadan önceki son checkpoint'ten itibaren üretilen bütün WAL'ı yeniden oynattı.
 
@@ -75,7 +75,7 @@ Doküman iki yol verir: eksik dosyaları arşivden elle kopyalamak ya da `-c` (`
 ## Akılda kalsın
 
 <Ozet>
-- Failover'dan sonra eski birincil doğrudan bekleme sunucusu olamaz: ayrıldığı noktadan sonra yazdıkları var.
+- Failover'dan sonra eski birincil doğrudan standby olamaz: ayrıldığı noktadan sonra yazdıkları var.
 - pg_rewind yalnızca değişen blokları kopyalar; büyük bir kümede yeni temel yedekten çok daha hızlıdır.
 - Gerekenler: hedefte data checksums ya da `wal_log_hints`, `full_page_writes`, hedef temiz kapatılmış.
 - Hedefin WAL'ı ayrılma noktasına kadar gerekli; yoksa `-c` ile arşivden. Arşiv ve `restore_command` tut.
@@ -86,7 +86,7 @@ Doküman iki yol verir: eksik dosyaları arşivden elle kopyalamak ya da `-c` (`
 <Mulakat seviye="junior">
 **"pg_rewind ne için kullanılır?"**
 
-"Failover'dan sonra eski birincili yeni birincilin bekleme sunucusu yapmak için. Eski birincil, yeni birincil promote edildikten sonra da yazmış olabilir; iki sunucunun geçmişi ayrılır ve eski birincil doğrudan bağlanamaz. pg_rewind ayrılmadan sonra değişen blokları kaynaktan kopyalayarak onu kaynağın bir kopyasına çevirir. Hepsini baştan kopyalamaktan çok daha hızlıdır."
+"Failover'dan sonra eski birincili yeni birincilin standby yapmak için. Eski birincil, yeni birincil promote edildikten sonra da yazmış olabilir; iki sunucunun geçmişi ayrılır ve eski birincil doğrudan bağlanamaz. pg_rewind ayrılmadan sonra değişen blokları kaynaktan kopyalayarak onu kaynağın bir kopyasına çevirir. Hepsini baştan kopyalamaktan çok daha hızlıdır."
 </Mulakat>
 
 <Mulakat seviye="mid">

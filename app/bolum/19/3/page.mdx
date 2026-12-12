@@ -30,7 +30,7 @@ Normal kullanıcıların kullanabileceği yuva sayısı: 100 − 3 − 0 = 97.
 
 Deneme sunucusunu küçük sınırlarla kuralım: toplam 6 yuva, 2'si süper kullanıcıya, 1'i ayrılmış role. Normal kullanıcılara 6 − 2 − 1 = 3 yuva kalır. İki rol oluşturuyoruz: **uygulama** (normal) ve **izleme** (`pg_use_reserved_connections` üyesi):
 
-<Komut id="19.3/kur" title="6 yuvalı bir sunucu" caption="Yerel bağlantılarda trust: örneklerde şifre görünmesin diye; gerçek sunucuda kullanılmaz (18.2)." />
+<Komut id="19.3/kur" title="6 yuvalı bir sunucu" caption="Yerel bağlantılarda trust: örneklerde parola görünmesin diye; gerçek sunucuda kullanılmaz (18.2)." />
 
 Uygulama 3 bağlantı açıyor ve bırakmıyor:
 
@@ -77,7 +77,7 @@ Gerçek sistemlerde bağlantıların çoğu boştadır: uygulamanın havuzu bağ
 
 ## Kimlik doğrulama ayarları
 
-- **password_encryption** (scram-sha-256): yeni şifrelerin hangi yöntemle saklanacağı. Eski md5 yöntemi kullanımdan kaldırılıyor; PostgreSQL 18'den beri md5 şifreler uyarı verir. Eski bir sunucudan taşınan rollerde md5 şifre kalmışsa şifreleri yeniden belirleyerek scram'a geçir.
+- **password_encryption** (scram-sha-256): yeni parolaların hangi yöntemle saklanacağı. Doküman, md5 ile şifrelenmiş parola desteğinin kullanımdan kaldırıldığını ve gelecek bir sürümde silineceğini söyler; **md5_password_warnings** (varsayılan açık) md5 parolalar için uyarı üretir. Eski bir sunucudan taşınan rollerde md5 parola kalmışsa parolaları yeniden belirleyerek scram'a geçir.
 - **authentication_timeout** (1 dakika): istemcinin kimlik doğrulamayı tamamlaması için tanınan süre.
 
 Kimin hangi yöntemle doğrulanacağı pg_hba.conf'ta belirlenir (20. bölüm); SSL ayarları 18.9'da.

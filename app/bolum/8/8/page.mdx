@@ -49,10 +49,22 @@ Konum verisi için doğru araç **PostGIS** eklentisidir. `geography` tipi mesaf
 - Konum verisi için PostGIS'in `geography` tipini kullan.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"point tipindeki iki konum arasında `<->` sonucu 0,05 çıktı. Bu kaç kilometre?"**
+
+"Hiçbiri; bu bir kilometre değeri değildir. Geometrik tipler düz bir Öklid düzleminde hesap yapar. Koordinatlar boylam-enlem ise sonuç derece cinsindendir ve Dünya'nın yuvarlaklığı hesaba katılmaz. Gerçek mesafe için PostGIS'in geography tipi gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Mağazaların konumlarını saklayıp en yakın mağazayı bulmamız gerekiyor. Hangi tipi kullanırsın?"**
 
 "PostgreSQL'in yerleşik point tipini değil, PostGIS'i. point düz bir düzlemde Öklid hesabı yapar; enlem-boylam ile kullanınca mesafe derece cinsinden çıkar ve Dünya'nın yuvarlaklığı hesaba katılmaz. PostGIS'in geography tipi mesafeyi metre olarak verir, ST_DWithin gibi fonksiyonlarla 'şu kadar metre içindekiler' sorulabilir ve GiST indeksiyle en yakın komşu sorguları hızlı çalışır. Yerleşik geometrik tipleri yalnızca gerçekten düz bir koordinat sistemi için, örneğin bir depo kat planı için düşünürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip yerleşik geometrik tiplerle yakınlık sıralaması yapan bir özellik yayına aldı; kısa mesafelerde doğru görünüyor. Riski nedir?"**
+
+"Sonuç derece cinsindendir ve bir boylam derecesinin uzunluğu enleme göre değiştiği için yakınlık sıralaması bile uzun mesafelerde yanlış çıkabilir. Bir de koordinat sırası sorunu var: point (x,y), yani (boylam, enlem) alır; haritalardan kopyalanan değerler çoğunlukla (enlem, boylam) sırasındadır ve sessizce ters girilir. Önce kayıtlı koordinatların sırasını örneklerle doğrularım, sonra özelliği PostGIS'in geography tipine ve GiST indeksine taşımayı planlarım."
 </Mulakat>
 
 <Kaynak page="datatype-geometric.html" label="8.8 Geometric Types" />

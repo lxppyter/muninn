@@ -102,10 +102,22 @@ Bölümlenmiş (partitioned) bir tabloda planda **Parallel Append** görebilirsi
 - `count(DISTINCT …)` ve `percentile_cont` gibi sıralı küme toplamaları bölünemez; sorguda bir tanesi bütün toplamayı ve altındaki taramayı tek sürece indirir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Paralel bir toplamada Partial Aggregate ve Finalize Aggregate ne yapar?"**
+
+"Her süreç kendi okuduğu satırlar için Partial Aggregate ile kısmi bir sonuç üretir; örneğin kendi payının toplamını ve sayısını. Lider bu kısmi sonuçları Gather ile toplar ve Finalize Aggregate ile birleştirip asıl sonucu verir. count, sum, avg, min ve max böyle iki adımda hesaplanabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Aylık rapor sorgusu dün eklenen tek bir kolondan sonra 3 kat yavaşladı. Eklenen kolon `count(DISTINCT musteri_id)`. Neden ve ne yaparsın?"**
 
 "Önce iki sürümün EXPLAIN çıktısını karşılaştırırım. Büyük ihtimalle eski planda Gather, Partial ve Finalize Aggregate vardı; yeni planda Gather yok. count(DISTINCT) kısmi sonuçlardan birleştirilemediği için PostgreSQL bu toplamayı paralel yapamaz ve aynı sorgudaki diğer toplamalar da tek sürece iner. 3 katlık yavaşlama, 2 işçi ve liderin üç süreçlik işini tek sürecin yapmasıyla uyumlu. Çözüm olarak farklı müşteri sayısını ayrı bir sorguda hesaplarım; ana rapor eskisi gibi paralel çalışır. Sonra EXPLAIN ANALYZE'da ana sorguda Workers Launched'ı ve süreyi doğrularım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Paralel bir hash birleştirmesinde iç tarafta Parallel Hash yerine düz Hash görüyorsun. Neden önemli?"**
+
+"Düz Hash'te iç taraf her süreçte baştan, tamamen çalıştırılır; doküman da bunu söyler. Küçük tablo her süreçte ayrı okunur ve her süreç kendi hash tablosunu kurar: süreç sayısı kadar iş ve bellek. Her kopya kendi work_mem sınırına sığmazsa diske de taşar. Parallel Hash'te ise tablo bir kez, paylaşılmış bellekte ortak kurulur. İç taraf büyükse ve düz Hash görüyorsam işçi sayısını artırmak sorunu büyütür; enable_parallel_hash'in açık olduğunu ve bellek ayarlarını kontrol ederim."
 </Mulakat>
 
 <Kaynak page="parallel-plans.html" label="15.3 Parallel Plans" />

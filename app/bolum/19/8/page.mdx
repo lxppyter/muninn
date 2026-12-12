@@ -1,6 +1,6 @@
 export const metadata = {
   title: "19.8 Hata Raporlama ve Loglama",
-  description: "Bir DBA'nın log ayarları: logging_collector, log_line_prefix, log_min_duration_statement ile yavaş sorgular, log_statement, log_temp_files, log_lock_waits, auto_explain ve jsonlog; hepsi gerçek bir sunucunun log dosyasından. log_statement'ın şifreleri loga yazması tuzağı.",
+  description: "Bir DBA'nın log ayarları: logging_collector, log_line_prefix, log_min_duration_statement ile yavaş sorgular, log_statement, log_temp_files, log_lock_waits, auto_explain ve jsonlog; hepsi gerçek bir sunucunun log dosyasından. log_statement'ın parolaları loga yazması tuzağı.",
 };
 
 <Baslik
@@ -18,7 +18,7 @@ export const metadata = {
 
 - **logging_collector** (off): açıkken PostgreSQL log'u kendisi dosyalara yazar ve döndürür; `log_directory` (veri dizini altında `log`) ve `log_filename` ile. Değiştirmek **yeniden başlatma** ister. Kapalıyken log, sunucunun standart hata çıkışına gider; Docker'da `docker logs` bunu gösterir.
 - **log_destination** (stderr): biçim. `csvlog` ve `jsonlog`, log analiz araçlarının kolayca okuyacağı biçimlerdir; ikisi de logging_collector ister.
-- **log_rotation_age** (1 gün) ve **log_rotation_size** (10 MB): yeni dosyaya ne zaman geçileceği. Eski dosyaları silmek PostgreSQL'in işi değildir; disk dolmasın diye bunu ayrıca planla.
+- **log_rotation_age** (1 gün) ve **log_rotation_size** (10 MB): yeni dosyaya ne zaman geçileceği. PostgreSQL eski dosyaları kendiliğinden silmez. Doküman bir yol gösterir: dosya adını döngüsel seç (örneğin saate göre `postgresql-%H.log`) ve `log_truncate_on_rotation`'ı aç; aynı adlı eski dosya üzerine yazılır. Bunu yapmıyorsan disk dolmasın diye eski dosyaları silmeyi ayrıca planla.
 
 Deneme sunucusunu Cüzdan için kuralım:
 
@@ -40,7 +40,7 @@ Bu süreden uzun süren her sorgu, süresiyle birlikte yazılır. Yavaşlık sor
 
 <Komut id="19.8/yavas" title="log_min_duration_statement = 250ms" caption="0,3 saniyelik sorgu yazıldı, 0,1 saniyelik yazılmadı." />
 
-Eşiği çok düşük tutma: her sorguyu yazmak hem diski hem sunucuyu yorar. Yaygın başlangıç 250 ms ile 1 saniye arasıdır. Çok yoğun sistemlerde `log_min_duration_sample` ve `log_statement_sample_rate` ile örnekleme yapılabilir.
+Eşiği çok düşük tutma: her sorguyu yazmak hem diski hem sunucuyu yorar. Çok yoğun sistemlerde `log_min_duration_sample` ve `log_statement_sample_rate` ile örnekleme yapılabilir.
 
 ### Hatalar: log_min_error_statement
 
@@ -58,7 +58,7 @@ Hangi sorgunun diske taştığını başka hiçbir yerde bu kadar kolay göremez
 
 ### Bekleyen kilitler: log_lock_waits
 
-PostgreSQL 18'den beri **varsayılan olarak açık**. Bir oturum bir kilidi **deadlock_timeout** (1 saniye) kadar beklediyse yazılır; kilidi alınca bir satır daha yazılır. Gece işi bir hesabı güncelleyip işlemini 3 saniye açık tutarken ödeme aynı satırı güncellemek istiyor:
+PostgreSQL 19'da **varsayılan olarak açık** (sürüm notları). Bir oturum bir kilidi **deadlock_timeout** (1 saniye) kadar beklediyse yazılır; kilidi alınca bir satır daha yazılır. Gece işi bir hesabı güncelleyip işlemini 3 saniye açık tutarken ödeme aynı satırı güncellemek istiyor:
 
 <Komut id="19.8/kilit" title="Ödeme, gece işini bekliyor" caption="Kim bekledi, hangi satırda (tuple (0,1)), sonunda ne kadar bekledi: hepsi log'da." />
 
@@ -81,19 +81,19 @@ Aynı hata JSON dosyasında alan alan durur; hata kodu (`state_code`) da içinde
 Log'u Elasticsearch, Loki gibi bir sisteme gönderiyorsan jsonlog'u seç: satırları ayrıştırmak için log_line_prefix'e bağlı düzenli ifadeler yazmak gerekmez.
 
 <Tuzak>
-**log_statement şifreleri log'a yazar.** Yeni bir rol oluşturalım:
+**log_statement parolaları log'a yazar.** Yeni bir rol oluşturalım:
 
-<Komut id="19.8/sifre" title="CREATE ROLE ... PASSWORD" caption="Şifre log'da açık metin olarak duruyor." />
+<Komut id="19.8/sifre" title="CREATE ROLE ... PASSWORD" caption="Parola log'da açık metin olarak duruyor." />
 
-`ddl` ve üstü, şifreli ALTER ROLE ve CREATE ROLE komutlarını olduğu gibi yazar. Log dosyaları çoğu zaman şifrelerden daha az korunur: yedeklenir, log sistemlerine gönderilir, destek talebine eklenir. Şifreyi psql'de `\password` ile değiştir: psql şifreyi istemci tarafında şifreleyip öyle gönderir, log'a yalnızca şifrelenmiş hâli düşer. Aynı sebeple `log_statement = 'all'` ya da çok düşük bir log_min_duration_statement, sorgulardaki kişisel verileri de log'a taşır; log dosyalarını veritabanı kadar koru.
+`ddl` ve üstü, şifreli ALTER ROLE ve CREATE ROLE komutlarını olduğu gibi yazar. Log dosyaları çoğu zaman parolalardan daha az korunur: yedeklenir, log sistemlerine gönderilir, destek talebine eklenir. Parolayı psql'de `\password` ile değiştir: psql parolayı istemci tarafında şifreleyip öyle gönderir, log'a yalnızca şifrelenmiş hâli düşer. Aynı sebeple `log_statement = 'all'` ya da çok düşük bir log_min_duration_statement, sorgulardaki kişisel verileri de log'a taşır; log dosyalarını veritabanı kadar koru.
 </Tuzak>
 
 ## Diğer ayarlar
 
-- **log_connections** (boş = kapalı): PostgreSQL 18'den beri bir listedir: `receipt`, `authentication`, `authorization`, `setup_durations` ya da `all`. **log_disconnections** oturum süresini yazar. Kim, nereden bağlanıyor sorusu için açılır.
+- **log_connections** (boş = kapalı): bir listedir: `receipt`, `authentication`, `authorization`, `setup_durations` ya da `all`. **log_disconnections** oturum süresini yazar. Kim, nereden bağlanıyor sorusu için açılır.
 - **log_autovacuum_min_duration** ve PostgreSQL 19'la gelen **log_autoanalyze_min_duration** (10 dk): bu süreden uzun süren autovacuum ve autoanalyze çalışmaları; 24. bölümde.
 - **log_checkpoints** (on): 19.5'te.
-- **log_lock_failures** (off, PostgreSQL 19 ile geldi): NOWAIT gibi beklemeden kilit isteyen komutların kilidi alamadığı durumları yazar.
+- **log_lock_failures** (off): NOWAIT gibi beklemeden kilit isteyen komutların kilidi alamadığı durumları yazar.
 - **log_min_messages** (warning): sunucunun hangi seviyeden itibaren mesaj yazacağı. Gün içinde düşürme; debug seviyeleri log'u boğar.
 
 ## Akılda kalsın
@@ -103,13 +103,13 @@ Log'u Elasticsearch, Loki gibi bir sisteme gönderiyorsan jsonlog'u seç: satır
 - log_line_prefix'e zaman, PID, kullanıcı, veritabanı ve uygulama adını koy; uygulamalara application_name verdir.
 - Yavaş sorgunun planını auto_explain ile o anda yakala; sonradan elle EXPLAIN aynı planı vermeyebilir.
 - logging_collector yeniden başlatma ister ve eski dosyaları silmez; disk planını ayrıca yap. Log'u bir sisteme gönderiyorsan jsonlog.
-- log_statement şifreleri ve sorgulardaki verileri açık metin olarak yazar: şifreleri `\password` ile değiştir, log dosyalarını veritabanı kadar koru.
+- log_statement parolaları ve sorgulardaki verileri açık metin olarak yazar: parolaları `\password` ile değiştir, log dosyalarını veritabanı kadar koru.
 </Ozet>
 
 <Mulakat seviye="junior">
 **"Yeni bir sunucuda log ayarlarından ilk neleri açarsın?"**
 
-"Varsayılan log yavaş sorguları, DDL'i ve diske taşan sıralamaları yazmaz. log_min_duration_statement'ı 250 ms ile 1 saniye arası bir değere, log_statement'ı 'ddl'e, log_temp_files'ı 0'a ya da makul bir eşiğe getiririm. log_lock_waits PostgreSQL 18'den beri zaten açık, log_checkpoints da öyle. log_line_prefix'e zaman, PID, kullanıcı, veritabanı ve uygulama adını koyarım ki her satırın kimden geldiği belli olsun. Dosyaya yazmak için logging_collector'ı açarım; bu yeniden başlatma ister, diğerleri reload ile değişir."
+"Varsayılan log yavaş sorguları, DDL'i ve diske taşan sıralamaları yazmaz. log_min_duration_statement'ı sistemin yüküne uygun bir eşiğe, log_statement'ı 'ddl'e, log_temp_files'ı 0'a ya da makul bir eşiğe getiririm. log_lock_waits PostgreSQL 19'da zaten açık, log_checkpoints da öyle. log_line_prefix'e zaman, PID, kullanıcı, veritabanı ve uygulama adını koyarım ki her satırın kimden geldiği belli olsun. Dosyaya yazmak için logging_collector'ı açarım; bu yeniden başlatma ister, diğerleri reload ile değişir."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -121,7 +121,7 @@ Log'u Elasticsearch, Loki gibi bir sisteme gönderiyorsan jsonlog'u seç: satır
 <Mulakat seviye="senior">
 **"Günde yüz milyonlarca sorgu çalışan bir sistemde loglama stratejini nasıl kurarsın?"**
 
-"Her sorguyu yazmak hem diski hem sunucuyu yorar ve kişisel verileri log'a taşır, bu yüzden toplam görünürlüğü pg_stat_statements'tan alırım; log'u istisnalar için kullanırım. log_min_duration_statement'ı yüksekçe bir eşiğe, örneğin 1 saniyeye koyarım; altındaki sorgular için log_min_duration_sample ve log_statement_sample_rate ile örnekleme yaparım. auto_explain'i aynı eşikle, log_analyze kapalı ya da örneklemeli açarım ki yavaş sorgunun planı o anda kaydedilsin. log_temp_files'a bir eşik, log_statement'a 'ddl' veririm; şifrelerin log'a düşmemesi için rol şifrelerini \password ya da önceden şifrelenmiş değerlerle değiştirme kuralı koyarım. Biçim olarak jsonlog seçer, log'u merkezî bir sisteme göndererek saklama süresini ve erişimi orada yönetirim; log dosyaları da en az veritabanı kadar korunur. Son olarak log hacmini izlerim: log diski dolarsa sunucu da durabilir."
+"Her sorguyu yazmak hem diski hem sunucuyu yorar ve kişisel verileri log'a taşır, bu yüzden toplam görünürlüğü pg_stat_statements'tan alırım; log'u istisnalar için kullanırım. log_min_duration_statement'ı yüksekçe bir eşiğe, örneğin 1 saniyeye koyarım; altındaki sorgular için log_min_duration_sample ve log_statement_sample_rate ile örnekleme yaparım. auto_explain'i aynı eşikle, log_analyze kapalı ya da örneklemeli açarım ki yavaş sorgunun planı o anda kaydedilsin. log_temp_files'a bir eşik, log_statement'a 'ddl' veririm; parolaların log'a düşmemesi için rol parolalarını \password ya da önceden şifrelenmiş değerlerle değiştirme kuralı koyarım. Biçim olarak jsonlog seçer, log'u merkezî bir sisteme göndererek saklama süresini ve erişimi orada yönetirim; log dosyaları da en az veritabanı kadar korunur. Son olarak log hacmini izlerim: log diski dolarsa sunucu da durabilir."
 </Mulakat>
 
 <Kaynak page="runtime-config-logging.html" label="19.8 Error Reporting and Logging" />

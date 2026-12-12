@@ -1,6 +1,6 @@
 export const metadata = {
   title: "5.15 Diğer Veritabanı Nesneleri",
-  description: "Tabloların yanında yaşayan nesnelere kısa bir tur: görünümler, fonksiyonlar, prosedürler, operatörler, enum ve domain tipleri, tetikleyiciler ve kurallar. Her biri katalogda nerede duruyor?",
+  description: "Tabloların yanında yaşayan nesnelere kısa bir tur: görünümler, fonksiyonlar, prosedürler, operatörler, enum ve domain tipleri, trigger'lar ve kurallar. Her biri katalogda nerede duruyor?",
 };
 
 <Baslik
@@ -23,7 +23,7 @@ Doküman bu nesneleri dört grupta topluyor:
 | Görünüm (view) | Kayıtlı bir sorgu; tablo gibi sorgulanır | 3.2, 39. bölüm, `CREATE VIEW` |
 | Fonksiyon, prosedür, operatör | Sunucuda çalışan kod | 36. bölüm, `CREATE FUNCTION` |
 | Veri tipi ve domain | Yeni tipler; kısıtlı tipler | 8. bölüm, `CREATE TYPE`, `CREATE DOMAIN` |
-| Tetikleyici ve kural | Bir komut çalışınca devreye giren mantık | 37 ve 39. bölümler |
+| Trigger ve kural | Bir komut çalışınca devreye giren mantık | 37 ve 39. bölümler |
 
 ## Görünümler
 
@@ -70,21 +70,21 @@ Operatör de aslında bir fonksiyondur, sadece `=`, `+`, `<` gibi bir sembolle �
 <Sql id="5.15/domain-hata" title="Negatif kilo" caption="Hata mesajı tabloyu değil, domain'i ve onun kısıtını söylüyor." />
 
 <Tuzak>
-**Enum değerleri alfabetik değil, tanım sırasıyla sıralanır.** `ORDER BY durum` "randevulu, muayenede, taburcu" verdi; kolon metin olsaydı "muayenede" en başta olurdu. Bu bir özellik: iş akışının sırası. Ama `durum::text` ile ya da enum'u metin kolona taşıyınca bu sıra sessizce kaybolur. Ama listeye sonradan değer eklerken (`ALTER TYPE ... ADD VALUE ... BEFORE/AFTER`) yerini düşünmen gerekir. Bir değeri silmek ise doğrudan mümkün değil.
+**Enum değerleri alfabetik değil, tanım sırasıyla sıralanır.** `ORDER BY durum` "randevulu, muayenede, taburcu" verdi; kolon metin olsaydı "muayenede" en başta olurdu. Bu bir özellik: iş akışının sırası. Ama `durum::text` ile ya da enum'u metin kolona taşıyınca bu sıra sessizce kaybolur. Listeye sonradan değer eklerken (`ALTER TYPE ... ADD VALUE ... BEFORE/AFTER`) yerini düşünmen gerekir. Bir değeri silmek ise doğrudan mümkün değil.
 </Tuzak>
 
-## Tetikleyiciler ve kurallar
+## Trigger'lar ve kurallar
 
-**Tetikleyici** (trigger), bir tabloda bir olay olunca bir fonksiyonu çalıştırır. Burada kilo değişince eski ve yeni değeri bir geçmiş tablosuna yazıyoruz:
+**Trigger**, bir tabloda bir olay olunca bir fonksiyonu çalıştırır. Burada kilo değişince eski ve yeni değeri bir geçmiş tablosuna yazıyoruz:
 
-<Sql id="5.15/tetikleyici" title="Kilo geçmişi" caption="İki UPDATE çalıştı ama geçmişte tek satır var. İkinci UPDATE kilo kolonuna dokunmadı, tetikleyici hiç çalışmadı." />
+<Sql id="5.15/trigger" title="Kilo geçmişi" caption="İki UPDATE çalıştı ama geçmişte tek satır var. İkinci UPDATE kilo kolonuna dokunmadı, trigger hiç çalışmadı." />
 
 **Kural** (rule) ise komutu çalışmadan önce **yeniden yazar**. Görünümler de aslında kurallarla çalışır. Burada aşı kayıtlarına gelen her DELETE'i "hiçbir şey yapma" ile değiştiriyoruz:
 
 <Sql id="5.15/kural" title="Silinmeyen aşı kayıtları" caption="DELETE 0. Hata yok, uyarı yok; dört aşı da yerinde." />
 
 <Tuzak>
-**DO INSTEAD NOTHING kuralı sessizdir.** Uygulama DELETE'in başarılı olduğunu düşünür; sadece etkilenen satır sayısı 0'dır. Bir silmeyi engellemek istiyorsan, hata veren bir tetikleyici ya da yetki (REVOKE DELETE) genelde daha anlaşılırdır. Doküman da çoğu durumda kural yerine tetikleyiciyi önerir; kuralların davranışı karmaşık sorgularda şaşırtıcı olabilir.
+**DO INSTEAD NOTHING kuralı sessizdir.** Uygulama DELETE'in başarılı olduğunu düşünür; sadece etkilenen satır sayısı 0'dır. Bir silmeyi engellemek istiyorsan, hata veren bir trigger ya da yetki (REVOKE DELETE) genelde daha anlaşılırdır. Doküman, ikisiyle de yapılabilen işlerde hangisinin daha iyi olduğunun veritabanının kullanımına bağlı olduğunu söyler; ama trigger yaklaşımının kavramsal olarak çok daha basit ve yeni başlayanların doğru kurması daha kolay olduğunu da ekler.
 </Tuzak>
 
 Aşağıda her komutu ayrı bir işlemde çalıştırıp geri aldık. Hangi nesnenin devreye girdiğine ve tablolardaki satır sayılarına bak:
@@ -97,11 +97,11 @@ Bu nesnelerin her biri bir sistem kataloğunda bir satırdır:
 
 <Sql id="5.15/katalog" title="Nerede duruyorlar?" caption="Görünüm pg_class'ta tablolarla yan yana (relkind v). Fonksiyonlar ve prosedürler pg_proc'ta, prokind ile ayrılıyor. Enum e, domain d tipi." />
 
-<Derin title="Tetikleyici mi, kural mı?">
-- **Tetikleyici** satır satır (ya da komut başına) çalışır ve satırı görür: `OLD` ve `NEW`. Kontrol, kayıt ve başka tabloları güncellemek için doğal yerdir.
-- **Kural** sorgu ağacını yeniden yazar, satırları görmez. Bir `INSERT ... SELECT` milyon satır ekliyorsa kural bir kez çalışır, tetikleyici milyon kez. Bu bazen kuralı hızlı yapar, ama davranışını tahmin etmek zordur.
-- PostgreSQL görünümleri `_RETURN` adlı bir SELECT kuralıyla uygular. Basit görünümler bugün kural yazmadan güncellenebilir (otomatik güncellenebilir görünümler); karmaşık olanlar için `INSTEAD OF` tetikleyicileri var.
-- Pratikte yeni bir tasarımda kural yazmak nadirdir.
+<Derin title="Trigger mi, kural mı?">
+- **Trigger** satır satır (ya da komut başına) çalışır ve satırı görür: `OLD` ve `NEW`. Kontrol, kayıt ve başka tabloları güncellemek için doğal yerdir.
+- **Kural** sorgu ağacını yeniden yazar, satırları görmez. Bir `INSERT ... SELECT` milyon satır ekliyorsa kural bir kez çalışır, trigger milyon kez. Doküman bu yüzden bir komut çok satırı etkiliyorsa tek ek komut üreten bir kuralın trigger'dan muhtemelen daha hızlı olacağını söyler.
+- PostgreSQL görünümleri `_RETURN` adlı bir SELECT kuralıyla uygular. Basit görünümler bugün kural yazmadan güncellenebilir (otomatik güncellenebilir görünümler); karmaşık olanlar için `INSTEAD OF` trigger'ları var.
+- Her fiziksel satır için ayrı çalışan bir işlem istiyorsan doküman trigger'ı gösterir: kural, satır başına değil sorgu başına çalışır.
 </Derin>
 
 <Zihin title="Zihnindeki resim: kliniğin bekleme salonu">
@@ -112,7 +112,7 @@ Tablolar dosya dolapları. Diğer nesneler, dolapların etrafında çalışan pe
 - **Prosedür:** Bir işi baştan sona yapan görevli: "Aşıyı kaydet."
 - **Operatör:** Hemşireye kısa bir işaretle sormak.
 - **Enum ve domain:** Formdaki onay kutuları ve "sıfırdan büyük olmalı" uyarısı.
-- **Tetikleyici:** Kilo değişince deftere not düşen asistan.
+- **Trigger:** Kilo değişince deftere not düşen asistan.
 - **Kural:** Arşiv dolabının kilidi: "sil" dediğinde kimse bir şey yapmıyor, ama kimse de itiraz etmiyor.
 </Zihin>
 
@@ -124,19 +124,25 @@ Tablolar dosya dolapları. Diğer nesneler, dolapların etrafında çalışan pe
 - **Fonksiyon** değer döndürür (`SELECT`), **prosedür** iş yapar (`CALL`). İkisi de `pg_proc`'ta, `prokind` ile ayrılır.
 - **Operatör**, bir fonksiyonun sembolle çağrılan adıdır.
 - **Enum** sabit bir değer listesidir ve tanım sırasıyla sıralanır. **Domain**, var olan bir tipe kısıt ekler; kısıt tipi kullanan her kolonu korur.
-- **Tetikleyici** bir olayda fonksiyon çalıştırır; `UPDATE OF` ve `WHEN` ile ne zaman çalışacağı daraltılabilir. **Kural** komutu yeniden yazar; `DO INSTEAD NOTHING` sessizce hiçbir şey yapmaz.
+- **Trigger** bir olayda fonksiyon çalıştırır; `UPDATE OF` ve `WHEN` ile ne zaman çalışacağı daraltılabilir. **Kural** komutu yeniden yazar; `DO INSTEAD NOTHING` sessizce hiçbir şey yapmaz.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Fonksiyon ile prosedür arasındaki fark nedir?"**
 
 "Fonksiyon bir değer döndürür ve SELECT içinde, bir ifadenin parçası olarak çağrılır. Prosedür değer döndürmek için değil, bir iş yapmak için var ve CALL ile çağrılır. Asıl önemli fark işlem kontrolü: PL/pgSQL ile yazılmış bir prosedür içinde COMMIT ve ROLLBACK kullanabilirim, örneğin büyük bir veri taşımayı parçalara bölüp her parçayı commit edebilirim. Fonksiyon her zaman çağıranın işlemi içinde çalışır. Katalogda ikisi de pg_proc'ta; prokind kolonu f ya da p der."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir tabloda bir kolonun değeri her değiştiğinde eski değeri bir geçmiş tablosuna yazmak istiyorsun. Nasıl yaparsın?"**
 
-"AFTER UPDATE OF kolon ... FOR EACH ROW bir tetikleyici yazarım; fonksiyonu OLD ve NEW değerlerini geçmiş tablosuna ekler. UPDATE OF sayesinde başka kolonları değiştiren UPDATE'ler tetikleyiciyi çalıştırmaz; WHEN (OLD.kolon IS DISTINCT FROM NEW.kolon) ile de değeri aynı bırakan güncellemeleri atlarım. Uygulamanın her yerinde bunu yazmaktan daha güvenli: kim, hangi araçla güncellerse güncellesin kayıt düşer. Kural kullanmam; satırları görmez ve davranışı daha zor tahmin edilir."
+"AFTER UPDATE OF kolon ... FOR EACH ROW bir trigger yazarım; fonksiyonu OLD ve NEW değerlerini geçmiş tablosuna ekler. UPDATE OF sayesinde başka kolonları değiştiren UPDATE'ler trigger'ı çalıştırmaz; WHEN (OLD.kolon IS DISTINCT FROM NEW.kolon) ile de değeri aynı bırakan güncellemeleri atlarım. Uygulamanın her yerinde bunu yazmaktan daha güvenli: kim, hangi araçla güncellerse güncellesin kayıt düşer. Kural kullanmam: burada her satır için ayrı çalışan bir işlem istiyorum ve doküman bu durumda trigger'ı gösterir; trigger yaklaşımı kavramsal olarak da daha basit."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir enum tipinden bir değeri kaldırmak istiyorlar. Nasıl yaparsın?"**
+
+"Doküman, enum'dan var olan bir değerin kaldırılamayacağını ve değerlerin sırasının değiştirilemeyeceğini söyler; bunun tek yolu tipi silip yeniden oluşturmaktır. Yeni değer eklemek ise ALTER TYPE ... ADD VALUE ile mümkün ve BEFORE/AFTER ile yeri seçilir. Bu yüzden değeri kaldırmak için yeni bir enum tipi oluşturur, kolonda o değeri kullanan satırları önce düzeltir, sonra kolonu USING ile yeni tipe çeviririm; tip değişikliği tabloyu yeniden yazacağı için zamanlamasını planlarım. Değer listesi sık değişecekse, enum yerine yabancı anahtarlı bir başvuru tablosunu tercih ederim."
 </Mulakat>
 
 <Kaynak page="ddl-others.html" label="5.15 Other Database Objects" />

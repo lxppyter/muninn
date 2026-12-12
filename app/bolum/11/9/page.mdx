@@ -83,10 +83,22 @@ Bir sayfada tek bir satır bile değişirse, o sayfanın "hepsi görünür" işa
 - Kapsayan indeks büyüktür ve yazmaları pahalılaştırır; yalnızca sık ve kritik sorgular için kur.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Index Only Scan nedir?"**
+
+"Sorgunun istediği bütün kolonlar indekste olduğunda, cevabı tabloya gitmeden indeksten okuyan taramadır. Ancak tablo sayfaları görünürlük haritasında 'hepsi görünür' olarak işaretliyse gerçekten tabloya gidilmez; bu işaretleri VACUUM koyar."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"EXPLAIN'de Index Only Scan görüyorsun ama sorgu beklediğin kadar hızlı değil. Neye bakarsın?"**
 
 "EXPLAIN ANALYZE çıktısındaki Heap Fetches satırına bakarım. Index Only Scan, ancak tablo sayfaları görünürlük haritasında 'hepsi görünür' olarak işaretliyse tabloya gitmeden çalışır. Heap Fetches döndürülen satır sayısına yakınsa, tarama pratikte normal bir indeks taraması gibi çalışıyor demektir. Sebep genelde VACUUM'un geride kalmasıdır: tablo sık güncelleniyor ya da yeni yüklenmiş. pg_stat_user_tables'tan last_autovacuum ve n_dead_tup değerlerine bakarım. Gerekirse o tablo için autovacuum_vacuum_scale_factor'ı düşürüp autovacuum'un daha sık çalışmasını sağlarım; büyük bir yüklemeden sonra elle VACUUM (ANALYZE) çalıştırırım. Ayrıca sorgunun gerçekten yalnızca indeksteki kolonları istediğinden emin olurum; SELECT * yazan bir sorgu hiçbir zaman yalnızca indeksten cevaplanamaz."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"INCLUDE ile kapsayan indeks ne zaman kurarsın, ne zaman kurmazsın?"**
+
+"Saniyede çok kez çalışan, az sayıda kolon isteyen kritik bir sorgu için kurarım; sorgu tabloya hiç gitmeden cevaplanabilir. Doküman INCLUDE kolonlarının tablodaki veriyi tekrar ettiğini, indeksi şişirdiğini ve aramaları yavaşlatabileceğini söyler; geniş kolonlarda temkinli olmayı önerir. Bu yüzden uzun metin kolonlarını koymam ve her sorgu için kapsayan indeks kurmam. Tablo çok sık güncelleniyorsa Heap Fetches yüksek kalacağı için fayda sınırlı olur; önce autovacuum'un o tabloya yetişip yetişmediğine bakarım."
 </Mulakat>
 
 <Kaynak page="indexes-index-only-scans.html" label="11.9 Index-Only Scans and Covering Indexes" />

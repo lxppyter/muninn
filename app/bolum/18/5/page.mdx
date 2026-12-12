@@ -39,7 +39,7 @@ Sunucu açık oturumun kendi isteğiyle çıkmasını bekledi; oturum çıkmadı
 
 <Komut id="18.5/smart-yeni" title="Yeni bağlantı" caption="the database system is shutting down" />
 
-Sunucu çalışıyor, eski oturumlar çalışmaya devam ediyor, ama **yeni hiçbir bağlantı kabul edilmiyor**. Bağlantı havuzları ve uzun açık kalan oturumlar varken smart kapatma hiç bitmeyebilir; bu sürede uygulama yeni bağlantı açamaz ve sistem fiilen durmuştur. Üstelik bu durumdan geri dönmenin yolu yoktur: sunucu, oturumlar bitince kapanacaktır. Ya oturumların bitmesini beklersin ya da kapatmayı fast ile tamamlarsın.
+Sunucu çalışıyor, eski oturumlar çalışmaya devam ediyor, ama **yeni hiçbir bağlantı kabul edilmiyor**. Bağlantı havuzları ve uzun açık kalan oturumlar varken smart kapatma hiç bitmeyebilir; bu sürede uygulama yeni bağlantı açamaz ve sistem fiilen durmuştur. Ya oturumların bitmesini beklersin ya da, aşağıda yaptığımız gibi, kapatmayı fast ile tamamlarsın.
 
 Bu yüzden smart'ı yalnızca bağlı oturumların kısa sürede kendiliğinden çıkacağını bildiğinde kullan. Günlük iş için doğru mod fast'tır.
 </Tuzak>
@@ -78,9 +78,11 @@ pg_ctl yerine `kill` ile sinyal de gönderebilirsin: smart için SIGTERM, fast i
 
 Tek bir oturumu kapatmak için sunucuyu kapatmana gerek yok: `pg_terminate_backend(pid)` yalnızca o oturumu sonlandırır (9. bölüm).
 
-## Kaplarda ve Kubernetes'te
+## Container'larda ve Kubernetes'te
 
-Docker ve Kubernetes bir kabı durdururken önce bir sinyal gönderir, belli bir süre bekler, sonra SIGKILL ile her şeyi öldürür. Resmi PostgreSQL imajı durdurma sinyali olarak **SIGINT**'i, yani fast modu seçer. Ama bekleme süresi varsayılan olarak kısadır: `docker stop` için 10 saniye, Kubernetes'te 30 saniye. Büyük bir veritabanında kapanıştaki checkpoint bundan uzun sürerse kap öldürülür ve sonraki açılış, immediate'teki gibi kurtarmayla başlar. Veri kaybolmaz, ama açılış uzar. Veritabanı kaplarında bu süreyi büyüt: `docker stop -t 120`, Kubernetes'te `terminationGracePeriodSeconds`.
+Bu kısım PostgreSQL dokümanından değil, Docker'ın, Kubernetes'in ve resmi PostgreSQL imajının kendi dokümanlarındandır.
+
+Docker ve Kubernetes bir container'ı durdururken önce bir sinyal gönderir, belli bir süre bekler, sonra SIGKILL ile her şeyi öldürür. Resmi PostgreSQL imajı durdurma sinyali olarak **SIGINT**'i, yani fast modu seçer. Ama bekleme süresi varsayılan olarak kısadır: `docker stop` için 10 saniye, Kubernetes'te 30 saniye. Büyük bir veritabanında kapanıştaki checkpoint bundan uzun sürerse container öldürülür ve sonraki açılış, immediate'teki gibi kurtarmayla başlar. Veri kaybolmaz, ama açılış uzar. Veritabanı container'larında bu süreyi büyüt: `docker stop -t 120`, Kubernetes'te `terminationGracePeriodSeconds`.
 
 ## Akılda kalsın
 
@@ -89,7 +91,7 @@ Docker ve Kubernetes bir kabı durdururken önce bir sinyal gönderir, belli bir
 - **smart** açık oturumların kendiliğinden bitmesini bekler ve bu sırada yeni bağlantıları reddeder. pg_ctl vazgeçse bile sunucu kapanma modunda kalır; bağlantı havuzu olan sistemlerde bu bir kesintidir.
 - **immediate** checkpoint yapmaz; sonraki açılışta WAL'dan kurtarma yapılır. COMMIT edilmiş veri kaybolmaz, ama açılış uzar. Yalnızca acil durumda.
 - Ana sürece asla `kill -9` gönderme. Tek oturum için `pg_terminate_backend`.
-- Kaplarda durdurma süresini checkpoint'in sığacağı kadar uzun tut; yoksa her durdurma bir çökme gibi biter.
+- Container'larda durdurma süresini checkpoint'in sığacağı kadar uzun tut; yoksa her durdurma bir çökme gibi biter.
 </Ozet>
 
 <Mulakat seviye="junior">

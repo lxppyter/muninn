@@ -51,7 +51,7 @@ Bir anı belirli bir dilimin yerel saatiyle görmek için `AT TIME ZONE` kullan�
 
 ## Tarih yazmak
 
-Gün ve ayın sırası `DateStyle` ayarına bağlıdır. Çoğu kurulumda varsayılan olan `MDY` (ay-gün-yıl), Türkiye'deki gg.aa.yyyy alışkanlığıyla çelişir:
+Gün ve ayın sırası `DateStyle` ayarına bağlıdır. Doküman yerleşik varsayılanın `ISO, MDY` olduğunu, ama initdb'nin yapılandırma dosyasına seçilen `lc_time` yerel ayarına uygun bir değer yazdığını söyler. Ayar `MDY` (ay-gün-yıl) ise Türkiye'deki gg.aa.yyyy alışkanlığıyla çelişir:
 
 <Sql id="8.5/datestyle-mdy" title="05.12.2026, varsayılan ayarla" caption="5 Aralık değil, 12 Mayıs." />
 
@@ -88,10 +88,22 @@ Geçersiz tarihler reddedilir; 2026 artık yıl değil:
 - Ay eklemek ayın son gününe düşebilir; now() işlemin başladığı anı verir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"timestamp ile timestamptz arasındaki fark nedir? Hangisini kullanırsın?"**
 
 "timestamptz bir anı temsil eder: girişteki saat dilimiyle UTC'ye çevrilip saklanır, okunurken oturumun TimeZone ayarına göre gösterilir. Adına rağmen dilimi saklamaz. timestamp ise dilim bilgisini atar ve yalnızca duvar saatini tutar; aynı değer farklı dilimlerde farklı anlara karşılık gelir. Ödeme, giriş, log gibi olayların anları için her zaman timestamptz kullanırım. Sunucu taşınsa ya da kullanıcılar farklı ülkelerden gelse de değerler doğru kalır. İkisi de 8 bayt, yani timestamptz'nin ek bir maliyeti yok."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kullanıcı '05.06.2026' yazıyor ve kayıt 6 Mayıs olarak görünüyor. Neden?"**
+
+"Gün ve ayın sırası DateStyle ayarına bağlıdır. Ayar MDY ise ilk sayı ay olarak okunur ve değer 6 Mayıs olur; hata da verilmez. Uygulamadan tarihleri her ayardan bağımsız olan ISO biçiminde, 2026-06-05 olarak göndermesini isterim. Uygulama başka bir biçimde alıyorsa dönüşümü kendisi yapmalı."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Aynı işlemde birkaç saniye arayla eklenen kayıtların zaman damgası aynı çıkıyor. Doğru mu?"**
+
+"now() ve CURRENT_TIMESTAMP saatin o anki değerini değil, işlemin başladığı anı verir; aynı işlem içinde hep aynıdır. Bir siparişin bütün kalemlerinin aynı anı taşıması isteniyorsa bu doğrudur. Her satırın gerçek eklenme anı gerekiyorsa clock_timestamp() kullanırım. Hangisinin istendiğini iş kuralından öğrenir, kolon varsayılanını ona göre seçerim."
 </Mulakat>
 
 <Kaynak page="datatype-datetime.html" label="8.5 Date/Time Types" />

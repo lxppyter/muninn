@@ -9,7 +9,7 @@ export const metadata = {
 />
 
 <Senaryo>
-**Patili Veteriner**'in sunucusunda uygulama `deploy` adlı işletim sistemi kullanıcısıyla çalışıyor ama veritabanındaki rolü `uygulama`. Klinik müdürü Ahmet kendi hesabıyla da, rapor hesabıyla da girebilmeli. Şifre tutmak istemiyorlar: sunucuya giriş yapabilen, veritabanına da kendi kimliğiyle girsin.
+**Patili Veteriner**'in sunucusunda uygulama `deploy` adlı işletim sistemi kullanıcısıyla çalışıyor ama veritabanındaki rolü `uygulama`. Klinik müdürü Ahmet kendi hesabıyla da, rapor hesabıyla da girebilmeli. Parola tutmak istemiyorlar: sunucuya giriş yapabilen, veritabanına da kendi kimliğiyle girsin.
 </Senaryo>
 
 ## pg_ident.conf
@@ -79,9 +79,9 @@ Düzenli ifadeleri her zaman `^` ve `$` ile sabitle. `/^ahmet` yazarsan `ahmetca
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"Sunuculara SSH ile giren bir operasyon ekibinin veritabanına şifresiz ama denetlenebilir biçimde girmesini nasıl tasarlarsın?"**
+**"Sunuculara SSH ile giren bir operasyon ekibinin veritabanına parolasız ama denetlenebilir biçimde girmesini nasıl tasarlarsın?"**
 
-"Yerel soket bağlantılarında peer, uzaktan bağlantılarda istemci sertifikası kullanırım; ikisinde de kimlik işletim sistemi hesabından ya da sertifikadan gelir, veritabanında şifre tutulmaz. Herkesin kişisel bir rolü olur; pg_ident.conf'ta her kişinin dış adını kendi rolüne eşlerim, ortak bir yönetici hesabına eşlemem; böylece log'daki her satır bir kişiye bağlanır. Yetkiler kişisel rollerde değil grup rollerinde durur, gerekenler SET ROLE ile kullanılır. Eşleme satırlarını sabitlenmiş düzenli ifadelerle ya da açık adlarla yazarım, dosyayı yapılandırma yönetiminde tutarım. log_connections ile kimin hangi rolle bağlandığını loglar, işten ayrılan birinin işletim sistemi hesabı ya da sertifikası kapatıldığında veritabanı erişiminin de kendiliğinden kapandığını doğrularım."
+"Yerel soket bağlantılarında peer, uzaktan bağlantılarda istemci sertifikası kullanırım; ikisinde de kimlik işletim sistemi hesabından ya da sertifikadan gelir, veritabanında parola tutulmaz. Herkesin kişisel bir rolü olur; pg_ident.conf'ta her kişinin dış adını kendi rolüne eşlerim, ortak bir yönetici hesabına eşlemem; böylece log'daki her satır bir kişiye bağlanır. Yetkiler kişisel rollerde değil grup rollerinde durur, gerekenler SET ROLE ile kullanılır. Eşleme satırlarını sabitlenmiş düzenli ifadelerle ya da açık adlarla yazarım, dosyayı yapılandırma yönetiminde tutarım. log_connections ile kimin hangi rolle bağlandığını loglar, işten ayrılan birinin işletim sistemi hesabı ya da sertifikası kapatıldığında veritabanı erişiminin de kendiliğinden kapandığını doğrularım."
 </Mulakat>
 
 <Kaynak page="auth-username-maps.html" label="20.2 User Name Maps" />

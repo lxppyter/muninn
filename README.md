@@ -25,6 +25,8 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 - **Önce senaryo.** Her bölüm gerçek bir durumla açılır: bir hata, bir soru, bir iş isteği. Örnekleri beş sabit senaryo taşır: Sayfa kitapçısı, Cüzdan, Patili Veteriner, Martı Otel ve Hızlı Kargo.
 - **Yalnızca gerçek çıktı.** Hiçbir sonuç elle yazılmaz. Sitedeki her sorgu PostgreSQL 19'da çalıştırılır; çıktısı, hata mesajları dahil, olduğu gibi kaydedilip gösterilir. Komut satırı araçları (initdb, pg_ctl, psql) da aynı şekilde çalıştırılır.
 - **Etkileşimli görseller.** 30'dan fazla görsel (birleştirmeler, küme işlemleri, özyineleme, saat dilimleri, satır güvenliği, bölüm budama…) girdiyi değiştirip PostgreSQL'in ne yaptığını görmeni sağlar.
+- **Yol haritası.** [Yol haritası sayfası](https://lxppyter.github.io/muninn/yol-haritasi/) bütün sayfaları bir DBA'nın öğrenme sırasıyla 13 aşamaya dizer: SQL'den sunucu kurulumuna, yedeklemeden izlemeye, performanstan replikasyona. Açtığın sayfalar tarayıcında işaretlenir ve "Kaldığın yer" sıradaki sayfayı gösterir. Her ders sayfası da hangi aşamada olduğunu söyler. Aşamalar `lib/roadmap.ts` dosyasında; bir sayfa eksikse derleme hata verir.
+- **Seviye rozetleri.** Her başlığın bir seviyesi var: Junior (ilk günden bilinmesi gereken), Mid (günlük DBA işi ve ayar), Senior (iç yapı, yüksek erişilebilirlik, nadir ama kritik konular). Rozet başlıkta, menüde ve arama sonuçlarında görünür; seviyeler `lib/levels.ts` dosyasında.
 - **Tuzaklar ve mülakat soruları.** Her bölüm sık yapılan bir hata, kısa bir özet ve örnek cevaplı bir mülakat sorusuyla biter.
 - **Doküman çok genişse seçerek.** 9. bölümden itibaren başlıklar, günlük işte kullanılan ve mülakatlarda sorulanlara göre seçilir; menü dokümanın numaralarını korur. Kurulum (16–17. bölümler) ve Regresyon Testleri (31) yer almıyor.
 
@@ -75,15 +77,15 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 
 Plan aşağıdaki sırayla ilerler. Her yeni içerik, sitedeki diğer sayfalar gibi resmî dokümana dayanır ve bütün çıktıları gerçek bir PostgreSQL 19 sunucusunda çalıştırılarak doğrulanır.
 
-Planlanan PostgreSQL kapsamı tamamlandı: geliştirici konuları, psql, DBA araçları ve eksik DBA konuları (pg_stat_statements, auto_explain, çekirdek kaynakları, fiziksel depolama) artık sitede. Sıradakiler:
+Planlanan PostgreSQL kapsamı tamamlandı: geliştirici konuları, psql, DBA araçları ve eksik DBA konuları (pg_stat_statements, auto_explain, çekirdek kaynakları, fiziksel depolama) artık sitede. Arama, seviye rozetleri ve yol haritası da eklendi. Sıradakiler:
 
-1. **Bulunabilirlik:** site içi arama, her başlıkta seviye rozeti ve sitedeki içerikten çıkarılmış bir öğrenme yol haritası.
-2. **Uzun vadede:** Linux, Docker ve izleme (Prometheus, Grafana) gibi bir DBA'nın yanında bilmesi gereken konular. Sektörde yaygın PostgreSQL araçları (PgBouncer, pgBackRest, Patroni) değerlendiriliyor.
+1. **Uzun vadede:** Linux, Docker ve izleme (Prometheus, Grafana) gibi bir DBA'nın yanında bilmesi gereken konular. Sektörde yaygın PostgreSQL araçları (PgBouncer, pgBackRest, Patroni) değerlendiriliyor.
 
 ## Teknolojiler
 
 - [Next.js 16](https://nextjs.org), statik export ile: site düz HTML, CSS ve JS'tir; çalışırken sunucu ya da veritabanı gerekmez
 - Ders sayfaları için [MDX](https://mdxjs.com), stil için [Tailwind CSS v4](https://tailwindcss.com)
+- Site içi arama: başlıklar için Türkçe harflere duyarsız, yazım hatalarını tolere eden kendi eşleştiricimiz; sayfa içeriği için derleme sırasında üretilen [Pagefind](https://pagefind.app) dizini (`Ctrl K`)
 - Çıktıları üretmek için [node-postgres](https://node-postgres.com) ve yerel bir PostgreSQL 19 Docker konteyneri
 
 ## Proje yapısı
@@ -122,6 +124,12 @@ npm run data              # bütün örnekleri çalıştır, görsel verisini ü
 
 ```bash
 npm run build        # statik siteyi out/ klasörüne yazar
+```
+
+Derleme bittikten sonra Pagefind arama dizinini `out/pagefind/` klasörüne yazar. Tam metin araması yalnızca derlenmiş sitede çalışır; `npm run dev` altında yalnızca başlıklar aranır. Derlenmiş siteyi yerelde denemek için:
+
+```bash
+npm run serve:out    # http://localhost:3420/muninn/
 ```
 
 `out/` klasörü herhangi bir statik barındırma hizmetine yüklenebilir.

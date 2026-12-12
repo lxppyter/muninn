@@ -71,10 +71,22 @@ UNION'ın ilk parçasında NULL ya da tırnaklı sabit varsa ona hep açık bir 
 - Belirsiz parçalara açık tip ver: `NULL::integer`, `doz::text`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"UNION iki SELECT'in kolonlarını ada göre mi, sıraya göre mi eşler?"**
+
+"Sıraya göre. Birinci SELECT'in ilk kolonu ikinci SELECT'in ilk kolonuyla birleşir; adlar önemli değildir. Kolonların sırası karışırsa ya tip hatası alınır ya da daha kötüsü, tipler uyuyorsa yanlış değerler sessizce aynı kolona düşer."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"İki tabloyu UNION ALL ile birleştiriyorsun ve 'UNION types integer and text cannot be matched' hatası alıyorsun. Nasıl çözersin, nelere dikkat edersin?"**
 
-"Önce hangi kolon sırasında olduğuna bakarım: UNION kolonları ada göre değil sıraya göre eşler, bu yüzden en sık sebep iki SELECT'te kolonların farklı sırada yazılmasıdır. Sıra doğruysa ve tipler gerçekten farklıysa, ortak bir tipe açıkça çeviririm; hangisine çevireceğim anlamına bağlı: ikisi de kimlik numarasıysa metin tarafını sayıya, karışık kodlarsa sayıyı metne. Metni sayıya çevirirken sayı olmayan değerlerin hata vereceğini unutmam. Bir de ilk SELECT'teki NULL ve sabitlere dikkat ederim: UNION'lar soldan sağa ikişer ikişer çözüldüğü için başta yalnızca NULL olan parçalar text sayılabilir; NULL::integer gibi açık tip vererek önlerim. Son olarak sonuç tipinin numeric(8,2) gibi bir hassasiyeti korumadığını, yalnızca numeric olduğunu bilirim; gerekirse sonuçta yeniden yuvarlarım."
+"Önce hangi kolon sırasında olduğuna bakarım: UNION kolonları ada göre değil sıraya göre eşler, bu yüzden en sık sebep iki SELECT'te kolonların farklı sırada yazılmasıdır. Sıra doğruysa ve tipler gerçekten farklıysa, ortak bir tipe açıkça çeviririm; hangisine çevireceğim anlamına bağlı: ikisi de kimlik numarasıysa metin tarafını sayıya, karışık kodlarsa sayıyı metne. Metni sayıya çevirirken sayı olmayan değerlerin hata vereceğini unutmam. Bir de ilk SELECT'teki NULL ve sabitlere dikkat ederim: UNION'lar soldan sağa ikişer ikişer çözüldüğü için başta yalnızca NULL olan parçalar text sayılabilir; NULL::integer gibi açık tip vererek önlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"SELECT NULL UNION SELECT NULL UNION SELECT 10 neden 'text' ile ilgili bir hata veriyor? Sorguda metin yok."**
+
+"Doküman birden çok UNION'ın ikişer ikişer işlemler olarak çözüldüğünü söyler. İlk iki parçanın ikisi de unknown; bütün girdiler unknown olunca tip text olarak çözülür. Ardından bu text sonuç 10 ile, yani integer ile birleştirilmeye çalışılır; aileler farklı olduğu için hata verilir. İlk NULL'a açık bir tip veririm: SELECT NULL::integer. Rapor betiklerinde ilk parçada NULL ya da tırnaklı sabit varsa ona her zaman tip vermeyi kural yaparım."
 </Mulakat>
 
 <Kaynak page="typeconv-union-case.html" label="10.5 UNION, CASE, and Related Constructs" />

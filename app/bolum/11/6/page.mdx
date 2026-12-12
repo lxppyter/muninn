@@ -71,7 +71,19 @@ Bu kural UNIQUE kısıtıyla yazılamaz; kısmi indeks gerektirir.
 - ON CONFLICT bir benzersiz indekse dayanır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"UNIQUE bir kolona iki ayrı NULL girebilir misin?"**
+
+"Varsayılan olarak evet. SQL'de NULL bilinmiyor demektir ve iki bilinmeyen eşit sayılmaz; benzersiz indeks de NULL'ları birbirinden farklı kabul eder. NULL'ların da tek bir değer gibi sayılması isteniyorsa indeks ya da kısıt NULLS NOT DISTINCT ile kurulur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Her hesabın yalnızca bir aktif kartı olabilir ama eski kartlar tabloda kalıyor. Bu kuralı nasıl koyarsın?"**
+
+"Kural yalnızca aktif kartlar için geçerli olduğu için UNIQUE kısıtıyla yazılamaz. Kısmi bir benzersiz indeks kurarım: CREATE UNIQUE INDEX ON kartlar (hesap_id) WHERE aktif. İndekse yalnızca aktif kartlar girer; bir hesabın birçok pasif kartı olabilir ama ikinci bir aktif kart reddedilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Kullanıcı tablosunda e-posta benzersiz olmalı ama büyük-küçük harf farkı önemsiz ve silinen kullanıcıların e-postaları yeniden kullanılabilmeli. Nasıl kurarsın?"**
 
 "Kullanıcıları gerçekten silmiyor, deleted_at ile işaretliyorsak kural yalnızca silinmemiş kullanıcılar için geçerli. CREATE UNIQUE INDEX ON users (lower(email)) WHERE deleted_at IS NULL kurarım: ifade büyük-küçük harfi, kısmi koşul silinenleri halleder. Uygulamanın e-postayla arama sorguları da aynı ifadeyi (lower(email) = lower($1)) ve aynı koşulu kullanmalı ki indeks aramada da işe yarasın. Alternatif olarak citext tipi ya da büyük-küçük harfe duyarsız bir ICU collation düşünülebilir. Büyük bir tabloya bu indeksi CONCURRENTLY ile eklerim; mevcut veride tekrar varsa indeks geçersiz kalır, bu yüzden önce GROUP BY lower(email) HAVING count(*) > 1 ile tekrarları bulup temizlerim."

@@ -27,7 +27,7 @@ Bitmap, tablonun her satırı (ya da sayfası) için "uyuyor / uymuyor" diyen bi
 
 <Sql id="11.5/and" title="Dr. 3 ve işlem 7" caption="İşlem indeksi 6.680, veteriner indeksi 10.000 satır gösterdi. BitmapAnd ikisinin ortağını aldı: tabloya yalnızca 334 satır için gidildi." />
 
-Bitmap düğümlerinde `actual rows=0` görmek normaldir: bunlar satır değil liste üretir.
+BitmapAnd ve BitmapOr düğümleri, doküman da belirttiği gibi, gerçek satır sayısını hep 0 gösterir: bunlar satır değil liste üretir.
 
 ## OR: BitmapOr
 
@@ -65,7 +65,19 @@ Pratikte:
 - Belirli sık bir sorgu için çok kolonlu indeks daha hızlı; değişken filtreler için ayrı indeksler daha esnek.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Bitmap Heap Scan hangi iki adımdan oluşur?"**
+
+"Önce Bitmap Index Scan ile indeksten uyan satırların yerleri toplanır ve bir liste oluşur. Sonra Bitmap Heap Scan bu listeyi tablodaki sırasıyla okur; her sayfa bir kez ziyaret edilir. İki liste AND ya da OR ile ucuzca birleştirilebilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WHERE islem_id = 7 OR hasta_id = 1234 sorgusu islem_id indeksine rağmen bütün tabloyu tarıyor. Neden?"**
+
+"OR'da bir satır koşullardan herhangi birine uyuyorsa gelir. hasta_id'nin indeksi yoksa o koşula uyan satırlar ancak bütün tablo okunarak bulunur; o zaman islem_id indeksini kullanmanın da anlamı kalmaz. AND'de tek bir indeksli koşul yeter, OR'da her koşulun bir indeksle karşılanabilmesi gerekir. hasta_id'ye indeks eklerim ya da sorguyu UNION ile iki ayrı sorguya bölerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir ürün arama sayfasında kullanıcı kategori, marka, fiyat aralığı ve stok durumundan istediğini seçebiliyor. İndeksleri nasıl tasarlarsın?"**
 
 "Bütün olası birleşimler için çok kolonlu indeks kurmak mümkün değil; dört filtrenin onlarca birleşimi var ve her indeks yazmaları yavaşlatır. Önce gerçek kullanıma bakarım: pg_stat_statements ile hangi filtre birleşimlerinin sık ve yavaş olduğunu bulurum. En seçici ve en sık kullanılan kolonlara (kategori, marka) tek kolonlu indeksler kurarım; PostgreSQL farklı birleşimlerde bunları bitmap ile AND'leyebilir. En sık birleşim için, örneğin kategori + fiyat sıralaması, ayrıca (kategori_id, fiyat) gibi bir çok kolonlu indeks eklerim. Stok durumu gibi az değerli bir kolon tek başına indekse değmez; 'stokta olanlar' çok soruluyorsa kısmi indeks (WHERE stokta) düşünürüm (11.8). Sonra EXPLAIN ANALYZE ile en sık birkaç birleşimin planını kontrol ederim."

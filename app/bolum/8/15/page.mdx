@@ -64,10 +64,22 @@ Bir dizinin elemanlarının yanında bir başlığı da vardır:
 - Yabancı anahtar gereken ya da sık değişen listeler için ayrı tablo kullan.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Bir dizinin ilk elemanı hangi indekstedir? Olmayan bir indeksi istersen ne olur?"**
+
+"Dizilerin indeksi 1'den başlar. Var olmayan bir indeks hata vermez, NULL döner. [2:3] gibi bir yazımla dilim alınır."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir ürünün etiketlerini text[] olarak mı, ayrı bir tabloda mı saklarsın?"**
 
 "Etiketler serbest metinse, kısa bir listeyse ve hep ürünle birlikte okunuyorsa text[] yeterli: tek satırda durur, @> ile aranır ve GIN indeksiyle hızlanır. Ama etiketler yönetilen bir listeden geliyorsa (bir etiket tablosu varsa), etiketlerin kendi bilgileri olacaksa ya da 'bu etiket kaç üründe?' gibi sorgular ağırlıktaysa bağlantı tablosu kullanırım. Dizi elemanlarına yabancı anahtar tanımlanamaz, bir etiketin adını değiştirmek bütün dizileri güncellemek demektir ve her eleman değişikliği bütün diziyi yeniden yazar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Dizi kolonlu bir tabloda sık sık array_append ile eleman ekleniyor ve tablo hızla büyüyor. Neden?"**
+
+"array_append bir UPDATE'tir ve satırdaki bütün diziyi yeniden yazar; PostgreSQL de güncellemede satırın yeni bir sürümünü yazar, eskisi VACUUM'a kadar yer kaplar. Dizi uzadıkça her ekleme daha pahalı olur. Liste uzuyor ve sık değişiyorsa ayrı bir bağlantı tablosuna geçerim: her eleman bir satır olur, eklemek yalnızca bir INSERT'tir ve elemanlara yabancı anahtar da tanımlanabilir."
 </Mulakat>
 
 <Kaynak page="arrays.html" label="8.15 Arrays" />

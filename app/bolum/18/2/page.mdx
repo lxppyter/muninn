@@ -43,7 +43,7 @@ Paketle kurulan sistemlerde initdb'yi paketin kendi betiği çalıştırır; dok
 
 ## Veri dizini
 
-<Sql id="18.2/veri-dizini" title="SHOW data_directory" caption="Bu sunucu bir Docker kabında; yol, imajın seçtiği yol." />
+<Sql id="18.2/veri-dizini" title="SHOW data_directory" caption="Bu sunucu bir Docker container'ında; yol, imajın seçtiği yol." />
 
 Bütün veri bu dizinin altındadır: tablolar, indeksler, WAL, ayar dosyaları. initdb dizinin izinlerini yalnızca PostgreSQL kullanıcısı okuyabilecek şekilde ayarlar.
 
@@ -69,7 +69,7 @@ Bazı değerler kümenin ömrü boyunca değişmez:
 
 Checksum açıkken her sayfa diske yazılırken bir sağlama değeri hesaplanır, okunurken kontrol edilir. Disk ya da depolama katmanı bir sayfayı bozarsa PostgreSQL bunu okurken fark eder ve hata verir; bozuk veriyi sessizce döndürmez. `pg_stat_database.checksum_failures` 0'dan büyükse depolamayı hemen incele.
 
-PostgreSQL 18'den beri initdb checksum'ı varsayılan olarak açar. Daha eski sürümlerle kurulmuş kümelerde çoğu zaman kapalıdır. Sonradan açmak için `pg_checksums --enable` gerekir ve sunucu bu sırada **kapalı** olmalıdır; büyük bir veritabanında uzun bir kesinti demektir. Bu yüzden yeni kurulumda açık olduğunu kontrol et.
+initdb checksum'ı varsayılan olarak açar; kapatmak için `--no-data-checksums` verilir. Ama eski bir küme checksum'sız kurulmuş olabilir; `SHOW data_checksums` ile kontrol et. Sonradan açmak için `pg_checksums --enable` gerekir ve sunucu bu sırada **kapalı** olmalıdır; büyük bir veritabanında uzun bir kesinti demektir. Bu yüzden yeni kurulumda açık olduğunu kontrol et.
 
 ## Locale: ilk seferde doğru seç
 
@@ -83,24 +83,24 @@ initdb kümenin varsayılan **locale**'ini (sıralama ve karakter kuralları) ve
 
 Sorgu başına ya da kolon başına collation seçilebilir (23. bölüm), ama kümenin **varsayılanı** initdb'de belirlenir ve şablon veritabanlarınınki sonradan değiştirilemez. Doküman açıkça söyler: bu seçimi ilk seferde doğru yap.
 
-Bir kural daha: C ve POSIX dışındaki libc locale'leri sıralamayı işletim sisteminin kütüphanesinden alır ve indeksler bu sıraya göre kurulur. Kütüphanenin sürümü değişirse (işletim sistemi yükseltmesi, farklı işletim sistemindeki bir replika, başka makineden alınmış disk görüntüsü) sıralama değişebilir ve metin indeksleri **bozulur**. İşletim sistemini yükseltmeden önce bunu planla (23. bölüm).
+Bir kural daha: C ve POSIX dışındaki libc locale'leri sıralamayı işletim sisteminin kütüphanesinden alır ve indeksler bu sıraya göre kurulur. Doküman açıkça söyler: bir küme, uyumsuz bir collation kütüphanesi sürümüne geçemez; disk görüntüsünden geri yükleme, fiziksel replikasyon, farklı bir işletim sistemi ya da işletim sistemi yükseltmesi yoluyla da. Kütüphane sürümü değişirse indekslerdeki sıra artık kütüphanenin sırasına uymaz. İşletim sistemini yükseltmeden önce bunu planla (23. bölüm).
 
 <Tuzak>
 **initdb'nin bıraktığı kimlik doğrulama kurallarına güvenmek.** Kimin, nereden, nasıl bağlanabileceğini `pg_hba.conf` belirler. Bu sunucunun kuralları:
 
 <Sql id="18.2/hba" title="pg_hba_file_rules" caption="Yedi kuralın hepsi trust. 7. kural: her adresten, her veritabanına, her kullanıcı." />
 
-**trust**, "şifre sorma, kim olduğunu söylüyorsa inan" demektir. 7. kurala göre sunucunun portuna ulaşabilen herkes, `postgres` süper kullanıcısı dahil istediği kullanıcı adıyla şifresiz bağlanabilir.
+**trust**, "parola sorma, kim olduğunu söylüyorsa inan" demektir. 7. kurala göre sunucunun portuna ulaşabilen herkes, `postgres` süper kullanıcısı dahil istediği kullanıcı adıyla parolasız bağlanabilir.
 
-Bu sunucu yalnızca bu bilgisayardan erişilebilen bir test kabı ve bu kurallar bilerek böyle. Ama aynı tablo üretimde de karşına çıkabilir: initdb, yerel bağlantılar için varsayılan olarak trust kullanır ve resmi Docker imajı `POSTGRES_HOST_AUTH_METHOD=trust` ile çalıştırılırsa bütün adreslere trust yazar. "Geliştirme ortamından kopyalandı" diye üretime taşınan bu tek ayar, veritabanını herkese açar.
+Bu sunucu yalnızca bu bilgisayardan erişilebilen bir test container'ı ve bu kurallar bilerek böyle. Ama aynı tablo üretimde de karşına çıkabilir: initdb, yerel bağlantılar için varsayılan olarak trust kullanır ve resmi Docker imajı `POSTGRES_HOST_AUTH_METHOD=trust` ile çalıştırılırsa bütün adreslere trust yazar (bu bilgi PostgreSQL dokümanından değil, Docker imajının kendi dokümanından). "Geliştirme ortamından kopyalandı" diye üretime taşınan bu tek ayar, veritabanını herkese açar.
 
 initdb bunu kurulumda zaten söylemişti: yukarıdaki çıktıdaki **warning** satırı. Çoğu kurulum betiği bu uyarıyı kimse okumadan geçer.
 
-Doküman önerisi: initdb'yi `-A scram-sha-256` ile çalıştır. Ama şifreyle doğrulama için süper kullanıcının bir şifresi olmalı:
+Doküman önerisi: initdb'yi `-A scram-sha-256` ile çalıştır. Ama parolayla doğrulama için süper kullanıcının bir parolası olmalı:
 
-<Komut id="18.2/scram-sifresiz" title="-A scram-sha-256, şifre yok" />
+<Komut id="18.2/scram-sifresiz" title="-A scram-sha-256, parola yok" />
 
-Şifreyi `-W` ile (sorarak) ya da `--pwfile` ile (dosyadan) ver. Şifre vermek istemiyorsan yerel bağlantılar için **peer** (işletim sistemi kullanıcısı ile aynı adlı rol) ve ağ bağlantıları için **scram-sha-256** seç:
+Parolayı `-W` ile (sorarak) ya da `--pwfile` ile (dosyadan) ver. Parola vermek istemiyorsan yerel bağlantılar için **peer** (işletim sistemi kullanıcısı ile aynı adlı rol) ve ağ bağlantıları için **scram-sha-256** seç:
 
 <Komut id="18.2/guvenli" title="--auth-local=peer --auth-host=scram-sha-256" caption="pg_hba.conf'ta artık trust yok." />
 
@@ -113,7 +113,7 @@ Ya da sunucuyu ilk kez başlatmadan önce pg_hba.conf'u düzelt (20. bölüm). D
 - Küme = tek veri dizini + tek sunucu + birçok veritabanı. `CREATE DATABASE` template1'i kopyalar; template0 dokunulmaz yedektir.
 - Bazı kararlar initdb'de verilir ve sonradan pahalıdır: WAL segment boyutu, data checksums, varsayılan locale ve kodlama. Yeni sunucuda bunları ilk gün kontrol et.
 - `checksum_failures` 0'dan büyükse depolamada bozulma vardır; checksum kapalıysa bunu hiç öğrenemezsin.
-- libc locale'li bir kümede işletim sistemi kütüphanesinin sürümü değişirse metin indeksleri bozulabilir.
+- libc locale'li bir küme, uyumsuz bir kütüphane sürümüne geçemez; işletim sistemi yükseltmesi metin indekslerinin sırasını tutmaz hâle getirebilir.
 - Devraldığın her sunucuda `pg_hba_file_rules`'a bak; üretimde trust görmek alarm sebebidir.
 </Ozet>
 
@@ -126,13 +126,13 @@ Ya da sunucuyu ilk kez başlatmadan önce pg_hba.conf'u düzelt (20. bölüm). D
 <Mulakat seviye="mid">
 **"Başka bir ekipten bir PostgreSQL sunucusu devraldın. İlk gün neleri kontrol edersin?"**
 
-"Önce sürümü ve kümenin kurulumda nasıl yapılandırıldığını okurum. `SHOW data_directory` ile verinin nerede olduğunu, `pg_control_init()` ve `SHOW data_checksums` ile checksum'ın açık olup olmadığını görürüm; kapalıysa bunu risk olarak not eder, açmak sunucu kapalıyken pg_checksums gerektirdiği için bir bakım penceresi planlarım. pg_stat_database'de checksum_failures'a bakarım. pg_database'den her veritabanının kodlamasını ve locale'ini kontrol ederim; libc locale'i kullanılıyorsa işletim sistemi yükseltmelerinde indeks bozulması riskini ekiple konuşurum. Sonra güvenliğe geçerim: pg_hba_file_rules'da trust kuralı, özellikle tüm adreslere açık bir trust varsa hemen scram-sha-256'ya çeviririm ve süper kullanıcının şifresiz bağlanamadığını doğrularım. Son olarak template1'de beklenmedik nesneler var mı bakarım, çünkü yeni veritabanlarına kopyalanırlar."
+"Önce sürümü ve kümenin kurulumda nasıl yapılandırıldığını okurum. `SHOW data_directory` ile verinin nerede olduğunu, `pg_control_init()` ve `SHOW data_checksums` ile checksum'ın açık olup olmadığını görürüm; kapalıysa bunu risk olarak not eder, açmak sunucu kapalıyken pg_checksums gerektirdiği için bir bakım penceresi planlarım. pg_stat_database'de checksum_failures'a bakarım. pg_database'den her veritabanının kodlamasını ve locale'ini kontrol ederim; libc locale'i kullanılıyorsa işletim sistemi yükseltmelerinde indeks sırasının tutmama riskini ekiple konuşurum. Sonra güvenliğe geçerim: pg_hba_file_rules'da trust kuralı, özellikle tüm adreslere açık bir trust varsa hemen scram-sha-256'ya çeviririm ve süper kullanıcının parolasız bağlanamadığını doğrularım. Son olarak template1'de beklenmedik nesneler var mı bakarım, çünkü yeni veritabanlarına kopyalanırlar."
 </Mulakat>
 
 <Mulakat seviye="senior">
 **"Yeni bir üretim sunucusu kuracaksın ve initdb'yi sen çalıştıracaksın. Hangi kararları verirsin, neden?"**
 
-"initdb'de verilen bazı kararlar sonradan ya hiç değiştirilemez ya da kesinti ister, bu yüzden onları baştan bilerek veririm. Veri dizinini ayrı diskin bağlama noktasına değil, içindeki postgres kullanıcısına ait bir alt dizine koyarım. Data checksums açık kalır; 18'den beri varsayılan, sonradan açmak sunucu kapalıyken pg_checksums ister. Kodlama UTF8 olur. Locale'i bilinçli seçerim: libc locale'leri işletim sistemi kütüphanesine bağlıdır ve kütüphane sürümü değişince metin indeksleri bozulabilir; Türkçe sıralama gerekiyorsa ICU kullanır, gerekmiyorsa C.UTF-8 seçerim. Kimlik doğrulamayı trust bırakmam: yerelde peer, ağda scram-sha-256 verir, initdb'nin trust uyarısının çıkmadığını kontrol ederim. WAL segment boyutunu çok yoğun yazma beklemiyorsam varsayılan 16 MB bırakırım; o da yalnızca initdb'de değişir. Sonra bütün bu kararları kurulum belgesine yazarım, çünkü bir sonraki major yükseltmede yeni kümeyi aynı ayarlarla kurmak gerekecek."
+"initdb'de verilen bazı kararlar sonradan ya hiç değiştirilemez ya da kesinti ister, bu yüzden onları baştan bilerek veririm. Veri dizinini ayrı diskin bağlama noktasına değil, içindeki postgres kullanıcısına ait bir alt dizine koyarım. Data checksums açık kalır; varsayılan budur, sonradan açmak sunucu kapalıyken pg_checksums ister. Kodlama UTF8 olur. Locale'i bilinçli seçerim: libc locale'leri işletim sistemi kütüphanesine bağlıdır ve kütüphane sürümü değişince metin indekslerinin sırası tutmayabilir; Türkçe sıralama gerekiyorsa ICU kullanır, gerekmiyorsa C.UTF-8 seçerim. Kimlik doğrulamayı trust bırakmam: yerelde peer, ağda scram-sha-256 verir, initdb'nin trust uyarısının çıkmadığını kontrol ederim. WAL segment boyutunu çok yoğun yazma beklemiyorsam varsayılan 16 MB bırakırım; o da yalnızca initdb'de değişir. Sonra bütün bu kararları kurulum belgesine yazarım, çünkü bir sonraki major yükseltmede yeni kümeyi aynı ayarlarla kurmak gerekecek."
 </Mulakat>
 
 <Kaynak page="creating-cluster.html" label="18.2 Creating a Database Cluster" />

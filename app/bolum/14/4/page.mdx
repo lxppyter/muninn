@@ -52,7 +52,7 @@ Tablo boş değilse ve sürekli kullanılıyorsa indeksleri silmek mümkün olma
 
 - **maintenance_work_mem:** CREATE INDEX ve ADD FOREIGN KEY'in kullanacağı bellek. Yükleme oturumunda büyütmek (örneğin `SET maintenance_work_mem = '1GB'`) indeks kurmayı hızlandırır. Yalnızca o oturumda artır.
 - **max_wal_size:** WAL bu boyuta ulaşınca checkpoint yapılır. Büyük yüklemede sık checkpoint'ler yazmaları artırır; yükleme dönemlerinde daha büyük bir değer işe yarar (19. ve 28. bölüm).
-- **Tetikleyiciler:** satır başına çalışan bir tetikleyici yüklemeyi çok yavaşlatabilir. Gerçekten yükleme sırasında çalışmaları gerekmiyorsa geçici olarak devre dışı bırakılabilir; ama bunu yaparken kuralı başka yolla sağlaman gerekir.
+- **Trigger'lar:** satır başına çalışan bir trigger yüklemeyi çok yavaşlatabilir. Gerçekten yükleme sırasında çalışmaları gerekmiyorsa geçici olarak devre dışı bırakılabilir; ama bunu yaparken kuralı başka yolla sağlaman gerekir.
 
 <Tuzak>
 **Yüklemeden sonra ANALYZE çalıştırmamak.** Tablo yeni dolduruldu, henüz istatistiği yok. Rapor sorgusu market harcamalarını istiyor:
@@ -76,7 +76,19 @@ Autovacuum yeni tablolar için de ANALYZE çalıştırır, ama hemen değil. Yü
 - Her büyük yüklemenin son adımı `ANALYZE`'dır; istatistiksiz tabloda planlayıcı körü körüne tahmin eder.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"COPY tablo FROM ile psql'deki \copy arasındaki fark nedir?"**
+
+"COPY ... FROM '/yol' dosyayı sunucunun diskinden okur; sunucuda dosyaya erişim ve pg_read_server_files yetkisi ya da süper kullanıcı gerekir. psql'deki \copy dosyayı kendi bilgisayarından okuyup sunucuya gönderir; dosya yetkisi gerekmez. Dosya kendi bilgisayarımdaysa \copy kullanırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Büyük bir tabloyu her gece sıfırdan dolduruyorsun. İndeksleri ne zaman kurarsın, neden?"**
+
+"Veriyi indekssiz tabloya yükler, indeksleri ve birincil anahtarı sonra kurarım. İndeks önceden varsa her satır için her indeks ayrı ayrı güncellenir ve her değişiklik WAL'a yazılır; sonradan kurulduğunda PostgreSQL bütün değerleri bir kerede sıralayıp indeksi baştan sona yazar. Hem daha hızlıdır hem indeks daha derli toplu olur. Kurmadan önce oturumda maintenance_work_mem'i büyütürüm ve en son ANALYZE çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"500 milyon satırlık bir tabloyu yeni bir sunucuya taşıyacaksın. Yüklemeyi nasıl planlarsın?"**
 
 "Hedef tabloyu indekssiz, birincil anahtarsız ve yabancı anahtarsız oluştururum. Veriyi COPY ile, mümkünse tablonun parçalarını paralel oturumlarla yüklerim; pg_dump ve pg_restore kullanıyorsam pg_restore --jobs ile paralel geri yükleme yaparım, o zaten veriyi önce yükleyip indeksleri sonra kurar. Yükleme boyunca max_wal_size'ı büyütür, checkpoint'leri seyrekleştiririm. Yükleme bitince oturumda maintenance_work_mem'i büyütüp birincil anahtarı ve indeksleri kurarım; birden fazla indeksi farklı oturumlarda aynı anda kurabilirim. Yabancı anahtarları en son eklerim. Sonra ANALYZE çalıştırırım ve sık güncellenmeyecek büyük bir tabloysa VACUUM ile görünürlük haritasını da kurarım, böylece yalnızca indeks taramaları hemen çalışır (11.9). Son olarak satır sayılarını ve birkaç örnek sorgunun planını kaynak sunucuyla karşılaştırırım. Yükleme ayarlarını da normale döndürürüm."

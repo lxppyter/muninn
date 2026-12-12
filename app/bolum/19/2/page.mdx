@@ -68,7 +68,7 @@ Doküman tam bu düzeni önerir: `postgresql.conf`'un sonuna `include_dir 'conf.
 <Tuzak>
 **Bir include hatası, dosyadaki bütün değişiklikleri durdurur.** Yukarıda eksik dosya yüzünden yalnızca o satır değil, aynı reload'daki geçerli `work_mem` değişikliği de uygulanmadı; sunucu eski 64MB ile devam etti. Bir yapılandırma aracı her sunucuya isteğe bağlı bir dosya dağıtıyorsa (örneğin yalnızca bazı şubelerde olan `sube.conf`), `include` yerine `include_if_exists` kullan.
 
-Sunucu yeniden başlatılırken aynı hata daha pahalıdır: 19.1'de gördüğümüz gibi, hatalı bir ayar dosyası sunucunun açılmasını durdurur. Değişiklikten sonra, reload ya da restart'tan önce `pg_file_settings`'in `error` sütununa bak.
+Sunucu yeniden başlatılırken aynı hata daha pahalıdır: 19.1'de gördüğümüz gibi, hatalı bir ayar dosyası sunucunun açılmasını durdurur. Değişiklikten sonra, reload ya da restart'tan önce `pg_file_settings`'in `error` kolonuna bak.
 </Tuzak>
 
 ## Akılda kalsın
@@ -91,7 +91,7 @@ Sunucu yeniden başlatılırken aynı hata daha pahalıdır: 19.1'de gördüğü
 <Mulakat seviye="mid">
 **"Elli sunucuda ortak ayarlar ve sunucuya özgü ayarlar var. postgresql.conf'u nasıl düzenlersin?"**
 
-"postgresql.conf'un sonuna include_dir 'conf.d' eklerim ve içine numaralı dosyalar koyarım: 00 ortak ayarlar, 01 belleğe göre değişenler, 02 sunucuya özgü olanlar. include_dir dosyaları ad sırasıyla okur ve bir ayar için son okunan değer kullanılır, bu yüzden numaralar hangi dosyanın hangisini ezeceğini belirler. Yalnızca .conf ile biten dosyalar okunur, nokta ile başlayanlar yok sayılır; bir dosyayı geçici olarak devre dışı bırakmak için adını değiştirmek yeter. Dosyaları sürüm kontrolünde tutarım. Değişiklikten sonra pg_file_settings'te applied ve error sütunlarına bakarım."
+"postgresql.conf'un sonuna include_dir 'conf.d' eklerim ve içine numaralı dosyalar koyarım: 00 ortak ayarlar, 01 belleğe göre değişenler, 02 sunucuya özgü olanlar. include_dir dosyaları ad sırasıyla okur ve bir ayar için son okunan değer kullanılır, bu yüzden numaralar hangi dosyanın hangisini ezeceğini belirler. Yalnızca .conf ile biten dosyalar okunur, nokta ile başlayanlar yok sayılır; bir dosyayı geçici olarak devre dışı bırakmak için adını değiştirmek yeter. Dosyaları sürüm kontrolünde tutarım. Değişiklikten sonra pg_file_settings'te applied ve error kolonlarına bakarım."
 </Mulakat>
 
 <Mulakat seviye="senior">

@@ -34,7 +34,7 @@ Az kayıt giren bir sistemde 16 MB'ın dolması saatler sürebilir; o süre boyu
 
 <Komut id="25.3.1/hata" title="Arşiv dizini yok" caption="Üç segment .ready: arşivlenmeyi bekliyor." />
 
-Arşivlenemeyen segment pg_wal'dan **silinmez**; `archive_status` altında `.ready` dosyasıyla bekler. Arşiv sorunu çözülmezse pg_wal büyür, disk dolar ve PostgreSQL yazamadığı için durur (28.6). Hata sessizdir: uygulama hiçbir şey fark etmez. `pg_stat_archiver`'daki `failed_count` ve `last_failed_time`'ı, pg_wal'ın boyutunu izle.
+Arşivlenemeyen segment pg_wal'dan **silinmez**; `archive_status` altında `.ready` dosyasıyla bekler. Arşiv sorunu çözülmezse pg_wal büyür. Doküman sonucu söyler: pg_wal'ın bulunduğu dosya sistemi dolarsa PostgreSQL PANIC ile kapanır; commit edilmiş işlemler kaybolmaz, ama yer açılana kadar veritabanı kapalı kalır (28.6). Hata sessizdir: uygulama hiçbir şey fark etmez. `pg_stat_archiver`'daki `failed_count` ve `last_failed_time`'ı, pg_wal'ın boyutunu izle.
 
 Arşiv geri gelince arşivleyici kaldığı yerden devam eder; bekleyen bütün segmentler gönderilir ve `.ready` dosyaları `.done` olur:
 
@@ -46,11 +46,10 @@ Arşiv geri gelince arşivleyici kaldığı yerden devam eder; bekleyen bütün 
 Doküman bu basit `cp` komutunu örnek olarak verir, ama üretimde yetmez:
 
 - **0 yalnızca gerçekten kopyalandıysa dönmeli.** `archive_command = 'true'` gibi her zaman başarılı dönen bir komut, PostgreSQL'e segmentlerin güvende olduğunu söyler ve hiçbir şey arşivlenmez.
-- **Kopya kalıcı olmalı.** `cp` dosyayı diske yazılmadan (fsync) bitmiş sayabilir; elektrik kesilirse arşivdeki dosya eksik kalır.
 - **Arşiv başka bir yerde olmalı.** Aynı diskteki arşiv, o diskle birlikte kaybolur.
 - **Asla üzerine yazmamalı.** İki sunucu yanlışlıkla aynı arşive yazarsa, `test ! -f` bir kümenin WAL'ını diğerininkiyle ezmeyi önler.
 
-Bu yüzden üretimde genellikle bunları hazır yapan bir araç kullanılır: pgBackRest, Barman, WAL-G. PostgreSQL 15'ten beri komut yerine `archive_library` ile bir modül de verilebilir (örneğin `basic_archive`).
+Bu yüzden üretimde genellikle bunları hazır yapan bir araç kullanılır: pgBackRest, Barman, WAL-G. Komut yerine `archive_library` ile bir modül de verilebilir (örneğin `basic_archive`).
 
 ## Akılda kalsın
 

@@ -213,16 +213,22 @@ Veritabanı otel binası, şemalar katlar. Ön büro katında da restoran katın
 - Güvenli desen: her kullanıcıya kendi şeması (`CREATE SCHEMA AUTHORIZATION`), herkesin yazabildiği şemayı yola koyma.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"search_path neden bir güvenlik konusudur?"**
 
 "Nitelikli olmayan her tablo, fonksiyon ve operatör adı search_path'e göre çözülür. Yolda, başka kullanıcıların nesne oluşturabildiği bir şema varsa, o kullanıcı benim çağırdığım bir fonksiyonla aynı adlı ama daha iyi eşleşen bir fonksiyon oluşturabilir; örneğin varchar alan bir lower. pg_catalog önce aransa bile PostgreSQL tam eşleşmeyi tercih eder ve sahte fonksiyon benim yetkilerimle çalışır. Bu yüzden PG15'te public'teki CREATE yetkisi PUBLIC'ten alındı. Yükseltilmiş veritabanlarında bunu elle yaparım, SECURITY DEFINER fonksiyonlara SET search_path eklerim ve kritik betiklerde nitelikli adlar kullanırım."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir kullanıcıya bir tabloda SELECT verdin ama 'permission denied for schema' alıyor. Ne eksik?"**
 
 "Şemanın USAGE yetkisi. PostgreSQL'de bir nesneye ulaşmak için önce onu içeren şemaya girebilmek gerekir. public şemasında herkesin USAGE'ı olduğu için bu genelde fark edilmez; tablolar başka bir şemaya taşınınca ortaya çıkar. GRANT USAGE ON SCHEMA ile veririm. Rol o şemada sık çalışacaksa ALTER ROLE ... SET search_path ile yolunu da ayarlarım, ki tabloları şema adı yazmadan bulabilsin."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Uygulama bağlantı havuzu kullanıyor ve bazı istekler 'yanlış' şemadaki tabloya gidiyor. Ne olmuş olabilir?"**
+
+"SET search_path oturumun geri kalanını etkiler. Kod bir bağlantıda yolu değiştirip bağlantıyı havuza geri verirse, o bağlantıyı alan bir sonraki istek değişmiş yolla çalışır ve nitelikli olmayan adlar başka bir şemada çözülür. Kodda SET yerine işlem içinde SET LOCAL kullanılmasını sağlarım; kalıcı bir yol gerekiyorsa ALTER ROLE ... SET search_path ile rolün varsayılanını ayarlarım. Yola başkalarının nesne oluşturabildiği bir şemayı koymam. Kritik sorgularda nitelikli adlar kullanırım."
 </Mulakat>
 
 <Kaynak page="ddl-schemas.html" label="5.11 Schemas" />

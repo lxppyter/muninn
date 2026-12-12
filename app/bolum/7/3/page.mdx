@@ -101,8 +101,8 @@ DISTINCT ON ifadeleri, ORDER BY'ın en soldaki ifadeleriyle aynı olmak zorundad
 </Derin>
 
 <Zihin title="Zihnindeki resim: hesap dökümü">
-- **Seçim listesi:** Dökümde hangi sütunların basılacağı ve başlıkları.
-- **AS:** Sütun başlığını değiştirmek: "tutar" yerine "Tutar (TL)".
+- **Seçim listesi:** Dökümde hangi kolonların basılacağı ve başlıkları.
+- **AS:** Kolon başlığını değiştirmek: "tutar" yerine "Tutar (TL)".
 - **DISTINCT:** Dökümdeki aynı satırları tek satıra indirmek.
 - **DISTINCT ON:** Her müşteri için tek bir satır bırakmak; hangisinin kalacağını dökümün sıralaması belirler.
 </Zihin>
@@ -118,16 +118,22 @@ DISTINCT ON ifadeleri, ORDER BY'ın en soldaki ifadeleriyle aynı olmak zorundad
 - `DISTINCT ON (ifade)` her değer için ORDER BY'a göre **ilk** satırı tutar; ifade ORDER BY'ın başında olmalıdır. ORDER BY yoksa hangi satırın kalacağı tanımsızdır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir sorgu beklediğinden fazla satır döndürüyor ve biri 'DISTINCT ekle' diyor. Ne yaparsın?"**
 
 "Önce satırların neden çoğaldığını bulurum. Genelde sebep bir birleşimin bire-çok olması: örneğin müşteriyi işlemlerle birleştirince her müşteri işlem sayısı kadar tekrar eder. DISTINCT bu tekrarları gizler ama sorgu yine bütün satırları üretir, üstüne bir de sıralama veya hash maliyeti ekler; toplamlar da yanlış kalabilir. Doğru çözüm genelde birleşimi düzeltmek, EXISTS kullanmak ya da çok tarafı önce bir alt sorguda gruplamaktır."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"DISTINCT ile DISTINCT ON arasındaki fark nedir?"**
 
 "DISTINCT seçim listesindeki bütün kolonlara bakar ve tamamen aynı satırları teke indirir. DISTINCT ON (ifade) yalnızca verilen ifadeye bakar ve her değer için ORDER BY'a göre ilk satırı tutar; diğer kolonlar o satırdan gelir. Örneğin her müşterinin son siparişi için DISTINCT ON (musteri_id) ... ORDER BY musteri_id, tarih DESC yazarım. DISTINCT ON PostgreSQL'e özgüdür ve ORDER BY'ın başı DISTINCT ON ifadesiyle aynı olmalıdır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir kod incelemesinde ORDER BY'sız bir DISTINCT ON görüyorsun. Neyi sorarsın?"**
+
+"DISTINCT ON her değer için ORDER BY'a göre ilk satırı tutar. ORDER BY yoksa ya da yalnızca DISTINCT ON kolonunu içeriyorsa gruptan hangi satırın kalacağı tanımsızdır; bugün en yeni kaydı veren sorgu yarın başka bir kaydı verebilir. Doküman da sonucu belirsiz olabildiği için bu yazımın bazen kötü sayıldığını söyler. Geliştiriciye her grupta hangi satırı istediğini sorarım ve bunu ORDER BY'ın devamında açıkça yazdırırım, örneğin ORDER BY musteri_id, tarih DESC, id DESC. Kod taşınabilir olmalıysa row_number() ile aynı işi yaparım."
 </Mulakat>
 
 <Kaynak page="queries-select-lists.html" label="7.3 Select Lists" />

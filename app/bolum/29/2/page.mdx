@@ -42,7 +42,7 @@ Adımlar:
 
 Yayıncıda abonelik bir **mantıksal slot** (`pgoutput`, `kargo` veritabanına bağlı) ve pg_stat_replication'da `application_name`'i abonelik adı olan bir walsender olarak görünür. Abonede değişiklikleri uygulayan sürece **apply worker** denir. 26.2.6'daki slot tehlikesi burada da geçerlidir: abone gelmezse slot WAL'ı tutar.
 
-Son satıra dikkat: `subconninfo` parolayı düz metin olarak saklar. Bu kolonu yalnızca süper kullanıcılar okuyabilir, ama parola kataloğda durur ve aboneliği içeren bir `pg_dump` çıktısına da girer. Daha iyisi, parolayı bağlantı dizesine yazmamak ve abone sunucusunda postgres kullanıcısının `~/.pgpass` dosyasına koymaktır (20.5); apply worker libpq kullandığı için o dosyayı okur.
+Son satıra dikkat: `subconninfo` parolayı düz metin olarak saklar. Doküman bu kolona erişimin, düz metin parola içerebileceği için normal kullanıcılardan geri alındığını söyler; ama parola kataloğda durur ve aboneliği içeren bir `pg_dump` çıktısına da girer. Daha iyisi, parolayı bağlantı dizesine yazmamak ve abone sunucusunda postgres kullanıcısının `~/.pgpass` dosyasına koymaktır (20.5); apply worker libpq kullandığı için o dosyayı okur.
 
 ## Şema değişikliği replikasyonu durdurur
 

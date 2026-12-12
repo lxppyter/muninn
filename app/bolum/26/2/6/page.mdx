@@ -38,7 +38,7 @@ Sınır aşılınca slot **lost** olur: birincil artık onun için WAL tutmaz, `
 Seçim bilinçli yapılır: sınır yoksa disk, sınır varsa replika risk altındadır. Sınırı diskin kaldırabileceği ve bir replikanın makul bir süre kapalı kalabileceği bir değere ayarla; `wal_status` `extended` ya da `unreserved` olduğunda (sınıra yaklaşıldığında) uyarı veren bir izleme kur.
 </Tuzak>
 
-PostgreSQL 18'den beri `idle_replication_slot_timeout`, belirli bir süre hiç kullanılmayan slotları da geçersiz sayabilir. Artık kullanılmayacak bir slotu silmek ise elle yapılır:
+`idle_replication_slot_timeout`, belirli bir süre hiç kullanılmayan slotları da geçersiz sayabilir. Artık kullanılmayacak bir slotu silmek ise elle yapılır:
 
 <Komut id="26.2.6/sil" title="pg_drop_replication_slot" />
 

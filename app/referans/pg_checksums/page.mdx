@@ -1,6 +1,6 @@
 export const metadata = {
   title: "pg_checksums",
-  description: "pg_checksums'ın 28.2'de anlatılmayan yanları: -f ile tek bir ilişkiyi kontrol etmek, checksum'ları kapatmanın yalnızca pg_control'ü değiştirmesi, temiz kapanış ve aynı ana sürüm şartı, checksum durumu birbirini tutmayan bir birincil ile bekleme sunucusu; gerçek bir sunucuda.",
+  description: "pg_checksums'ın 28.2'de anlatılmayan yanları: -f ile tek bir ilişkiyi kontrol etmek, checksum'ları kapatmanın yalnızca pg_control'ü değiştirmesi, temiz kapanış ve aynı ana sürüm şartı, checksum durumu birbirini tutmayan bir birincil ile standby; gerçek bir sunucuda.",
 };
 
 <Baslik
@@ -9,10 +9,10 @@ export const metadata = {
 />
 
 <Senaryo>
-**Kırtasiye** zincirinin DBA'sı bir test sunucusunda checksum'ları açıp kapatmayı deniyor. Sunucunun bir de bekleme sunucusu var.
+**Kırtasiye** zincirinin DBA'sı bir test sunucusunda checksum'ları açıp kapatmayı deniyor. Sunucunun bir de standby var.
 </Senaryo>
 
-<Komut id="pg_checksums/kur" title="Checksum'lı birincil ve bekleme sunucusu" caption="urun tablosunun dosyası 16384. Birincil temiz kapatıldı." />
+<Komut id="pg_checksums/kur" title="Checksum'lı birincil ve standby" caption="urun tablosunun dosyası 16384. Birincil temiz kapatıldı." />
 
 Doküman, pg_checksums'ın bir kümede data checksums'ı kontrol ettiğini, açtığını ya da kapattığını, ve sunucunun **bundan önce temiz kapatılmış olması** gerektiğini söyler. Hiçbir mod verilmezse `--check` çalışır.
 
@@ -43,11 +43,11 @@ Temiz kapanmamış bir kümede önce sunucuyu başlatıp kurtarmayı tamamlatmak
 <Komut id="pg_checksums/surum" title="PostgreSQL 18 kümesi" caption="Doküman: hedef küme pg_checksums ile aynı ana sürümde olmalı." />
 
 <Tuzak>
-**Replikasyonda checksum durumu bütün düğümlerde aynı olmalı.** Birincilde checksum'ları kapattık; bekleme sunucusu ise hâlâ açık:
+**Replikasyonda checksum durumu bütün düğümlerde aynı olmalı.** Birincilde checksum'ları kapattık; standby ise hâlâ açık:
 
-<Komut id="pg_checksums/replika" title="Bekleme sunucusunun kontrol dosyası" caption="Birincil 0, bekleme sunucusu 1." />
+<Komut id="pg_checksums/replika" title="Standby'ın kontrol dosyası" caption="Birincil 0, standby 1." />
 
-Doküman, ilişki dosyası bloklarını doğrudan kopyalayan araçlarla (örneğin pg_rewind) kurulan bir replikasyonda, işlem bütün düğümlerde tutarlı yapılmazsa checksum'ları açıp kapatmanın **yanlış checksum biçiminde sayfa bozulmalarına** yol açabileceğini söyler. Önerisi: bütün kümeleri durdurup hepsinde tutarlı şekilde değiştirmek, ya da bekleme sunucularını silip işlemi birincilde yapmak ve onları baştan yeniden kurmak.
+Doküman, ilişki dosyası bloklarını doğrudan kopyalayan araçlarla (örneğin pg_rewind) kurulan bir replikasyonda, işlem bütün düğümlerde tutarlı yapılmazsa checksum'ları açıp kapatmanın **yanlış checksum biçiminde sayfa bozulmalarına** yol açabileceğini söyler. Önerisi: bütün kümeleri durdurup hepsinde tutarlı şekilde değiştirmek, ya da standby'ları silip işlemi birincilde yapmak ve onları baştan yeniden kurmak.
 </Tuzak>
 
 ## Akılda kalsın
@@ -57,7 +57,7 @@ Doküman, ilişki dosyası bloklarını doğrudan kopyalayan araçlarla (örneğ
 - Kontrol her dosyayı tarar; `-f` tek bir ilişkiye indirir. Hata bulursa çıkış kodu sıfır değildir.
 - Açmak blokları yeniden yazar (uzun sürebilir), kapatmak yalnızca `pg_control`'ü günceller.
 - Açarken küme başlatılmamalı: veri kaybı olabilir. Yarıda kalırsa yapılandırma değişmez, yeniden çalıştır.
-- Replikasyonda bütün düğümleri tutarlı değiştir ya da bekleme sunucularını baştan kur.
+- Replikasyonda bütün düğümleri tutarlı değiştir ya da standby'ları baştan kur.
 </Ozet>
 
 <Mulakat seviye="junior">
@@ -73,9 +73,9 @@ Doküman, ilişki dosyası bloklarını doğrudan kopyalayan araçlarla (örneğ
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"Birincil ve iki bekleme sunucusunda checksum'ları açacaksın. Sıra ne?"**
+**"Birincil ve iki standby'da checksum'ları açacaksın. Sıra ne?"**
 
-"Doküman iki güvenli yol veriyor. Birincisi bütün kümeleri durdurup hepsinde pg_checksums --enable çalıştırmak, sonra birlikte açmak; ama bunu yaparken düğümlerin gerçekten aynı noktada durduğundan, yani bekleme sunucularının birincilin bütün WAL'ını aldığından emin olurum. İkincisi bekleme sunucularını silmek, işlemi yalnızca birincilde yapmak ve bekleme sunucularını pg_basebackup ile baştan kurmak; uzun ama en temiz yol. Yarım bir durum bırakmam: biri açık biri kapalı düğümler, pg_rewind gibi blok kopyalayan araçlarla yanlış checksum'lı sayfalar üretebilir. Sonra her düğümde pg_controldata ile checksum sürümünü doğrularım."
+"Doküman iki güvenli yol veriyor. Birincisi bütün kümeleri durdurup hepsinde pg_checksums --enable çalıştırmak, sonra birlikte açmak; ama bunu yaparken düğümlerin gerçekten aynı noktada durduğundan, yani standby'ların birincilin bütün WAL'ını aldığından emin olurum. İkincisi standby'ları silmek, işlemi yalnızca birincilde yapmak ve standby'ları pg_basebackup ile baştan kurmak; uzun ama en temiz yol. Yarım bir durum bırakmam: biri açık biri kapalı düğümler, pg_rewind gibi blok kopyalayan araçlarla yanlış checksum'lı sayfalar üretebilir. Sonra her düğümde pg_controldata ile checksum sürümünü doğrularım."
 </Mulakat>
 
 <Kaynak page="app-pgchecksums.html" label="pg_checksums" />

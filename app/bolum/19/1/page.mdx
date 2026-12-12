@@ -110,7 +110,7 @@ Asıl tehlike sonra gelir. Haftalar sonra, belki bir çökmeden sonra, sunucu ye
 
 Reload'un hoş gördüğü hata, açılışta FATAL olur. Sunucu, en kötü anda, kimsenin hatırlamadığı bir değişiklik yüzünden açılmaz.
 
-Kural: ayar dosyasını elle düzenledikten sonra, reload'dan önce `SELECT * FROM pg_file_settings WHERE error IS NOT NULL` ile kontrol et; sonuç boş değilse reload da restart da yapma. ALTER SYSTEM bu hatayı baştan önler: geçersiz bir ayar adını ya da değeri dosyaya hiç yazmaz.
+Kural: ayar dosyasını elle düzenledikten sonra, reload'dan önce `SELECT * FROM pg_file_settings WHERE error IS NOT NULL` ile kontrol et; sonuç boş değilse reload da restart da yapma.
 </Tuzak>
 
 ## Akılda kalsın
@@ -139,7 +139,7 @@ Kural: ayar dosyasını elle düzenledikten sonra, reload'dan önce `SELECT * FR
 <Mulakat seviye="senior">
 **"Birden çok DBA'nın ve otomasyonun ayar değiştirdiği bir ortamda ayar yönetimini nasıl düzenlersin?"**
 
-"Önce tek bir doğruluk kaynağı seçerim. Ayarları yapılandırma yönetimiyle dosyaya yazıyorsak ALTER SYSTEM'i kullanmayız, çünkü postgresql.auto.conf dosyadaki değerleri ezer ve kimse fark etmez; gerekirse PostgreSQL 17'den beri olan allow_alter_system = off ile kapatırım. Dosyaları sürüm kontrolünde tutar, değişiklikleri incelemeden geçiririm. Her dağıtımda reload'dan önce pg_file_settings'te error'ı kontrol eden bir adım koyarım; hatalı bir dosya reload'da sessizce bütün değişiklikleri durdurur, bir sonraki restart'ta da sunucuyu açtırmaz. Dağıtımdan sonra pending_restart'ı izler, yeniden başlatma bekleyen değişiklikleri bir bakım penceresine bağlarım. Kullanıcıya özgü ayarları, örneğin rapor rolünün statement_timeout'unu, dosyaya değil ALTER ROLE SET ile verir ve bunları da kod olarak tutarım. Son olarak, bir değerin nereden geldiğini pg_settings'in source ve sourcefile kolonlarıyla açıklayabilen küçük bir rapor hazırlarım; denetimde ve olay anında ilk bakılan yer o olur."
+"Önce tek bir doğruluk kaynağı seçerim. Ayarları yapılandırma yönetimiyle dosyaya yazıyorsak ALTER SYSTEM'i kullanmayız, çünkü postgresql.auto.conf dosyadaki değerleri ezer ve kimse fark etmez; gerekirse allow_alter_system = off ile kapatırım (doküman bunun bir güvenlik özelliği sayılmaması gerektiğini söyler). Dosyaları sürüm kontrolünde tutar, değişiklikleri incelemeden geçiririm. Her dağıtımda reload'dan önce pg_file_settings'te error'ı kontrol eden bir adım koyarım; hatalı bir dosya reload'da sessizce bütün değişiklikleri durdurur, bir sonraki restart'ta da sunucuyu açtırmaz. Dağıtımdan sonra pending_restart'ı izler, yeniden başlatma bekleyen değişiklikleri bir bakım penceresine bağlarım. Kullanıcıya özgü ayarları, örneğin rapor rolünün statement_timeout'unu, dosyaya değil ALTER ROLE SET ile verir ve bunları da kod olarak tutarım. Son olarak, bir değerin nereden geldiğini pg_settings'in source ve sourcefile kolonlarıyla açıklayabilen küçük bir rapor hazırlarım; denetimde ve olay anında ilk bakılan yer o olur."
 </Mulakat>
 
 <Kaynak page="config-setting.html" label="19.1 Setting Parameters" />

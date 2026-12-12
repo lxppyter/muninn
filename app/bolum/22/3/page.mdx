@@ -48,7 +48,7 @@ Bir veritabanı **IS_TEMPLATE** ile işaretlenince, CREATEDB yetkisi olan herkes
 
 Bir veritabanı kopyalanırken başka hiçbir oturum ona bağlı olmamalı; yoksa kopya tutarsız olabilirdi. Biri şablona bağlıyken:
 
-<Komut id="22.3/baglanti" title="Şablonda açık bir oturum varken" caption="PostgreSQL birkaç saniye oturumun çıkmasını bekledi, sonra vazgeçti." />
+<Komut id="22.3/baglanti" title="Şablonda açık bir oturum varken" caption="Şablona bağlı bir oturum varken kopyalama reddedildi." />
 
 Şablonlarda bunu önlemenin yolu bağlantıları kapatmaktır. **ALLOW_CONNECTIONS false** olan bir veritabanına kimse bağlanamaz, ama kopyalanabilir:
 
@@ -79,7 +79,7 @@ Bir veritabanı kopyalanırken başka hiçbir oturum ona bağlı olmamalı; yoks
 <Mulakat seviye="mid">
 **"CREATE DATABASE 'source database is being accessed by other users' hatası veriyor. Ne yaparsın?"**
 
-"Kopyalanan şablona bağlı başka bir oturum vardır; PostgreSQL tutarlı bir kopya için birkaç saniye bekler, oturum çıkmazsa vazgeçer. DETAIL kaç oturum olduğunu söyler. pg_stat_activity'de datname ile o oturumları bulurum; çoğu zaman şablona yanlışlıkla bağlanmış bir araç ya da açık kalmış bir psql'dir. Sahibine haber verip kapattırırım ya da pg_terminate_backend ile sonlandırırım. Kalıcı çözüm olarak özel şablonları ALTER DATABASE ... ALLOW_CONNECTIONS false ile bağlantıya kapatırım; şablonu güncellemek gerektiğinde geçici olarak açarım. template1 ise varsayılan olarak bağlantı kabul eder; orada da kimsenin oturum açık bırakmadığından emin olurum."
+"Kopyalanan şablona bağlı başka bir oturum vardır; Tutarlı bir kopya için PostgreSQL kopyalamayı reddeder. DETAIL kaç oturum olduğunu söyler. pg_stat_activity'de datname ile o oturumları bulurum; çoğu zaman şablona yanlışlıkla bağlanmış bir araç ya da açık kalmış bir psql'dir. Sahibine haber verip kapattırırım ya da pg_terminate_backend ile sonlandırırım. Kalıcı çözüm olarak özel şablonları ALTER DATABASE ... ALLOW_CONNECTIONS false ile bağlantıya kapatırım; şablonu güncellemek gerektiğinde geçici olarak açarım. template1 ise varsayılan olarak bağlantı kabul eder; orada da kimsenin oturum açık bırakmadığından emin olurum."
 </Mulakat>
 
 <Mulakat seviye="senior">

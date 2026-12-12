@@ -33,7 +33,7 @@ Bazı wrapper'lar PostgreSQL'in contrib modülleriyle gelir; bu bölümde ikisin
 
 ### 2. Sunucu
 
-Bağlantı bilgisi (kullanıcı ve şifre dışında) sunucunun seçeneklerine yazılır. Uzak veritabanı aynı makinede olduğu için yalnızca adı yeterli; gerçek bir kurulumda `host` ve `port` da yazılır:
+Bağlantı bilgisi (kullanıcı ve parola dışında) sunucunun seçeneklerine yazılır. Uzak veritabanı aynı makinede olduğu için yalnızca adı yeterli; gerçek bir kurulumda `host` ve `port` da yazılır:
 
 <Sql id="5.14/sunucu" title="CREATE SERVER" />
 
@@ -43,7 +43,7 @@ Uzak tarafa **hangi kimlikle** bağlanılacağını yerel rol başına belirler:
 
 <Sql id="5.14/eslestirme" title="CREATE USER MAPPING" caption="Yerel postgres, uzak tarafa postgres olarak bağlanacak." />
 
-Gerçek bir kurulumda burada `password` seçeneği de olur. Şifre katalogda saklanır; `pg_user_mappings` görünümü seçenekleri yalnızca yetkili kullanıcılara gösterir. Biz örnek konteynerde yerel bağlantı kullandığımız ve süper kullanıcı olduğumuz için şifre yazmadık. Süper kullanıcı olmayan biri için bu işe yaramayacak; birazdan göreceğiz.
+Gerçek bir kurulumda burada `password` seçeneği de olur. Parola katalogda saklanır; `pg_user_mappings` görünümü seçenekleri yalnızca yetkili kullanıcılara gösterir. Biz örnek konteynerde yerel bağlantı kullandığımız ve süper kullanıcı olduğumuz için parola yazmadık. Süper kullanıcı olmayan biri için bu işe yaramayacak; birazdan göreceğiz.
 
 ### 4. Dış tablo
 
@@ -123,9 +123,9 @@ Uzak şemadaki bütün tabloların tanımlarını tek komutla alabilirsin:
 
 <Sql id="5.14/sube-hazirla" title="Şube kullanıcısını hazırlamak" />
 
-<Sql id="5.14/sube-sifre-hata" title="Şube kullanıcısı olarak okumak" caption="Bütün yetkiler tamam, ama postgres_fdw süper kullanıcı olmayanların şifresiz bağlanmasına izin vermiyor." />
+<Sql id="5.14/sube-sifre-hata" title="Şube kullanıcısı olarak okumak" caption="Bütün yetkiler tamam, ama postgres_fdw süper kullanıcı olmayanların parolasız bağlanmasına izin vermiyor." />
 
-Sebep güvenlik: şifre istemeyen (`trust`) bir yerel bağlantı, normal bir kullanıcının sunucunun kendi kimliğiyle başka veritabanlarına girmesini sağlardı. Çözüm, eşleştirmeye uzak kullanıcının şifresini (`password`) koymak ya da hatanın ipucundaki diğer yöntemler. Belge, bir süper kullanıcının bu kontrolü eşleştirme başına `password_required 'false'` ile kapatabileceğini söylüyor, ama bunu özellikle PUBLIC için yapmamak konusunda uyarıyor.
+Sebep güvenlik: parola istemeyen (`trust`) bir yerel bağlantı, normal bir kullanıcının sunucunun kendi kimliğiyle başka veritabanlarına girmesini sağlardı. Çözüm, eşleştirmeye uzak kullanıcının parolasını (`password`) koymak ya da hatanın ipucundaki diğer yöntemler. Belge, bir süper kullanıcının bu kontrolü eşleştirme başına `password_required 'false'` ile kapatabileceğini söylüyor, ama bunu özellikle PUBLIC için yapmamak konusunda uyarıyor.
 
 ## file_fdw: sunucudaki bir dosya
 
@@ -171,20 +171,26 @@ Depo başka bir binada. Oraya gidip rafları saymak yerine telefonla soruyorsun.
 - postgres_fdw yalnızca **yerleşik ve IMMUTABLE** ifadeleri uzağa gönderir. Kendi fonksiyonunla, `random()` ile ya da yerel bir tabloyla birleştirince iş yerelde yapılır. **EXPLAIN VERBOSE → Remote SQL** ile kontrol et.
 - Sıralama, LIMIT, toplama ve aynı sunucudaki tabloların birleştirilmesi de uzağa gidebilir; birleştirme bir maliyet kararıdır.
 - Uzak işlem yerel işlemle birlikte commit edilir (iki aşamalı değil). Uzak taraf en az **REPEATABLE READ** çalışır: işlem boyunca aynı anlık görüntü.
-- Süper kullanıcı olmayanlar şifreyle (ya da GSSAPI) bağlanmak zorunda.
+- Süper kullanıcı olmayanlar parolayla (ya da GSSAPI) bağlanmak zorunda.
 - file_fdw sunucudaki dosyaları salt okunur gösterir; `filename` için süper kullanıcı ya da `pg_read_server_files` gerekir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Dış bir tabloya yapılan sorgu çok yavaş. Neye bakarsın?"**
 
 "EXPLAIN VERBOSE ile Remote SQL satırına bakarım. WHERE koşulu orada yoksa, bütün uzak tablo ağdan çekilip yerelde filtreleniyordur. Sebep genelde koşuldaki kendi fonksiyonumuz, volatile bir fonksiyon ya da uzak tarafta karşılığı olduğundan emin olunamayan bir tip veya operatördür. Koşulu yerleşik ifadelerle yeniden yazarım ya da fonksiyon iki tarafta da kurulu bir eklentideyse sunucuya extensions seçeneğini eklerim. Birleştirmeler için iki tablonun aynı sunucuda olup olmadığına ve planlayıcının tahminlerine bakarım; gerekirse dış tabloda ANALYZE çalıştırır ya da use_remote_estimate'i açarım."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"postgres_fdw ile başka bir veritabanını güncelleyen bir işlem yarıda kalırsa ne olur?"**
 
 "postgres_fdw uzak tarafta bir işlem açar ve yerel işlemle birlikte bitirir: yerel işlem geri alınırsa uzak işlem de geri alınır, commit edilirse uzak işlem de commit edilir. Ama bu iki aşamalı commit değil. Yerel commit sırasında uzak commit başarısız olursa ya da bağlantı tam o anda koparsa, iki taraf tutarsız kalabilir. Kritik iki veritabanı arasında para ya da stok taşıyorsam, bu riski uygulama tarafında idempotent işlemler ve mutabakat kontrolleriyle kapatırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Süper kullanıcı olmayan bir rapor rolüne postgres_fdw ile başka bir veritabanını okuma izni vereceksin. Nasıl kurarsın?"**
+
+"Rolün yabancı sunucuda USAGE yetkisine, kendi kullanıcı eşleştirmesine ve dış tabloda SELECT yetkisine ihtiyacı var. Süper kullanıcı olmayanlar parolasız bağlanamaz; eşleştirmeye uzak kullanıcının parolasını koyarım ya da GSSAPI kullanırım. password_required 'false' ile bu kontrolü yalnızca bir süper kullanıcı kapatabilir ve belge bunu özellikle PUBLIC için yapmamayı söyler; ben de yapmam. Uzak taraftaki kullanıcıya yalnızca okuma yetkisi veririm ve sunucuda updatable 'false' ayarlarım ki yazma istekleri uzağa hiç gitmeden reddedilsin."
 </Mulakat>
 
 <Kaynak page="ddl-foreign-data.html" label="5.14 Foreign Data" />

@@ -1,6 +1,6 @@
 export const metadata = {
   title: "pg_isready",
-  description: "Sunucu bağlantı kabul ediyor mu? pg_isready'nin çıkış kodları 0, 1, 2 ve 3 gerçek durumlarla: açık sunucu, sorgu kabul etmeyen bekleme sunucusu, kapalı sunucu ve geçersiz parametre; yanlış kullanıcı adının log'a düşmesi, -t ve bir dağıtım betiğinde -q ile bekleme döngüsü.",
+  description: "Sunucu bağlantı kabul ediyor mu? pg_isready'nin çıkış kodları 0, 1, 2 ve 3 gerçek durumlarla: açık sunucu, sorgu kabul etmeyen standby, kapalı sunucu ve geçersiz parametre; yanlış kullanıcı adının log'a düşmesi, -t ve bir dağıtım betiğinde -q ile bekleme döngüsü.",
 };
 
 <Baslik
@@ -29,7 +29,7 @@ Dördünü de gerçek durumlarda görelim:
 
 <Komut id="pg_isready/acik" title="0: açık" />
 
-<Komut id="pg_isready/reddediyor" title="1: sorgu kabul etmeyen bekleme sunucusu" caption="Süreç çalışıyor ve cevap veriyor ama bağlantı kabul etmiyor. Kurtarma ya da açılış sırasında da böyle görünür." />
+<Komut id="pg_isready/reddediyor" title="1: sorgu kabul etmeyen standby" caption="Süreç çalışıyor ve cevap veriyor ama bağlantı kabul etmiyor. Kurtarma ya da açılış sırasında da böyle görünür." />
 
 <Komut id="pg_isready/kapali" title="2: kapalı" caption="-t en fazla kaç saniye bekleneceği; varsayılan 3, 0 sınırsız." />
 

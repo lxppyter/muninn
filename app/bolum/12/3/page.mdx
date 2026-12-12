@@ -24,7 +24,7 @@ export const metadata = {
 - **phraseto_tsquery:** kelimeleri `<->` ile bağlar. "Yan yana ve bu sırada geçsin."
 - **websearch_to_tsquery:** tırnak içini kalıp ifade, `-` işaretini NOT, `or`'u OR sayar. Arama kutusu için en uygunu budur.
 
-Üçü de kullanıcının yazdığı hiçbir metinde hata vermez. to_tsquery ise `&` gibi işaretleri bekler; kullanıcı girişini doğrudan ona verme.
+Doküman, websearch_to_tsquery'nin hiçbir zaman sözdizimi hatası vermediğini, bu yüzden kullanıcının yazdığı metinle doğrudan kullanılabileceğini söyler. plainto_tsquery ve phraseto_tsquery de girdideki tsquery operatörlerini tanımaz, noktalamayı atar. to_tsquery ise `&` gibi işaretleri bekler; kullanıcı girişini doğrudan ona verme.
 
 ## Sonuçları sıralamak: ts_rank
 
@@ -50,7 +50,7 @@ Ağırlıklı tsvector'ü 12.2'deki gibi üretilen bir kolonda saklayalım:
 
 <Sql id="12.3/agirlikli" title="Ağırlıklı arama kolonu" caption="Deniz Feneri artık açık farkla en üstte: 0,6079. Diğerleri değişmedi." />
 
-Bu tasarım neredeyse her uygulamada aynıdır: **başlık A, özet ya da etiketler B, gövde metni D**.
+Yaygın bir düzen şudur: **başlık A, özet ya da etiketler B, gövde metni D**.
 
 ## Yakınlık: ts_rank_cd
 
@@ -89,7 +89,19 @@ GIN indeksi yalnızca "bu kelime hangi satırlarda geçiyor" sorusunu cevaplar. 
 - İndeks satırları bulur, sıralamayı yapmaz: eşleşen her satır puanlanır. Çok yaygın kelimelerle arama pahalıdır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"plainto_tsquery ile phraseto_tsquery arasındaki fark nedir?"**
+
+"plainto_tsquery kelimeleri `&` ile bağlar: iki kelime de geçsin, sıraları önemsiz. phraseto_tsquery kelimeleri `<->` ile bağlar: yan yana ve bu sırada geçsin. Arama kutusu için ise websearch_to_tsquery uygundur; tırnağı kalıp ifade, - işaretini NOT, or'u OR sayar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Arama sonuç sayfası yavaş ve profilde en çok zamanı ts_headline alıyor. Neden?"**
+
+"ts_headline tsvector'ü değil metnin kendisini baştan işler; bu pahalıdır ve indeks bunu hızlandıramaz. Büyük ihtimalle ts_headline WHERE'e uyan bütün satırlar için çağrılıyor. Önce bir iç sorguda eşleşen satırları puanlayıp sıralar ve LIMIT ile sınırlarım, ts_headline'ı yalnızca gösterilecek satırlar için dış sorguda çağırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Site içi aramada kullanıcılar 'aradığım ürün sonuçlarda var ama üçüncü sayfada' diye şikâyet ediyor. Nasıl iyileştirirsin?"**
 
 "Önce sıralamanın neye göre yapıldığına bakarım. Muhtemelen ürün adı ve açıklaması birleştirilip ağırlıksız ts_rank ile sıralanıyor; o zaman açıklamasında kelimeyi çok tekrarlayan ürünler, adı tam eşleşen ürünün önüne geçer. tsvector'ü setweight ile kurarım: ad A, kategori ve etiketler B, açıklama D. Bunu üretilen bir kolonda saklar ve GIN indeksi kurarım. Çok kelimeli aramalarda kelimelerin yakınlığını da hesaba katmak için ts_rank_cd'yi denerim. Uzun açıklamaların avantajını azaltmak için ts_rank'in normalizasyon parametresini (örneğin belge uzunluğuna bölme) değerlendiririm. Sonra gerçek arama kayıtlarından en sık 20 aramayı alıp eski ve yeni sıralamayı yan yana karşılaştırırım. Sonuç sayfasındaki özetleri de ts_headline ile yalnızca gösterilen 10 sonuç için üretirim."

@@ -39,10 +39,22 @@ Bit dizileri, verinin kendisi bit düzeyinde olduğunda anlamlıdır: bir protok
 - Evet-hayır özellikleri için ayrı boolean kolonlar çok daha okunaklıdır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"bit(4) kolonuna B'101' yazınca neden hata alıyorsun?"**
+
+"bit(n) tam olarak n bit ister; eksik ya da fazla bit reddedilir. B'101' üç bittir. Dört bit vermek gerekir, örneğin B'0101'."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir tablodaki on evet-hayır alanını tek bir bit(10) kolonunda toplamak iyi bir fikir mi?"**
 
 "Genelde hayır. Yer kazancı küçük, çünkü boolean zaten 1 bayt. Buna karşılık her sorguda bit maskesi yazmak gerekir, planlayıcı her alan için ayrı istatistik tutamaz ve yeni bir alan eklemek kolonun tipini değiştirmek demektir. Ayrı boolean kolonlar kullanırım. Bit dizisini yalnızca veri gerçekten bit düzeyinde geliyorsa, örneğin bir cihazdan gelen bayrak alanı olarak düşünürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bit dizisi ne zaman doğru seçimdir?"**
+
+"Verinin kendisi bit düzeyinde olduğunda: örneğin bir protokolden ya da cihazdan gelen bir bayrak alanı ya da bir bit maskesi. Bu durumda veriyi geldiği biçimde saklamak dönüşüm hatalarını önler. Ama bu bitler iş kuralı olarak sorgulanacaksa, örneğin 'balkonlu odalar', bunları okunabilir boolean kolonlara ya da bir özellik tablosuna açarım; sorgular okunur, her özelliğin istatistiği tutulur ve yeni bir özellik eklemek kolonun tipini değiştirmeyi gerektirmez."
 </Mulakat>
 
 <Kaynak page="datatype-bit.html" label="8.10 Bit String Types" />

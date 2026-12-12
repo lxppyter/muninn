@@ -25,7 +25,7 @@ export const metadata = {
 | `anyelement`, `anyarray` | Herhangi bir tip ya da dizi |
 | `record` | Yapısı önceden belli olmayan satır |
 | `void` | Değer döndürmez |
-| `trigger` | Tetikleyici fonksiyonu |
+| `trigger` | Trigger fonksiyonu |
 | `internal` | Yalnızca sunucunun içinde |
 
 Katalogda fonksiyonların imzalarında görünürler:
@@ -45,14 +45,26 @@ Gerçekten değişken yapıda veri saklaman gerekiyorsa jsonb (8.14) kullan.
 <Ozet>
 - Sözde tipler değer saklamaz; fonksiyonların parametre ve dönüş tiplerini anlatır.
 - `anyelement` ve `anyarray` çok biçimli fonksiyonlar içindir; aynı çağrıdaki anyelement'ler aynı tipte olmalıdır.
-- `void` değer döndürmeyen, `trigger` tetikleyici, `record` yapısı belli olmayan satır demektir.
+- `void` değer döndürmeyen, `trigger` trigger fonksiyonu, `record` yapısı belli olmayan satır demektir.
 - Kolon tipi olarak kullanılamazlar.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir fonksiyonun RETURNS trigger ya da RETURNS void yazması ne demek?"**
 
-"İkisi de sözde tip. RETURNS void, fonksiyonun bir değer döndürmediğini, yalnızca bir iş yaptığını söyler; pg_sleep böyledir. RETURNS trigger, fonksiyonun yalnızca bir tetikleyiciden çağrılabileceğini söyler; içinde NEW ve OLD satırlarına erişir, doğrudan SELECT ile çağrılamaz. anyelement ve anyarray gibi çok biçimli tipler de aynı fonksiyonun farklı tiplerle çalışmasını sağlar; PostgreSQL çağrı anında gerçek tipi belirler."
+"İkisi de sözde tip. RETURNS void, fonksiyonun bir değer döndürmediğini, yalnızca bir iş yaptığını söyler; pg_sleep böyledir. RETURNS trigger, fonksiyonun yalnızca bir trigger'dan çağrılabileceğini söyler; içinde NEW ve OLD satırlarına erişir, doğrudan SELECT ile çağrılamaz. anyelement ve anyarray gibi çok biçimli tipler de aynı fonksiyonun farklı tiplerle çalışmasını sağlar; PostgreSQL çağrı anında gerçek tipi belirler."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"İki anyelement parametresi alan bir fonksiyon 1.5 ve 0 ile çağrılınca neden hata veriyor?"**
+
+"İki anyelement parametresi aynı tipte olmalıdır. 1.5 numeric, 0 ise integer olarak çözülür; PostgreSQL ortak bir tip seçemez. Değerlerden birine tip veririm, örneğin 0::numeric. PostgreSQL gerçek tipi çağrı anında bu argümanlardan belirler."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ekip 'her türlü değeri tutsun' diye bir kolona anyelement vermek istiyor. Ne dersin?"**
+
+"Sözde tipler kolon tipi olarak kullanılamaz; anyelement yalnızca fonksiyon tanımlarında, çağrı anında gerçek tipin belirlendiği yerlerde vardır. Tablo bunu reddeder. Gerçekten değişken yapıda veri saklamak gerekiyorsa jsonb kullanırım. Ama önce verinin gerçekten değişken olup olmadığını sorgularım; çoğu zaman birkaç tipli kolon ya da ayrı tablolar daha doğrudur."
 </Mulakat>
 
 <Kaynak page="datatype-pseudo.html" label="8.21 Pseudo-Types" />

@@ -89,7 +89,7 @@ Doküman bu örneği `WHERE release_date = 'today'` ile veriyor. Biz sabit bir t
 <Sql id="6.1/sorgudan-bos" title="Eşleşen satır yok" caption="INSERT 0 0: hata değil, sadece eklenecek satır yok." />
 
 <Derin title="Çok satır eklerken: COPY">
-- Binlerce ya da milyonlarca satır yüklerken `COPY`, INSERT'ten çok daha hızlıdır; ama daha az esnektir (ifade, alt sorgu, koşul yazamazsın).
+- Binlerce ya da milyonlarca satır yüklerken doküman `COPY`'yi önerir: INSERT kadar esnek değildir ama daha verimlidir. `COPY FROM` bir `WHERE` koşulu da alabilir; koşula uymayan satırlar eklenmez. Bu koşulda alt sorgu, sistem kolonu ve üretilen kolon kullanılamaz.
 - Toplu yüklemede performans için diğer adımlar (indeksleri sonradan kurmak, tek işlemde yüklemek, `maintenance_work_mem`) 14.4'te.
 - INSERT'in çıktısındaki `INSERT 0 3`'teki ilk sayı tarihsel bir alan (eskiden eklenen satırın OID'i); bugün hep 0. İkinci sayı eklenen satır sayısı.
 </Derin>
@@ -114,16 +114,22 @@ Tablo, boş satırları olan bir kayıt defteri. INSERT, bir formu doldurup deft
 - Çok büyük yüklemeler için `COPY` kullan.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"INSERT INTO t VALUES (...) ile INSERT INTO t (a, b, c) VALUES (...) arasındaki fark ne? Hangisini kullanırsın?"**
 
 "İlki değerleri tablo tanımındaki kolon sırasıyla eşleştirir, ikincisi adla. Ben her zaman kolon listesini yazarım. Tabloya kolon eklenirse ya da sıra bir ortamdan diğerine farklıysa, listesiz INSERT ya hata verir ya da, daha kötüsü, tipler uyuyorsa değerleri yanlış kolonlara sessizce yazar. Kolon listesi aynı zamanda kodu okuyana neyin nereye gittiğini gösterir ve eklenmeyen kolonların varsayılanını almasını açıkça bırakır."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir tabloya bir milyon satır yüklemen gerekiyor. Nasıl yaparsın?"**
 
 "Tek tek INSERT yerine COPY kullanırım; her satır için ayrı komut ve ayrı işlem maliyetinden kurtulur. COPY kullanamıyorsam çok satırlı INSERT'leri büyük partiler halinde ve tek işlem içinde gönderirim. Tablo yeni oluşturulduysa indeksleri ve yabancı anahtarları yüklemeden sonra kurarım, sonra ANALYZE çalıştırırım. Bir sorgunun sonucunu taşıyorsam INSERT ... SELECT ile veriyi hiç istemciye çekmeden sunucuda kopyalarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir CSV dosyasından milyonlarca satırı yüklerken yalnızca belli koşula uyanları almak istiyorsun. Nasıl yaparsın?"**
+
+"Doküman büyük yüklemeler için COPY'yi önerir: INSERT kadar esnek değildir ama daha verimlidir. COPY FROM bir WHERE koşulu alabilir; koşula uymayan satırlar tabloya hiç eklenmez. Ama bu koşulda alt sorgu, sistem kolonu ve üretilen kolon kullanılamaz. Koşul başka bir tabloya bakmayı gerektiriyorsa veriyi önce bir ara tabloya COPY ile yükler, sonra INSERT ... SELECT ile süzerek asıl tabloya aktarırım. Tablo yeni oluşturulduysa indeksleri yüklemeden sonra kurar, en sonda ANALYZE çalıştırırım."
 </Mulakat>
 
 <Kaynak page="dml-insert.html" label="6.1 Inserting Data" />

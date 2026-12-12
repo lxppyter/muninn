@@ -213,7 +213,7 @@ Stajyere bakım işi verelim. Önce stajyer rolüne geçiyoruz:
 **Yetkisiz VACUUM ve ANALYZE hata vermez, tabloyu sessizce atlar.** Bir bakım betiği yanlış kullanıcıyla çalışıyorsa her gece "başarıyla" biter ama hiçbir tabloyu temizlemez. Uyarılar loglarda kalır.
 </Tuzak>
 
-PostgreSQL 17 ile gelen `MAINTAIN` yetkisi, sahip olmayan bir role VACUUM, ANALYZE, REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW ve LOCK TABLE izni verir:
+`MAINTAIN` yetkisi, sahip olmayan bir role `VACUUM`, `ANALYZE`, `CLUSTER`, `REPACK`, `REFRESH MATERIALIZED VIEW`, `REINDEX`, `LOCK TABLE` ve nesne istatistiklerini düzenleyen fonksiyonları kullanma izni verir:
 
 <Sql id="5.9/stajyer-birak" title="MAINTAIN ver, stajyere geri dön" />
 
@@ -265,16 +265,22 @@ Her tablo kilitli bir oda, her yetki bir anahtar. Odanın sahibi (`postgres` ya 
 - PG15+: `public` şemasında PUBLIC'in CREATE yetkisi yok. Fonksiyonlarda PUBLIC'in EXECUTE yetkisi var.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir raporlama kullanıcısı, tablolardaki maaş kolonu hariç her şeyi okuyabilmeli. Nasıl yaparsın?"**
 
 "Tabloya SELECT vermem, yalnızca maaş dışındaki kolonlara kolon düzeyinde SELECT veririm: GRANT SELECT (id, ad, departman) ON calisan TO rapor. Bu kullanıcı SELECT * yazamaz, kolonları adıyla yazmak zorunda; bunu ekibe söylerim. Kolon sayısı çoksa ya da tablo sık değişiyorsa, maaşı içermeyen bir görünüm oluşturup yalnızca görünüme yetki vermek daha bakımı kolay bir yol. Sonunda has_column_privilege ile maaş kolonunun gerçekten kapalı olduğunu doğrularım."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir kullanıcıya bir tabloda sadece UPDATE verdin ama 'permission denied' alıyor. Neden olabilir?"**
 
-"En sık sebep, sorgunun WHERE ya da SET kısmında bir kolonu okuması: PostgreSQL okunan kolonlar için SELECT yetkisi de ister. İkinci sebep, tablonun serial kolonu olup INSERT yapılması gibi bir sequence ihtiyacı ya da bir tetikleyicinin başka tabloya dokunması olabilir. Hata mesajındaki nesne adına bakarım: tablo mu, sequence mi, şema mı. Sonra has_table_privilege ve has_column_privilege ile o rolün yetkilerini kontrol eder, eksik olanı veririm."
+"En sık sebep, sorgunun WHERE ya da SET kısmında bir kolonu okuması: PostgreSQL okunan kolonlar için SELECT yetkisi de ister. İkinci sebep, SET kolon = DEFAULT ile serial bir kolonun sequence'ının çağrılması ya da bir trigger'ın başka bir tabloya dokunması olabilir. Hata mesajındaki nesne adına bakarım: tablo mu, sequence mi, şema mı. Sonra has_table_privilege ve has_column_privilege ile o rolün yetkilerini kontrol eder, eksik olanı veririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"SECURITY DEFINER bir fonksiyon yazdın. Yetki açısından neleri ayarlarsın?"**
+
+"Bu fonksiyon çağıranın değil sahibinin yetkileriyle çalışır. Fonksiyonlar oluşturulduğu anda PUBLIC'e EXECUTE yetkisiyle doğar; yani hiçbir şey yapmazsam herkes sahibin yetkisiyle bu kodu çalıştırabilir. Önce REVOKE EXECUTE ... FROM PUBLIC yapar, yalnızca gereken role GRANT EXECUTE veririm. Fonksiyona SET search_path ile güvenilir bir arama yolu veririm ki herkesin yazabildiği bir şemadaki sahte bir nesne araya girmesin. Bu tür fonksiyonlar sık yazılıyorsa ALTER DEFAULT PRIVILEGES ile yeni fonksiyonların PUBLIC'e açık doğmasını da kapatırım."
 </Mulakat>
 
 <Kaynak page="ddl-priv.html" label="5.9 Privileges" />

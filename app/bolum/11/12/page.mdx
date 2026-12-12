@@ -78,7 +78,7 @@ PostgreSQL her indeksin kaç kez tarandığını sayar. `pg_stat_user_indexes` g
 Bu sayfadaki sorgular il indeksini 2, durum indeksini 3 kez kullandı. olusturma indeksi ise **hiç** kullanılmadı. Kullanılmayan bir indeks:
 
 - diskte ve yedeklerde yer kaplar,
-- her INSERT ve UPDATE'te yine de güncellenir, yani yazmaları yavaşlatır,
+- yeni satırlarda güncellenmeye devam eder, yani yazmaları yavaşlatır,
 - önbellekte işe yarar verilerin yerini alır.
 
 Bir indeksi silmeden önce şunlara dikkat et:
@@ -95,7 +95,7 @@ Bir sorgu beklendiği gibi indeks kullanmıyorsa:
 2. Fark büyükse `ANALYZE` çalıştır ve tekrar bak.
 3. Tahmin doğru ve sıralı tarama seçiliyorsa, sorgu tablonun büyük bir kısmını istiyor olabilir. `SET enable_seqscan = off` ile indeksli planı dene: gerçekten daha az iş mi yapıyor?
 4. İndeks hiç seçilemiyorsa sorgunun yazımına bak: kolon bir fonksiyonun içinde mi (11.7), tipler uyuyor mu (10.1), çok kolonlu indekste sıra doğru mu (11.3), kısmi indeksin koşulu tutuyor mu (11.8)?
-5. Test verisiyle karar verme. 100 satırlık bir tabloda PostgreSQL her zaman sıralı tarama seçer; plan ancak gerçek boyuttaki veriyle anlamlıdır.
+5. Test verisiyle karar verme. 100 satırlık bir tabloda PostgreSQL genelde sıralı tarama seçer; plan ancak gerçek boyuttaki veriyle anlamlıdır.
 
 ## Akılda kalsın
 
@@ -107,7 +107,19 @@ Bir sorgu beklendiği gibi indeks kullanmıyorsa:
 - `pg_stat_user_indexes.idx_scan` 0 olan indeksler silme adayıdır; birincil anahtar ve benzersiz indeksler hariç, yeterince uzun süre izledikten sonra.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"EXPLAIN ANALYZE çıktısında rows ile actual rows arasındaki fark nedir?"**
+
+"rows, planlayıcının sorguyu çalıştırmadan önce tahmin ettiği satır sayısıdır. actual rows, sorgu gerçekten çalışınca dönen satır sayısıdır. İkisi arasında büyük fark varsa planlayıcı yanlış bilgiyle karar vermiştir ve seçtiği plan büyük ihtimalle kötüdür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kullanılmayan indeksleri nasıl bulursun? Silmeden önce neye dikkat edersin?"**
+
+"pg_stat_user_indexes'teki idx_scan kolonu her indeksin kaç kez tarandığını gösterir; 0 olanlar adaydır. Silmeden önce sayaçların ne zamandan beri saydığına bakarım; ayda bir çalışan bir rapor indeksi kullanıyor olabilir. Primary key ve benzersiz indeksler aramada kullanılmasa da kural koyar, silinmez. Okuma sorguları replikaya gidiyorsa her sunucunun kendi sayacına bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir sorgu dün 50 ms'de çalışıyordu, bugün 30 saniye sürüyor. Kodda değişiklik yok. Nasıl incelersin?"**
 
 "Önce sorgunun bugünkü planını EXPLAIN (ANALYZE, BUFFERS) ile alırım. İlk baktığım şey, her düğümde tahmini satır sayısı ile gerçek satır sayısı arasındaki fark. Planlayıcı 1 satır bekleyip 60.000 satır aldıysa, tek satıra uygun bir plan seçmiştir; örneğin iç içe döngüyle birleştirme ya da satır satır indeks taraması. Bunun en sık sebebi bayat istatistiktir: gece bir toplu yükleme ya da güncelleme verinin dağılımını değiştirmiş, autovacuum henüz ANALYZE yapmamıştır. pg_stat_user_tables'tan last_analyze ve last_autovacuum ile n_mod_since_analyze değerlerine bakarım. ANALYZE çalıştırıp planı tekrar alırım; düzeldiyse toplu işin sonuna ANALYZE eklerim. Tahminler doğru ama plan yine kötüyse, eksik ya da silinmiş bir indeks, değişmiş bir ayar ya da veri büyüklüğünün bir eşiği geçmesi gibi sebeplere bakarım. pg_stat_statements varsa sorgunun ne zamandan beri yavaşladığını oradan da görürüm."

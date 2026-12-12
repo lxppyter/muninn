@@ -18,7 +18,7 @@ export const metadata = {
 
 <Komut id="28.2/kur" title="Noterin senetleri" caption="Checksum açık; son satır tablonun dosyası." />
 
-PostgreSQL 18'den beri initdb checksum'ı varsayılan olarak açar (18.2). Checksum kümenin tamamı için açık ya da kapalıdır; veritabanı ya da tablo başına seçilemez.
+initdb checksum'ı varsayılan olarak açar (18.2). Checksum kümenin tamamı için açık ya da kapalıdır; veritabanı ya da tablo başına seçilemez.
 
 ## Diskte bozulan bir sayfa
 
@@ -52,7 +52,7 @@ Sorgu "çalıştı" ama gösterdiği veri yanlış. Bu ayar bir onarım değil, 
 
 ## Checksum'ı sonradan açmak
 
-PostgreSQL 17 ve öncesinde initdb checksum'ı varsayılan olarak açmazdı; eski kümelerin çoğunda kapalıdır. PostgreSQL 19'da checksum yalnızca sunucu kapalıyken açılıp kapatılabilir:
+Eski bir küme checksum'sız kurulmuş olabilir. Doküman checksum'ın sonradan yalnızca çevrimdışı bir işlemle, sunucu kapalıyken açılıp kapatılabildiğini söyler:
 
 <Komut id="28.2/etkinlestir" title="pg_checksums --enable" caption="Her blok okundu ve checksum'ıyla yeniden yazıldı." />
 
@@ -64,7 +64,7 @@ Bedeli küçüktür: checksum açıkken PostgreSQL ipucu bitlerinin (hint bits) 
 
 <Ozet>
 - Checksum, veri sayfalarındaki sessiz bozulmayı okuma sırasında yakalar ve "invalid page in block" hatası verir. WAL'ın kendi kontrol değeri vardır; geçici dosyalar korunmaz.
-- PostgreSQL 18'den beri varsayılan olarak açık; küme düzeyindedir. Durumu `SHOW data_checksums` gösterir.
+- initdb varsayılan olarak açar; küme düzeyindedir. Durumu `SHOW data_checksums` gösterir.
 - `pg_stat_database.checksum_failures` sayacını izle; sıfırdan farklıysa bir disk ya da donanım sorunu vardır.
 - `pg_checksums --check` ve `--enable` yalnızca kapalı kümede çalışır; açık sunucuda pg_basebackup ve amcheck doğrular.
 - `ignore_checksum_failure` bozuk veriyi okutur ama yanlış veriyi gösterir. Çözüm yedekten ya da replikadan geri getirmek ve diski değiştirmektir.
@@ -73,7 +73,7 @@ Bedeli küçüktür: checksum açıkken PostgreSQL ipucu bitlerinin (hint bits) 
 <Mulakat seviye="junior">
 **"Data checksum nedir, açık olup olmadığını nasıl anlarsın?"**
 
-"Checksum, PostgreSQL'in her veri sayfası diske yazılırken hesapladığı bir kontrol değeridir. Sayfa okunurken yeniden hesaplanır; tutmazsa sayfanın diskte bozulduğu anlaşılır ve PostgreSQL bozuk veriyi döndürmek yerine hata verir. Bütün küme için açık ya da kapalıdır. SHOW data_checksums ile durumunu görürüm. PostgreSQL 18'den beri initdb varsayılan olarak açar; daha eski sürümlerle kurulmuş kümelerde çoğu zaman kapalıdır."
+"Checksum, PostgreSQL'in her veri sayfası diske yazılırken hesapladığı bir kontrol değeridir. Sayfa okunurken yeniden hesaplanır; tutmazsa sayfanın diskte bozulduğu anlaşılır ve PostgreSQL bozuk veriyi döndürmek yerine hata verir. Bütün küme için açık ya da kapalıdır. SHOW data_checksums ile durumunu görürüm. initdb varsayılan olarak açar; ama eski bir küme checksum'sız kurulmuş olabilir."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -83,9 +83,9 @@ Bedeli küçüktür: checksum açıkken PostgreSQL ipucu bitlerinin (hint bits) 
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"Checksum'ı kapalı, 2 TB'lık, replikalı bir PostgreSQL 17 kümesi devraldın. Checksum'ı nasıl açarsın?"**
+**"Checksum'ı kapalı, 2 TB'lık, replikalı bir küme devraldın. Checksum'ı nasıl açarsın?"**
 
-"pg_checksums --enable yalnızca kapalı kümede çalışır ve bütün dosyaları yeniden yazar; 2 TB'ta bu saatler süren bir kesinti demek. Önce deneme ortamında süreyi ölçerim. Replikasyonda checksum durumu bütün sunucularda aynı olmalı; dokümanın önerdiği iki güvenli yol var: bütün sunucuları durdurup her birinde aynı işlemi yapmak ya da işlemi yalnızca birincilde yapıp replikaları sıfırdan yeniden kurmak. Bu kesinti kabul edilemiyorsa, PostgreSQL 18'e ya da 19'a geçişi fırsat bilirim: yeni kümeyi checksum açık kurar, veriyi mantıksal replikasyonla taşır ve kısa bir geçişle uygulamayı yeni kümeye alırım; pg_upgrade checksum durumu farklı kümeler arasında çalışmaz. Açmadan önce amcheck ile mevcut bozulmaları ararım; checksum açıldığı anki hâli doğru kabul eder. Sonra checksum_failures'ı izlemeye ekler, hint bit'lerin WAL'a yazılmasından gelen ek WAL'ı ölçerim."
+"pg_checksums --enable yalnızca kapalı kümede çalışır ve bütün dosyaları yeniden yazar; 2 TB'ta bu saatler süren bir kesinti demek. Önce deneme ortamında süreyi ölçerim. Replikasyonda checksum durumu bütün sunucularda aynı olmalı; dokümanın önerdiği iki güvenli yol var: bütün sunucuları durdurup her birinde aynı işlemi yapmak ya da işlemi yalnızca birincilde yapıp replikaları sıfırdan yeniden kurmak. Bu kesinti kabul edilemiyorsa, yeni bir büyük sürüme geçişi fırsat bilirim: yeni kümeyi checksum açık kurar, veriyi mantıksal replikasyonla taşır ve kısa bir geçişle uygulamayı yeni kümeye alırım. pg_upgrade burada yol değildir; doküman yeni kümenin eski kümeyle uyumlu initdb seçenekleriyle kurulmasını ister. Açmadan önce amcheck ile mevcut bozulmaları ararım; checksum açıldığı anki hâli doğru kabul eder. Sonra checksum_failures'ı izlemeye ekler, hint bit'lerin WAL'a yazılmasından gelen ek WAL'ı ölçerim."
 </Mulakat>
 
 <Kaynak page="checksums.html" label="28.2 Data Checksums" />

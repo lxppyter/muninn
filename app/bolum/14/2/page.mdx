@@ -38,7 +38,7 @@ Her kolon için ANALYZE şunları toplar:
 - **n_distinct = -1:** negatif değer bir **oran** demektir: -1, "her satır farklı" (id gibi). Tablo büyüdükçe farklı değer sayısı da büyüyecekse PostgreSQL oranı saklar.
 - **correlation:** kolonun değerlerinin tablodaki fiziksel sırayla ne kadar uyumlu olduğu. id için 1: satırlar id sırasıyla duruyor. agirlik için 0: dağınık. Korelasyon yüksekse indeksle bir aralığı okumak tabloda az sayfaya dokunur ve planlayıcı indeksi daha kolay seçer.
 
-İstatistiğin ne kadar ayrıntılı olacağını `default_statistics_target` (varsayılan 100) belirler: MCV listesinin ve histogramın en fazla kaç öğe tutacağı, ANALYZE'ın kaç satır örnekleyeceği (300 × hedef). Tek bir kolon için `ALTER TABLE … ALTER COLUMN … SET STATISTICS 1000` ile artırılabilir. Bu sayfadaki örneklerde, sayılar her çalıştırmada aynı çıksın diye 1000 kullandık.
+İstatistiğin ne kadar ayrıntılı olacağını `default_statistics_target` (varsayılan 100) belirler: MCV listesinin ve histogramın en fazla kaç öğe tutacağı ve ANALYZE'ın kaç satır örnekleyeceği (doküman, analiz edilen kolonlar arasındaki en büyük hedefin örneklenen satır sayısını belirlediğini söyler). Tek bir kolon için `ALTER TABLE … ALTER COLUMN … SET STATISTICS 1000` ile artırılabilir. Bu sayfadaki örneklerde, sayılar her çalıştırmada aynı çıksın diye 1000 kullandık.
 
 ## Tek koşulda tahmin doğru
 
@@ -94,7 +94,19 @@ Genişletilmiş istatistiği her kolon çifti için kurma; ANALYZE'ı yavaşlat�
 - Tahmin hatası gördüğünde önce ANALYZE, sonra ilgili kolonun `SET STATISTICS` hedefini artırmak, sonra genişletilmiş istatistik.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"pg_stats'ta null_frac ve most_common_vals ne gösterir?"**
+
+"null_frac bir kolonda NULL olan satırların oranıdır. most_common_vals en sık görülen değerleri, most_common_freqs de bu değerlerin oranlarını tutar. Planlayıcı il = 'İzmir' gibi bir koşulun kaç satır döndüreceğini doğrudan bu listeden tahmin eder."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir kolonun tahminleri sürekli yanlış çıkıyor ve kolonda çok sayıda farklı değer var. Ne yaparsın?"**
+
+"Önce tablonun yakın zamanda ANALYZE edildiğinden emin olurum. Sonra o kolonun istatistik hedefini artırırım: ALTER TABLE ... ALTER COLUMN ... SET STATISTICS 1000 ve ardından ANALYZE. Hedef MCV listesinin ve histogramın kaç öğe tutacağını belirler; doküman en büyük hedefin örneklenen satır sayısını da belirlediğini söyler. Bütün veritabanı için default_statistics_target'ı büyütmek yerine yalnızca sorunlu kolonda artırırım, çünkü daha büyük hedef ANALYZE'ı ve planlamayı yavaşlatır."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir sorguda WHERE country = 'TR' AND city = 'Istanbul' koşulu var. EXPLAIN ANALYZE'da planlayıcı 50 satır tahmin ediyor, gerçekte 40.000 satır geliyor ve planda bir Nested Loop var. Ne yaparsın?"**
 
 "Tahmin hatası iki koşulun bir arada olmasından kaynaklanıyor: planlayıcı ülke ve şehri bağımsız sayıp oranlarını çarpıyor, oysa İstanbul zaten Türkiye'de. Önce tabloyu ANALYZE edip pg_stats'ta iki kolonun tek tek doğru tahmin edildiğini doğrularım. Sonra CREATE STATISTICS ile bu iki kolon için dependencies ve mcv türünde genişletilmiş istatistik oluşturur ve tekrar ANALYZE çalıştırırım. Tahmin 40.000'e yaklaşınca planlayıcı büyük ihtimalle Nested Loop yerine Hash Join seçer. Kolonlardan birinde çok sayıda farklı değer varsa ve MCV listesi yetersiz kalıyorsa o kolonun istatistik hedefini ALTER COLUMN SET STATISTICS ile artırırım. Son olarak aynı kolon çiftini kullanan GROUP BY sorgularını da kontrol ederim; ndistinct istatistiği onların bellek ve plan tahminlerini de düzeltir."

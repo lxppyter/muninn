@@ -1,20 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useHtmlData } from "@/lib/use-html-data";
 
 // Dark "kuzgun tüyü" is the default; the light "kuzey sisi" theme is opt-in.
 // The choice is kept in localStorage and applied before the first paint by
 // THEME_INIT in app/layout.tsx, so this button only flips the attribute.
 export function ThemeToggle() {
-  const [light, setLight] = useState(false);
-
-  useEffect(() => {
-    setLight(document.documentElement.dataset.theme === "light");
-  }, []);
+  const light = useHtmlData("theme") === "light";
 
   function toggle() {
     const next = !light;
-    setLight(next);
     if (next) document.documentElement.dataset.theme = "light";
     else delete document.documentElement.dataset.theme;
     try {

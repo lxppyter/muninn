@@ -60,7 +60,11 @@ Varsayılan olarak psql bir ifade hata verince **devam eder** ve sonunda başar�
 
 <Komut id="18.0/dur" title="-v ON_ERROR_STOP=1" caption="SELECT hiç çalışmadı; çıkış kodu 3." />
 
-Betiklerde, özellikle sırayla çalışması gereken adımlarda, ON_ERROR_STOP kullan: biri başarısız olursa sonrakiler yanlış bir durumun üzerine çalışmasın. psql'in çıkış kodları: 0 başarılı, 1 psql'in kendi hatası (dosya bulunamadı gibi), 2 bağlantı hatası, 3 ON_ERROR_STOP ile durdu.
+<Tuzak>
+**Ekranda ERROR görmek, betiğin başarısız sayılacağı anlamına gelmez.** İlk örnekte INSERT reddedildi, ama psql sonraki SELECT'i de çalıştırdı ve 0 koduyla çıktı. Çıkış koduna bakan bir zamanlayıcı (cron, CI) bu betiği başarılı sayar. Betiklerde, özellikle sırayla çalışması gereken adımlarda, `-v ON_ERROR_STOP=1` ver: biri başarısız olursa sonrakiler yanlış bir durumun üzerine çalışmasın.
+</Tuzak>
+
+psql'in çıkış kodları: 0 başarılı, 1 psql'in kendi hatası (dosya bulunamadı gibi), 2 bağlantı hatası, 3 ON_ERROR_STOP ile durdu.
 
 ## Ters bölüyle başlayan komutlar
 
@@ -124,7 +128,7 @@ Bir komut kutusunu kendi bilgisayarında denemek istersen:
 <Mulakat seviye="senior">
 **"Ekibin elle çalıştırdığı SQL ve kabuk adımlarını güvenilir, tekrarlanabilir hâle nasıl getirirsin?"**
 
-"Adımları sürüm kontrolündeki betiklere taşırım; elle kopyala yapıştırı istisnaya çeviririm. Her psql çağrısı ON_ERROR_STOP ile, gerekiyorsa tek işlem içinde çalışır; kabuk betikleri set -euo pipefail ile başlar ki hiçbir hata sessizce geçmesin. Betikler bağlantı bilgisini ortam değişkeninden ya da .pgpass'ten alır, şifre içermez; application_name verirler ki log'da ve pg_stat_activity'de tanınsınlar. Her betik önce bir deneme ortamında, gerçek veriye benzer bir kopyada çalıştırılır ve tekrar çalıştırılabilir yazılır: IF NOT EXISTS, IF EXISTS gibi. Çıktılar ve çıkış kodları merkezi log'a gider; uzun süren ya da sunucuyu durduran adımlar için önceden onaylanmış bir bakım penceresi ve geri dönüş planı olur."
+"Adımları sürüm kontrolündeki betiklere taşırım; elle kopyala yapıştırı istisnaya çeviririm. Her psql çağrısı ON_ERROR_STOP ile, gerekiyorsa tek işlem içinde çalışır; kabuk betikleri set -euo pipefail ile başlar ki hiçbir hata sessizce geçmesin. Betikler bağlantı bilgisini ortam değişkeninden ya da .pgpass'ten alır, parola içermez; application_name verirler ki log'da ve pg_stat_activity'de tanınsınlar. Her betik önce bir deneme ortamında, gerçek veriye benzer bir kopyada çalıştırılır ve tekrar çalıştırılabilir yazılır: IF NOT EXISTS, IF EXISTS gibi. Çıktılar ve çıkış kodları merkezi log'a gider; uzun süren ya da sunucuyu durduran adımlar için önceden onaylanmış bir bakım penceresi ve geri dönüş planı olur."
 </Mulakat>
 
 <Kaynak page="app-psql.html" label="psql" />

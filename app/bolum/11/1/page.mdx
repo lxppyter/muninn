@@ -49,7 +49,7 @@ Bu bir hata değildir. Planlayıcı tablodaki değerlerin dağılımını `ANALY
 <Sql id="11.1/boyut" title="Diskte kapladığı yer" caption="İki indeks birlikte tablonun yarısı kadar yer tutuyor." />
 
 - **Disk ve bellek:** Her indeks diskte ve önbellekte yer kaplar.
-- **Yazma maliyeti:** Her INSERT, UPDATE ve DELETE, tablonun yanında bütün indeksleri de günceller. Beş indeksli bir tabloya bir satır eklemek altı yere yazmak demektir.
+- **Yazma maliyeti:** Doküman, indekslerin veritabanı sistemine bir bütün olarak ek yük getirdiğini ve bu yüzden akıllıca kullanılması gerektiğini söyler. Yeni bir satır tablonun yanında her indekse de eklenir: beş indeksli bir tabloya bir satır eklemek altı yere yazmak demektir.
 - **Bakım:** İndeksler zamanla şişer (bloat) ve VACUUM'a iş çıkarır (24. bölüm).
 
 Bu yüzden "her kolona indeks" değil, **sık çalışan sorguların ihtiyaç duyduğu** indeksler kurulur. Kullanılmayan indeksleri bulmayı 11.12 anlatıyor.
@@ -74,10 +74,22 @@ CONCURRENTLY tabloyu iki kez tarar ve daha uzun sürer; bir işlem bloğu (BEGIN
 - Üretimde `CREATE INDEX CONCURRENTLY`; bittikten sonra `indisvalid`'i kontrol et.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Seq Scan nedir? İndeks eklediğinde sorguyu değiştirmen gerekir mi?"**
+
+"Seq Scan, tablonun bütün satırlarını baştan sona okuyup her birine koşulu uygulamaktır. İndeks ekledikten sonra sorguyu değiştirmek gerekmez: hangi indeksin kullanılacağına planlayıcı karar verir, uygulama yalnızca sorguyu yazar. EXPLAIN ANALYZE ile planın değişip değişmediğini görürüm."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir kolona indeks ekledin ama sorgu hâlâ Seq Scan yapıyor. Hangi sebepler olabilir?"**
 
 "Önce koşulun ne kadar satır döndürdüğüne bakarım: satırların büyük bölümü dönüyorsa sıralı tarama gerçekten daha ucuzdur ve planlayıcı doğru seçmiştir. Sonra istatistiklere bakarım: tablo yeni yüklendiyse ANALYZE çalışmamış olabilir. Sorgunun indeksi kullanabilecek biçimde yazılıp yazılmadığını kontrol ederim: kolon bir fonksiyonun içindeyse (lower(email)) ya da farklı bir tiple karşılaştırılıyorsa (bigint kolon = 42.0) normal indeks kullanılamaz; ifade indeksi ya da tip düzeltmesi gerekir. LIKE '%x' gibi baştan joker içeren aramalar B-tree kullanamaz. Tablo çok küçükse sıralı tarama zaten en hızlısıdır. İndeks CONCURRENTLY ile oluşturulup yarıda kaldıysa geçersiz olabilir; pg_index.indisvalid'e bakarım. Son olarak EXPLAIN ANALYZE'daki tahmini satır sayısıyla gerçek satır sayısını karşılaştırırım; büyük fark istatistik sorununa işaret eder."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Üretimde 200 milyon satırlık bir tabloya indeks ekleyeceksin. Nasıl yaparsın?"**
+
+"CREATE INDEX CONCURRENTLY kullanırım; düz CREATE INDEX indeks bitene kadar tabloya yazmayı engeller. CONCURRENTLY daha uzun sürer, tabloyu iki kez tarar ve bir işlem bloğu içinde çalıştırılamaz; bu yüzden migration aracının komutu BEGIN içine sarmadığından emin olurum. İş bitince pg_index.indisvalid'e bakarım: yarıda kaldıysa geride geçersiz bir indeks kalır, sorgularda kullanılmaz ama yazmalarda güncellenir; onu silip yeniden denerim. Öncesinde indeksin gerçekten gerekli olduğunu sık çalışan sorguların planıyla doğrularım, çünkü her indeks sisteme ek yük getirir."
 </Mulakat>
 
 <Kaynak page="indexes-intro.html" label="11.1 Introduction" />

@@ -132,7 +132,7 @@ Sık rastlanan bir yanlış anlama: "Son değiştirilme zamanı" kolonuna `DEFAU
 
 <Sql id="5.2/update-dokunmaz-sonuc" title="Satırı güncelleyelim" caption="adet değişti ama degisti olduğu gibi kaldı. UPDATE bir kolona dokunmuyorsa varsayılan da devreye girmiyor." />
 
-Güncellemede kendiliğinden değişen bir kolon için ya `UPDATE` komutunda açıkça `SET degisti = now()` yazılır ya da bir tetikleyici (trigger) kullanılır.
+Güncellemede kendiliğinden değişen bir kolon için ya `UPDATE` komutunda açıkça `SET degisti = now()` yazılır ya da bir trigger kullanılır.
 
 ## Sıra numarası: nextval ve SERIAL
 
@@ -165,7 +165,7 @@ Bu kalıp o kadar yaygın ki PostgreSQL'de bir kısaltması var: `SERIAL`.
 <Derin title="SERIAL mı, IDENTITY mi?">
 `SERIAL` uzun yıllar PostgreSQL'de sıra numarası vermenin standart yoluydu ve eski şemalarda hâlâ sık görülür. Ayrıntısı 8.1.4'te.
 
-Bir sonraki bölümde (5.3) **kimlik kolonlarını** (identity columns) göreceğiz. Aynı işi SQL standardına uygun biçimde yapıyorlar ve elle numara verme gibi konularda daha sıkı kurallar koyuyorlar. Yeni tablolarda genellikle kimlik kolonları tercih ediliyor.
+Bir sonraki bölümde (5.3) **kimlik kolonlarını** (identity columns) göreceğiz. Aynı işi SQL standardına uygun biçimde yapıyorlar ve elle numara verme gibi konularda daha sıkı kurallar koyabiliyorlar. Hangisini seçeceğine farklarını 5.3'te gördükten sonra karar ver.
 </Derin>
 
 ## Akılda kalsın
@@ -180,19 +180,25 @@ Bir sonraki bölümde (5.3) **kimlik kolonlarını** (identity columns) görece�
 - Varsayılan başka kolona ya da alt sorguya başvuramaz. Kolondan hesaplanan değer için 5.4.
 - Varsayılan yalnızca **INSERT**'te çalışır; `UPDATE` dokunmadığı kolonu değiştirmez.
 - `nextval()` diziden numara verir. Numaralarda **boşluk olabilir**; elle verilen numara diziyle çakışabilir.
-- `SERIAL` = dizi + `DEFAULT nextval(...)` + `NOT NULL`. Yeni tablolarda 5.3'teki kimlik kolonları tercih edilir.
+- `SERIAL` = dizi + `DEFAULT nextval(...)` + `NOT NULL`. Standart yol 5.3'teki kimlik kolonları.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir kolonun varsayılanı 'yeni' ama tabloda durumu NULL olan satırlar var. Nasıl olabilir?"**
 
 "Varsayılan yalnızca kolon için değer verilmediğinde ya da açıkça `DEFAULT` istendiğinde kullanılır. Uygulama o kolonu NULL olarak gönderirse NULL yazılır; NULL da bir değerdir. Genellikle ORM'ler ya da formdaki boş alanlar buna yol açar. Çözüm iki parçalı: uygulama kolonu hiç göndermemeli ya da `DEFAULT` göndermeli; veritabanı tarafında da kolona `NOT NULL` kısıtı eklerim ki NULL gelirse sessizce yazılmasın, hata versin."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"SERIAL ile verilen numaralarda neden boşluklar oluşur?"**
 
 "`nextval` bir numarayı verdiği anda o numara harcanmış olur ve işlem geri alınsa bile diziye geri dönmez. Bu bilinçli bir tasarım: dizinin birden çok oturuma aynı anda numara verebilmesi için işlemlerin bitmesini beklememesi gerekiyor. Geri alınan ya da hata veren her ekleme bir boşluk bırakır. Bu yüzden dizi numaralarını benzersiz kimlik olarak kullanırım ama kesintisiz olacaklarını varsaymam."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir tabloda bütün siparişlerin kayıt zamanı aylardır aynı tarihi gösteriyor. Nasıl teşhis edip düzeltirsin?"**
+
+"İlk şüphem varsayılanın DEFAULT 'now' diye tırnak içinde yazılmış olması: bu metin tablo kurulurken tarihe çevrilir ve o an donar. `\d` ya da information_schema.columns ile column_default'a bakarım; bir fonksiyon değil sabit bir tarih görürsem sebep budur. Yalnızca aynı işlemde eklenen satırlar aynı zamanı taşıyorsa sorun başka: now() işlemin başlangıç anını verir. Düzeltmek için ALTER TABLE ... ALTER COLUMN ... SET DEFAULT now() yazarım; bu yalnızca yeni satırları etkiler. Eski satırların gerçek zamanı kaydedilmemiş olduğu için başka bir kaynaktan (log, ödeme kaydı) bulunamıyorsa geri getirilemez."
 </Mulakat>
 
 <Kaynak page="ddl-default.html" label="5.2 Default Values" />

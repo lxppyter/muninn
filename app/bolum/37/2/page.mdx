@@ -70,7 +70,7 @@ STABLE ve IMMUTABLE fonksiyonlarda `SELECT` dışında SQL komutu da kullanılam
 <Mulakat seviye="senior">
 **"Bir trigger fonksiyonunu performans için STABLE işaretlemek iyi bir fikir mi?"**
 
-"Genellikle hayır. Trigger fonksiyonu zaten her olayda bir kez çağrılır; planlayıcının STABLE işaretinden kazanacağı bir optimizasyon yoktur. Buna karşılık davranış değişir: doküman, STABLE ya da IMMUTABLE bir trigger fonksiyonunun, onu çağıran komutun yaptığı değişiklikleri hiçbir durumda görmediğini söyler, çünkü çağıran sorgunun başındaki snapshot'ı kullanır. Tabloya bakarak kontrol yapan bir trigger böylece aynı komutun eklediği satırları göremez ve kontrol sessizce zayıflar. Ayrıca STABLE fonksiyonda SELECT dışında komut çalıştırılamaz. Trigger fonksiyonlarını VOLATILE bırakırım; kategori yazılmazsa varsayılan zaten budur."
+"Genellikle hayır. Doküman, STABLE ya da IMMUTABLE bir trigger fonksiyonunun, onu çağıran komutun yaptığı değişiklikleri hiçbir durumda görmediğini söyler, çünkü çağıran sorgunun başındaki snapshot'ı kullanır. Tabloya bakarak kontrol yapan bir trigger böylece aynı komutun eklediği satırları göremez ve kontrol sessizce zayıflar. Ayrıca STABLE fonksiyonda SELECT dışında komut çalıştırılamaz. Trigger fonksiyonlarını VOLATILE bırakırım; kategori yazılmazsa varsayılan zaten budur."
 </Mulakat>
 
 <Kaynak page="trigger-datachanges.html" label="37.2 Visibility of Data Changes" />

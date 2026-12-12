@@ -76,7 +76,19 @@ Değer NULL olabiliyorsa `jsonb_set_lax` kullan (varsayılan olarak JSON `null` 
 - `jsonb_build_object` + `jsonb_agg(… ORDER BY …)` ile JSON yanıt.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"jsonb'de olmayan bir anahtarı okumaya çalışırsan ne olur?"**
+
+"Hata vermez, NULL döner. Bu yüzden anahtar adındaki bir yazım hatası sorguyu bozmaz, sessizce boş bir kolon üretir. Anahtarın var olup olmadığını ? operatörüyle sorabilirim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir UPDATE'ten sonra bazı satırların jsonb belgesi tamamen NULL oldu. Sorgu jsonb_set kullanıyordu. Ne oldu?"**
+
+"jsonb_set NULL bir argüman görünce NULL döner. Yeni değer bir değişkenden ya da kolondan geliyor ve o satırda NULL'sa, UPDATE bütün belgeyi NULL ile değiştirir. Değer NULL olabiliyorsa jsonb_set_lax kullanırım; varsayılan olarak JSON null yazar. Ya da değeri coalesce(…, 'null') ile korurum. Silinen belgeleri yedekten ya da bir denetim tablosundan geri yüklemem gerekir."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Siparişler ve sipariş kalemleri iki tabloda. API her siparişi kalemleriyle birlikte tek bir JSON olarak istiyor. Nasıl yazarsın?"**
 
 "Kalemleri sipariş başına jsonb_agg(jsonb_build_object(…) ORDER BY kalem_no) ile toplarım, sonra siparişin alanlarıyla birlikte jsonb_build_object içine koyarım. Kalemleri LEFT JOIN LATERAL bir alt sorguda toplamayı tercih ederim; böylece siparişle kalemler JOIN edilip satırlar çoğalmaz ve başka bir toplama karışmaz. Kalemi olmayan siparişte jsonb_agg NULL döner; API boş dizi beklediği için coalesce(…, '[]'::jsonb) eklerim. Çok sayıda sipariş dönecekse sayfalamayı SQL'de yaparım ve JSON'u veritabanında oluşturmanın uygulamaya kaç satır yerine tek bir değer gönderdiğini, ama sunucuya da iş yüklediğini hesaba katarım."

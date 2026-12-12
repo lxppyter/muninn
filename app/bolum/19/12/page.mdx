@@ -36,7 +36,7 @@ Tablonun tamamını sayan bir işlemin aldığı kilitler:
 
 <Komut id="19.12/kilitler" title="Bir sorgu, 103 kilit" caption="100 bölüm, ana tablo, pg_locks'un kendisi ve işlemin kendi kilidi." />
 
-Sorgu, bölümlerin hepsini taradığı için her birini ayrı kilitledi. Kilitlerin ilk 16'sı kadarı **hızlı yoldan** (`fastpath`) alındı: oturumun kendi belleğinde, paylaşılan tabloya hiç uğramadan. Gerisi paylaşılan tabloya yazıldı. PostgreSQL 18'den beri hızlı yol yuvalarının sayısı max_locks_per_transaction ile birlikte büyür.
+Sorgu, bölümlerin hepsini taradığı için her birini ayrı kilitledi. Kilitlerin ilk 16'sı kadarı **hızlı yoldan** (`fastpath`) alındı: oturumun kendi belleğinde, paylaşılan tabloya hiç uğramadan. Gerisi paylaşılan tabloya yazıldı.
 
 İki yıl geçti; 730 günlük bölüm var:
 

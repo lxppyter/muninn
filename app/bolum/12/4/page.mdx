@@ -1,6 +1,6 @@
 export const metadata = {
   title: "12.4 Ek Özellikler",
-  description: "ts_stat ile en sık kelimeleri bulmak, tsquery'leri && || !! ile birleştirmek, ts_rewrite ve bir eş anlamlılar tablosuyla sorguyu genişletmek, strip ile konumları silmek ve bunun kalıp aramayı bozması, tetikleyici yerine üretilen kolon.",
+  description: "ts_stat ile en sık kelimeleri bulmak, tsquery'leri && || !! ile birleştirmek, ts_rewrite ve bir eş anlamlılar tablosuyla sorguyu genişletmek, strip ile konumları silmek ve bunun kalıp aramayı bozması, trigger yerine üretilen kolon.",
 };
 
 <Baslik
@@ -51,7 +51,7 @@ Bu yöntemin üstünlüğü: kullanıcının yazdığı metin önce websearch_to
 
 <Sql id="12.4/esanlam" title="'market' araması" caption="Eş anlamlılar olmadan yalnızca 8 bulundu; sorgu genişletilince bakkal (1) ve süpermarket (2) de geldi." />
 
-Bu yaklaşımın güzel yanı, eş anlamlıların bir **tabloda** durmasıdır: yeni bir eş anlamlı eklemek için bir satır eklemek yeter; indeksi yeniden kurmak gerekmez, çünkü belgeler değil sorgular değişiyor. Eş anlamlılar belgelerde değil sorguda genişletildiği için sıralama puanları da etkilenmez.
+Bu yaklaşımın güzel yanı, eş anlamlıların bir **tabloda** durmasıdır: yeni bir eş anlamlı eklemek için bir satır eklemek yeter; indeksi yeniden kurmak gerekmez, çünkü belgeler değil sorgular değişiyor.
 
 <Tuzak>
 **Yer kazanmak için strip kullanmak.** `strip`, tsvector'den kelime konumlarını ve ağırlıkları siler. Belge küçülür:
@@ -65,9 +65,9 @@ Ama konumlar, kelime sırası aramasının dayandığı bilgidir. Kalıp aramay�
 Soyulmuş belgede `<->` hiçbir zaman eşleşmez; hata da vermez, sonuç sessizce boş gelir. Konumlar olmadan ts_rank_cd 0 döner, ağırlıklar olmadan da setweight'in etkisi kaybolur (12.3). strip'i yalnızca kalıp araması ve sıralama gerekmeyen, gerçekten çok büyük belgelerde düşün.
 </Tuzak>
 
-## Tetikleyiciler
+## Trigger'lar
 
-Doküman, tsvector kolonunu güncel tutmak için `tsvector_update_trigger` adlı hazır tetikleyiciyi anlatır. Bu, üretilen kolonlardan önceki yöntemdir. Yeni bir tasarımda **üretilen kolon** kullan (12.2): daha az kod, unutulacak bir tetikleyici yok. Tetikleyici yalnızca tsvector başka bir tablodaki veriye de bağlıysa (örneğin ürünün kategorisinin adı) gerekir; üretilen kolon yalnızca aynı satırın kolonlarını kullanabilir.
+Doküman, tsvector kolonunu güncel tutmak için `tsvector_update_trigger` adlı hazır trigger'ı anlatır. Bu, üretilen kolonlardan önceki yöntemdir. Yeni bir tasarımda **üretilen kolon** kullan (12.2): daha az kod, unutulacak bir trigger yok. Trigger yalnızca tsvector başka bir tablodaki veriye de bağlıysa (örneğin ürünün kategorisinin adı) gerekir; üretilen kolon yalnızca aynı satırın kolonlarını kullanabilir.
 
 ## Akılda kalsın
 
@@ -76,10 +76,22 @@ Doküman, tsvector kolonunu güncel tutmak için `tsvector_update_trigger` adlı
 - Kullanıcı aramasıyla uygulama filtresini metin birleştirerek değil, `&&`, `||`, `!!` ile birleştir.
 - Eş anlamlıları bir tabloda tut ve `ts_rewrite` ile sorguda genişlet; yeni eş anlamlı için indeks yeniden kurulmaz.
 - `strip` yer kazandırır ama `<->` kalıp aramasını, ts_rank_cd'yi ve ağırlıkları sessizce bozar.
-- tsvector'ü güncel tutmak için tetikleyici değil üretilen kolon kullan; tetikleyici yalnızca başka tablolara bağlı veriler için.
+- tsvector'ü güncel tutmak için trigger değil üretilen kolon kullan; trigger yalnızca başka tablolara bağlı veriler için.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"ts_stat ne işe yarar?"**
+
+"Bir tsvector kolonundaki bütün sözcükleri ve kaç belgede geçtiklerini listeler. Çok sık geçen, ayırt edici olmayan kelimeleri ve farklı yazımları bulmak için kullanılır. Bütün kolonu okuduğu için canlı sorgularda değil, ara sıra yapılan analizlerde kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Uygulama kullanıcının arama metnine bir kategori filtresi eklemek istiyor. Metinleri birleştirmek yerine ne yaparsın?"**
+
+"Kullanıcının yazdığını websearch_to_tsquery ile güvenli bir tsquery'ye çeviririm, uygulamanın filtresini ayrı bir tsquery olarak üretirim ve ikisini && operatörüyle birleştiririm; || herhangi birini, !! değilini verir. Metinleri ' & ' ile birleştirmek, kullanıcının yazdığı işaretlerle sorgunun anlamını bozabilir ya da to_tsquery'de hata verebilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir mobilya sitesinde 'koltuk' arayan kullanıcı 'kanepe' ve 'çekyat' ürünlerini de görmeli, ama 'sandalye' gelmemeli. Eş anlamlıları nasıl yönetirsin?"**
 
 "İki yol var: belgeyi indekslerken genişletmek ya da sorguyu arama anında genişletmek. Belge tarafında eş anlamlı sözlüğü (synonym dictionary, 12.6) kullanılabilir, ama her değişiklikte bütün tsvector'lerin yeniden üretilmesi ve indeksin yeniden kurulması gerekir. Ben sorgu tarafını tercih ederim: eş anlamlıları bir tabloda tutar, ts_rewrite ile kullanıcının sorgusunu arama anında genişletirim. Ürün ekibi yeni bir eş anlamlıyı tabloya bir satır ekleyerek ekler; indeks değişmez. Genişletmeyi dar ve kontrollü tutarım: 'koltuk' sorgusunu 'koltuk | kanepe | çekyat' ile genişletirim, ama 'oturma' gibi genel bir kelimeyle genişletmem; yoksa sandalye de araya karışır. Sonra gerçek arama kayıtlarından sonuç bulunamayan aramaları düzenli inceleyip tabloyu büyütürüm."

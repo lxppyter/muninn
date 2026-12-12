@@ -21,7 +21,7 @@ export const metadata = {
 pg_basebackup sunucuya replikasyon bağlantısıyla bağlanır; bu yüzden kullanan rolün **REPLICATION** özelliği (21.2) ve pg_hba.conf'ta `replication` satırı (20.1) gerekir. Yedek alınırken sunucu çalışmaya ve yazmaya devam eder.
 
 - **-X stream:** yedek sürerken üretilen WAL'ı da ayrı bir bağlantıdan alıp yedeğin içine (`pg_wal/`) koyar. Böylece yedek tek başına tutarlı bir kümeye dönüştürülebilir; arşive ihtiyaç duymaz.
-- **-c fast:** yedeğin başında hemen bir checkpoint ister. Verilmezse pg_basebackup bir sonraki planlı checkpoint'i bekler; bu dakikalar sürebilir.
+- **-c fast:** yedeğin başında hemen bir checkpoint ister. Varsayılan `spread`'dir; doküman, fast verilmediğinde yedeğin başındaki checkpoint'in biraz zaman alabileceğini söyler.
 
 Kopyalama sırasında dosyalar değişmeye devam ettiği için yedekteki dosyalar kendi başına tutarsızdır. Onları tutarlı yapan, yedeğin başından sonuna kadarki WAL'dır. Yedeğin nereden başladığını `backup_label` söyler:
 
@@ -68,7 +68,7 @@ Bu, sessiz bozulmanın en erken yakalandığı yerlerden biridir: gece yedeği d
 <Tuzak>
 **Çalışan bir sunucunun veri dizinini `cp`, `rsync` ya da disk görüntüsüyle kopyalamak yedek değildir.** Kopyalama sürerken dosyalar değişir; ortaya çıkan kopya tutarsızdır ve çoğu zaman açılır gibi görünüp sessizce bozuk veri verir. Kopyayı tutarlı yapacak WAL'ı ve nereden başlanacağını bilmeyen bir kopyadan sunucu açmak, şansa güvenmektir. pg_basebackup (ya da onu kullanan pgBackRest, Barman gibi araçlar) bunu doğru yapar.
 
-Bir de: yedekten açılan bir sunucuda **`backup_label` dosyasını asla silme.** Bazı kılavuzlar "sunucu açılmazsa backup_label'ı sil" der. Silinirse PostgreSQL kurtarmaya yanlış checkpoint'ten başlar, gereken WAL'ı oynatmaz ve küme sessizce bozulur.
+Bir de: yedekten açılan bir sunucuda **`backup_label` dosyasını asla silme.** Doküman bu dosyanın yalnızca bilgi için olmadığını söyler: varlığı ve içeriği, kurtarmanın doğru çalışması için kritiktir.
 </Tuzak>
 
 ## Akılda kalsın

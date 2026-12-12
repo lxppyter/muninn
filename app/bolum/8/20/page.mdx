@@ -51,10 +51,22 @@ LSN'leri her zaman pg_lsn olarak karşılaştır ve farkı `-` operatörüyle ya
 - LSN'leri metin olarak değil, pg_lsn olarak karşılaştır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"İki LSN'nin farkı neyi gösterir?"**
+
+"LSN, WAL içindeki bir bayt konumudur. İki pg_lsn değeri birbirinden çıkarılınca sonuç aradaki bayt sayısıdır. Bir işlemden önce ve sonra pg_current_wal_lsn() kaydedilip farkı alınırsa o işlemin ürettiği WAL miktarı bulunur."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir replikanın ana sunucunun ne kadar gerisinde olduğunu nasıl ölçersin?"**
 
 "Ana sunucuda pg_stat_replication'a bakarım. pg_current_wal_lsn() - replay_lsn, replikanın uygulamadığı WAL'i bayt olarak verir; sent_lsn, write_lsn ve flush_lsn ile aynı hesap gecikmenin ağda mı, diskte mi, yoksa uygulamada mı olduğunu gösterir. Zaman cinsinden gecikme için aynı görünümdeki replay_lag kolonuna bakarım. Replikasyon slotlarında da restart_lsn ile güncel konumun farkı, o slot yüzünden tutulan WAL'i gösterir; bunu izlemek unutulmuş bir slotun diski doldurmasını önler."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ana sunucunun diski WAL dosyalarıyla doluyor. LSN'lerle nerede ararsın?"**
+
+"Önce pg_replication_slots'a bakarım: her slotun restart_lsn'i ile pg_current_wal_lsn() arasındaki fark, o slot yüzünden silinemeyen WAL miktarıdır. Aktif olmayan ve farkı büyüyen bir slot, unutulmuş bir replikaya ya da durmuş bir aboneye işaret eder. Sonra pg_stat_replication'da replikaların replay_lsn'inin ne kadar geride olduğuna bakarım. Karşılaştırmaları her zaman pg_lsn tipiyle yaparım; LSN'ler metin olarak karşılaştırılırsa karakter karakter karşılaştırma yanlış sonuç verir."
 </Mulakat>
 
 <Kaynak page="datatype-pg-lsn.html" label="8.20 pg_lsn Type" />

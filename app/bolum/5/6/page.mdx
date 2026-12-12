@@ -173,16 +173,22 @@ Boyut sorgusunda xmin ve cmin'in 4 bayt (32 bit) olduğunu görmüştük. Doküm
 - İşlem ve komut kimlikleri 32 bit: işlem numaraları başa dönebilir, xid ve cid sıralanamaz.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir uygulama satırları ctid ile güncelliyor. Bunda bir sorun görür müsün?"**
 
 "Görürüm. ctid satırın fiziksel adresi; satır her güncellendiğinde yeni bir sürüm başka bir yere yazıldığı için değişir. VACUUM FULL, CLUSTER ya da REPACK gibi tabloyu yeniden yazan işlemler de bütün adresleri değiştirir. Daha kötüsü, eski adres boş kalmayabilir: orada artık başka bir satır olabilir ve sorgu hata vermeden yanlış satırı günceller. ctid'i yalnızca aynı işlemin içinde, satır değişmeden önce kullanmak güvenli. Kalıcı kimlik için birincil anahtar kullanılmalı."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir satırı güncellediğinde PostgreSQL diskte ne yapar?"**
 
 "Satırı yerinde değiştirmez. Yeni değerlerle bir satır sürümü yazar; yeni sürümün xmin'i güncelleyen işlemin numarasıdır. Eski sürüm yerinde kalır, xmax'ına aynı işlem numarası yazılır ve yeni sürümü gösterir. Böylece o anda çalışan eski işlemler satırın kendi zamanlarındaki hâlini görmeye devam eder. Kimsenin artık göremediği eski sürümleri daha sonra VACUUM temizler. Bu yüzden çok güncellenen tablolar şişebilir ve düzenli bakım ister."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir betik 'xmax sıfır değilse satır silinmiştir' diyerek satırları temizliyor. Ne dersin?"**
+
+"Bu varsayım yanlış. Görünen bir satırda xmax sıfırdan farklı olabilir: silen işlem henüz bitmemiş olabilir, silme geri alınmış olabilir ya da satır SELECT ... FOR UPDATE gibi bir komutla kilitlenmiş olabilir. Bir sürümün görünür olup olmadığına PostgreSQL xmax'taki işlemin durumuna bakarak karar verir. Silinmiş sürümleri temizlemek VACUUM'un işidir. Betik bir iş kuralına göre satır siliyorsa, bunu sistem kolonlarına değil tablonun kendi kolonlarına, örneğin bir durum ya da zaman damgasına dayandırırım."
 </Mulakat>
 
 <Kaynak page="ddl-system-columns.html" label="5.6 System Columns" />

@@ -112,9 +112,9 @@ Aşağıda kendin dene. Bir ad yaz, istersen çift tırnak içine al, katalogda 
 
 ### Senaryonun cevabı: pgAdmin tuzağı
 
-pgAdmin'de tablo oluştururken ad kutusuna `Urunler` yazarsan pgAdmin arka planda şunu çalıştırır:
+pgAdmin'de tablo oluştururken ad kutusuna `Urunler` yazarsan pgAdmin büyük harfi korumak için adı çift tırnak içinde gönderir. Arka planda çalışan komut şuna denk gelir:
 
-<Sql id="4.1/pgadmin-tuzagi-kur" title="pgAdmin'in arka planda yaptığı" />
+<Sql id="4.1/pgadmin-tuzagi-kur" title="pgAdmin'in gönderdiğine denk gelen komut" />
 
 Ad çift tırnak içinde gönderildi. Defterde **Urunler** (büyük U ile) yazıyor. Sen ise tırnaksız yazıyorsun:
 
@@ -147,7 +147,7 @@ Ad içinde Türkçe karakter kullanacaksan **baştan küçük harfle** yaz: `şe
 </Tuzak>
 
 <Derin title="Neden yalnızca A–Z?">
-Doküman bu davranışı tırnaksız adlarda büyük harfi küçültmek olarak tanımlar. Çok baytlı karakter kodlamalarında (UTF-8 gibi) PostgreSQL yalnızca ASCII harflerini küçültür, çünkü İ gibi bir harfin küçüğü dile göre değişir: Türkçede `i`, İngilizcede başka bir şey. Lexer dile bağlı bir karar vermek istemez. Bu örnekteki veritabanı UTF-8 kodlamasıyla oluşturuldu.
+Doküman yalnızca tırnaksız adların küçük harfe çevrildiğini söyler; ASCII dışındaki harflere ne olacağından söz etmez. Yukarıdaki sonucu örneğimiz gösteriyor: UTF-8 kodlamasıyla oluşturulmuş bu veritabanında E, H, R küçüldü; Ş ve İ olduğu gibi kaldı. Bu yüzden Türkçe harfli adlarda neyin küçüleceğine güvenmek yerine adları baştan küçük harfle yaz.
 </Derin>
 
 ### Ayrılmış kelimeler: kolonun adı "order" olabilir mi?
@@ -185,7 +185,7 @@ Aşağıdaki çubukta her harfin kaç bayt tuttuğunu görebilirsin. Sarı kutul
 <ByteMeter />
 
 <Derin title="63 nereden geliyor?">
-Sınır `NAMEDATALEN` adlı bir derleme sabitinden gelir. Varsayılan değeri 64'tür; bir bayt sonlandırıcı için ayrılır, geriye 63 kalır. Değiştirmek için PostgreSQL'i kaynak koddan yeniden derlemek gerekir. Pratikte kimse değiştirmez.
+Doküman şöyle anlatır: sistem bir addan en fazla `NAMEDATALEN`-1 bayt kullanır. `NAMEDATALEN` varsayılan olarak 64 olduğu için ad sınırı 63 bayttır. Bu sınır sorun olursa `src/include/pg_config_manual.h` dosyasındaki `NAMEDATALEN` sabiti değiştirilerek yükseltilebilir; yani PostgreSQL'i kaynak koddan yeniden derlemek gerekir.
 </Derin>
 
 ### Unicode kaçışlı adlar
@@ -270,10 +270,10 @@ Tırnaktan önce `E` (ya da `e`) koyarsan ters bölü (`\`) özel anlam kazanır
 | `\uxxxx`, `\Uxxxxxxxx` | onaltılık Unicode karakter |
 
 <Derin title="standard_conforming_strings">
-Eskiden PostgreSQL ters bölüyü **her** metinde özel sayardı. PostgreSQL 9.1'den beri `standard_conforming_strings` ayarı varsayılan olarak `on`; yani ters bölü yalnızca `E'...'` içinde özeldir. Çok eski bir uygulamanın kodunu okursan bu farkı hatırla.
+Eskiden bir ayara bağlı olarak PostgreSQL ters bölüyü sıradan metinlerde de özel sayabiliyordu. Doküman, PostgreSQL 19'dan itibaren `standard_conforming_strings` ayarının **her zaman** `on` olduğunu ve `off` yapılamadığını söyler: sıradan metinlerde ters bölü sıradan bir karakterdir; kaçış istiyorsan `E'...'` yazarsın. Ayar, uygulamalar okuyabilsin diye hâlâ duruyor. Sürüm notları bir uyarı da ekler: PostgreSQL 19 öncesindeki bir `pg_dump` ile, bu ayar `off` iken alınmış dump'lar PostgreSQL 19'a düzgün yüklenmez.
 </Derin>
 
-#### U&'...' — Unicode kaçış
+#### U&'...' — UNICODE kaçış
 
 Adlardaki `U&` gibi, metinlerde de çalışır. Kaçış karakterini `UESCAPE` ile değiştirebilirsin:
 
@@ -303,11 +303,11 @@ Sayılar tırnaksız yazılır. Ondalık nokta ve üs (`e`) isteğe bağlıdır:
 
 <Sql id="4.1/sayi-bicimleri" title="Sayı yazım biçimleri" caption="4. ve .001 de geçerli. 5e2 = 5 × 10² = 500." />
 
-PostgreSQL 16'dan beri onluk dışındaki tabanlar ve basamak ayırıcı olarak **alt çizgi** de kullanılabiliyor:
+Tam sayılar onluk dışındaki tabanlarda da yazılabilir (`0x` onaltılık, `0o` sekizlik, `0b` ikilik) ve rakamlar **alt çizgiyle** gruplanabilir:
 
 <Sql id="4.1/sayi-tabanlari" title="Tabanlar ve alt çizgi" />
 
-Alt çizgi yalnızca **iki rakamın arasında** ve **tek** olabilir:
+Doküman kuralı şöyle koyar: alt çizgi yalnızca **iki rakamın arasında** olabilir; sayının başında ya da sonunda, ondalık noktanın ya da üs işaretinin hemen yanında olamaz ve art arda iki alt çizgi yazılamaz:
 
 <Sql id="4.1/alt-cizgi-hata" title="Çift alt çizgi" />
 
@@ -441,7 +441,7 @@ NOT'u sayıya zorla uygulamaya çalışırsan PostgreSQL itiraz eder, çünkü N
 <Sql id="4.1/oncelik-not-hata" title="(NOT 1) = 2" />
 
 <Ozet>
-Önceliğinden emin olmadığın her yerde **parantez kullan**. Parantez hem hatayı önler hem de kodu okuyan bir sonraki kişiye (altı ay sonraki sana) niyetini söyler. Parantezin hiçbir performans maliyeti yok.
+Önceliğinden emin olmadığın her yerde **parantez kullan**. Parantez hem hatayı önler hem de kodu okuyan bir sonraki kişiye (altı ay sonraki sana) niyetini söyler.
 </Ozet>
 
 <Derin title="Şemaya bağlı operatör">
@@ -465,17 +465,24 @@ Operatörler de tablolar gibi bir şemaya aittir. Bir operatörü şemasıyla bi
 - Emin değilsen **parantez**.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"PostgreSQL'de tablo adları büyük-küçük harfe duyarlı mı?"**
 
 "Tırnaksız yazılırsa hayır: PostgreSQL tırnaksız adları küçük harfe çevirerek saklar, o yüzden `Musteri`, `MUSTERI` ve `musteri` aynı tabloyu gösterir. Ama ad çift tırnakla oluşturulduysa, örneğin pgAdmin üzerinden `"Musteri"` olarak, artık duyarlıdır ve her sorguda aynı şekilde tırnakla yazılması gerekir. Bu yüzden adları her zaman küçük harf ve alt çizgiyle yazmayı tercih ederim. Bir de UTF-8 veritabanında bu küçültme yalnızca ASCII harflerine uygulanır; Türkçe büyük harfler olduğu gibi kalır."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir sorguda iki tam sayıyı böldüğünde neden yanlış sonuç alırsın?"**
 
 "PostgreSQL ondalık noktası olmayan bir sayı sabitine integer tipi verir ve integer / integer işleminin sonucu da integer olur; ondalık kısım atılır. 7 / 2 = 3 döner. Taraflardan birini numeric'e çevirirsem, örneğin `7::numeric / 2`, doğru sonucu alırım."
 </Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemi PostgreSQL 19'a taşıyorsun. Eski sürümden alınmış dump'larla ve metin sabitleriyle ilgili neye dikkat edersin?"**
+
+"PostgreSQL 19'da standard_conforming_strings her zaman on ve off yapılamıyor; sıradan metinlerde ters bölü artık hiçbir koşulda kaçış karakteri değil. Sürüm notlarına göre PostgreSQL 19 öncesindeki bir pg_dump ile, bu ayar off iken alınmış dump'lar PostgreSQL 19'a düzgün yüklenmez. Bu yüzden önce eski sunucuda ayarın değerine bakarım. Taşımada mümkünse yeni sürümün pg_dump'ını kullanırım; ters bölüyü kaçış olarak kullanan uygulama sorgularını da E'...' yazımına çeviririm. Taşımayı önce bir test kopyasında yapıp metin verisini karşılaştırırım."
+</Mulakat>
+
 
 <Kaynak page="sql-syntax-lexical.html" label="4.1 Lexical Structure" />
 

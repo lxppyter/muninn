@@ -149,6 +149,7 @@ function Command({
                 <button
                   type="button"
                   data-note
+                  data-pagefind-ignore
                   onMouseEnter={(e) => onHover(e.currentTarget)}
                   onMouseLeave={onLeave}
                   onClick={(e) => onPin(e.currentTarget)}
@@ -166,6 +167,7 @@ function Command({
               <button
                 type="button"
                 data-copy
+                data-pagefind-ignore
                 onClick={() => {
                   navigator.clipboard.writeText(item.text);
                   setDone(true);

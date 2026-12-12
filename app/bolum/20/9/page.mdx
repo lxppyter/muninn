@@ -5,11 +5,11 @@ export const metadata = {
 
 <Baslik
   id="20.9"
-  lead="Peer yönteminde şifre yoktur. Sunucu, yerel soketin öbür ucundaki sürecin hangi işletim sistemi kullanıcısıyla çalıştığını çekirdeğe sorar. O ad, bağlanılmak istenen rolün adıyla aynıysa içeri alır. Kimliği işletim sistemi kanıtlar; sunucuya giriş yapabilen, veritabanına da kendi adıyla girer."
+  lead="Peer yönteminde parola yoktur. Sunucu, yerel soketin öbür ucundaki sürecin hangi işletim sistemi kullanıcısıyla çalıştığını çekirdeğe sorar. O ad, bağlanılmak istenen rolün adıyla aynıysa içeri alır. Kimliği işletim sistemi kanıtlar; sunucuya giriş yapabilen, veritabanına da kendi adıyla girer."
 />
 
 <Senaryo>
-**Hızlı Kargo**'nun gece çalışan dağıtım betikleri `deploy` kullanıcısıyla çalışıyor. Ekip, betiklerin içinde şifre tutmak istemiyor. Peer bunun için uygun, ama bir gün betiklerden biri `-h 127.0.0.1` ile bağlanmaya başlıyor ve düşüyor.
+**Hızlı Kargo**'nun gece çalışan dağıtım betikleri `deploy` kullanıcısıyla çalışıyor. Ekip, betiklerin içinde parola tutmak istemiyor. Peer bunun için uygun, ama bir gün betiklerden biri `-h 127.0.0.1` ile bağlanmaya başlıyor ve düşüyor.
 </Senaryo>
 
 ## Kurulum
@@ -54,14 +54,14 @@ TCP'de karşı tarafın işletim sistemi kullanıcısını sunucu güvenle öğr
 
 ## Diğer ayrıntılar
 
-- `initdb --auth-local=peer`, yerel bağlantılar için peer'i baştan kurar. Birçok Linux paketi de postgres kullanıcısını böyle kurar; `sudo -u postgres psql` bu yüzden şifresiz çalışır.
-- Peer'e benzeyen **ident** yöntemi TCP'de çalışır ama karşı makinedeki bir ident sunucusuna güvenir; bugün neredeyse hiç kullanılmaz.
+- `initdb --auth-local=peer`, yerel bağlantılar için peer'i baştan kurar. Birçok Linux paketi de postgres kullanıcısını böyle kurar; `sudo -u postgres psql` bu yüzden parolasız çalışır.
+- Peer'e benzeyen **ident** yöntemi TCP'de çalışır ama karşı makinedeki bir ident sunucusuna güvenir; doküman bu yüzden yalnızca istemci makinelerin sıkı denetlendiği kapalı ağlarda uygun olduğunu söyler.
 - Peer, işletim sistemi hesabı kadar güvenlidir: sunucuda deploy olabilen herkes veritabanına da deploy olarak girer. sudo yetkilerini buna göre düşün.
 
 ## Akılda kalsın
 
 <Ozet>
-- Peer, yerel soketteki sürecin işletim sistemi kullanıcısını çekirdekten alır ve rol adıyla karşılaştırır; şifre yoktur.
+- Peer, yerel soketteki sürecin işletim sistemi kullanıcısını çekirdekten alır ve rol adıyla karşılaştırır; parola yoktur.
 - Peer yalnızca `local` satırlarında çalışır. `-h 127.0.0.1`, `-h localhost` ya da `PGHOST` bağlantıyı TCP'ye taşır ve peer devre dışı kalır.
 - host satırına peer yazmak hatadır; pg_hba.conf yeniden yüklenmez, `pg_hba_file_rules.error` sebebi gösterir.
 - "Peer authentication failed" adların tutmadığını söyler; hangi adın geldiği log'daki "provided user name ... authenticated user name" satırındadır.
@@ -71,7 +71,7 @@ TCP'de karşı tarafın işletim sistemi kullanıcısını sunucu güvenle öğr
 <Mulakat seviye="junior">
 **"Peer doğrulama nasıl çalışır?"**
 
-"Yalnızca yerel Unix soketinden gelen bağlantılarda çalışır. Sunucu, soketin öbür ucundaki sürecin hangi işletim sistemi kullanıcısıyla çalıştığını çekirdekten öğrenir ve bu adı bağlanılmak istenen rolün adıyla karşılaştırır; aynıysa şifre sormadan içeri alır. Adlar farklıysa pg_ident.conf'ta bir eşleme gerekir. `sudo -u postgres psql` komutunun şifresiz çalışması da bundandır. Oturumda system_user, kimliğin peer ile geldiğini gösterir."
+"Yalnızca yerel Unix soketinden gelen bağlantılarda çalışır. Sunucu, soketin öbür ucundaki sürecin hangi işletim sistemi kullanıcısıyla çalıştığını çekirdekten öğrenir ve bu adı bağlanılmak istenen rolün adıyla karşılaştırır; aynıysa parola sormadan içeri alır. Adlar farklıysa pg_ident.conf'ta bir eşleme gerekir. `sudo -u postgres psql` komutunun parolasız çalışması da bundandır. Oturumda system_user, kimliğin peer ile geldiğini gösterir."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -81,9 +81,9 @@ TCP'de karşı tarafın işletim sistemi kullanıcısını sunucu güvenle öğr
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"Aynı makinede çalışan servislerin veritabanına şifresiz girmesini istiyoruz. Peer'i nasıl tasarlarsın, riskleri neler?"**
+**"Aynı makinede çalışan servislerin veritabanına parolasız girmesini istiyoruz. Peer'i nasıl tasarlarsın, riskleri neler?"**
 
-"Her servis kendi işletim sistemi kullanıcısıyla çalışır ve ya aynı adlı bir role ya da pg_ident.conf'taki açık bir eşlemeyle kendi rolüne girer; ortak bir hesap kullanmam. pg_hba.conf'ta bu servisler için local peer satırları, en üstte postgres için ayrı bir satır olur; TCP'den gelen her şey şifre ya da sertifika ister. Böylece veritabanında servis şifresi tutulmaz, sızacak bir sır kalmaz. Risk, güvenin işletim sistemine taşınmasıdır: sunucuda o kullanıcı olabilen herkes, sudo ile de olsa, veritabanına o rolle girer; bu yüzden sudo kurallarını ve kabuk erişimini veritabanı yetkisi gibi denetlerim. Konteynerlerde soket paylaşılıyorsa kullanıcı kimliklerinin ana makinede neye karşılık geldiğini kontrol ederim. log_connections açık olur; system_user ve log, her oturumun hangi işletim sistemi kullanıcısından geldiğini gösterir."
+"Her servis kendi işletim sistemi kullanıcısıyla çalışır ve ya aynı adlı bir role ya da pg_ident.conf'taki açık bir eşlemeyle kendi rolüne girer; ortak bir hesap kullanmam. pg_hba.conf'ta bu servisler için local peer satırları, en üstte postgres için ayrı bir satır olur; TCP'den gelen her şey parola ya da sertifika ister. Böylece veritabanında servis parolası tutulmaz, sızacak bir sır kalmaz. Risk, güvenin işletim sistemine taşınmasıdır: sunucuda o kullanıcı olabilen herkes, sudo ile de olsa, veritabanına o rolle girer; bu yüzden sudo kurallarını ve kabuk erişimini veritabanı yetkisi gibi denetlerim. Konteynerlerde soket paylaşılıyorsa kullanıcı kimliklerinin ana makinede neye karşılık geldiğini kontrol ederim. log_connections açık olur; system_user ve log, her oturumun hangi işletim sistemi kullanıcısından geldiğini gösterir."
 </Mulakat>
 
 <Kaynak page="auth-peer.html" label="20.9 Peer Authentication" />

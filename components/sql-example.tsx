@@ -211,7 +211,7 @@ export function Sql({
             <span>
               <span className="text-signal">●</span> Sorgu
               {title && <span className="ml-2 tracking-normal normal-case text-[12px] text-pale">{title}</span>}
-              {steps && <span className="ml-2 rounded border border-rule px-1.5 py-0.5 text-[9.5px] text-pale">tek tek çalıştırıldı</span>}
+              {steps && <span data-pagefind-ignore className="ml-2 rounded border border-rule px-1.5 py-0.5 text-[9.5px] text-pale">tek tek çalıştırıldı</span>}
             </span>
             <CopyButton text={ex.sql} />
           </div>
@@ -220,7 +220,7 @@ export function Sql({
       )}
 
       <div className="bg-code px-4 py-3">
-        <div className="mb-2 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
+        <div data-pagefind-ignore className="mb-2 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
           <span className={markColor}>{mark}</span>
           PostgreSQL {PG_VERSION} çıktısı
         </div>

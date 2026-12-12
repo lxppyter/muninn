@@ -48,10 +48,22 @@ Var olmayan bir ad çevrilmek istenirse hata verir. Bu, yazım hatalarını erke
 - OID'leri kalıcı olarak saklama; dump/restore sonrası değişir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"'gonderi'::regclass ne döndürür?"**
+
+"gonderi tablosunun OID'sini döndürür, ama ekranda ad olarak gösterir. pg_class içinde tabloyu aramakla aynı işi yapar. Tablo yoksa hata verir; bu yazım hatalarını erken yakalar."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"pg_locks'ta relation kolonu bir sayı. Hangi tablonun kilitli olduğunu nasıl görürsün?"**
 
 "relation kolonu tablonun OID'sidir; relation::regclass yazınca tablo adı, gerekiyorsa şemasıyla birlikte görünür. Tersine, belirli bir tabloyu ararken WHERE relation = 'gonderi'::regclass yazarım; bu pg_class ile birleştirmekten kısadır ve ad yanlışsa hemen hata verir. Aynı yöntemi pg_stat_user_tables, pg_index gibi OID taşıyan bütün kataloglarda kullanırım. Fonksiyonlar için regprocedure, roller için regrole aynı işi görür."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir izleme aracı tabloları OID'leriyle kendi tablosunda saklıyor. Yedekten geri dönünce raporlar bozuldu. Neden?"**
+
+"OID'ler sunucunun iç numaralarıdır. Dump alınıp başka bir sunucuya ya da yeniden yüklendiğinde nesneler yeni OID'ler alır; saklanan eski numaralar artık hiçbir şeyi göstermez ya da başka bir nesneyi gösterir. İzleme verisinde tabloları şema ve adıyla saklarım; OID'leri yalnızca sorgu içinde kataloglarla birleştirirken kullanırım. ::regclass çevirisinin search_path'e bağlı olduğunu da bilir, adı şemasıyla birlikte yazarım."
 </Mulakat>
 
 <Kaynak page="datatype-oid.html" label="8.19 Object Identifier Types" />

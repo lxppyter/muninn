@@ -66,7 +66,7 @@ Göç betiği hatayı yakalar ve birkaç saniye sonra tekrar dener. Üretimde he
 
 UPDATE ve DELETE değiştirdikleri satırları otomatik olarak kilitler. `SELECT … FOR UPDATE`, satırları **okurken** kilitler: "Bu satırları ben değiştireceğim, işlemim bitene kadar kimse dokunmasın." 13.2'deki kayıp güncelleme sorununun çözümlerinden biridir.
 
-Satır kilitleri tabloda değil, satırın kendisinde saklanır; bu yüzden milyonlarca satır kilitlemek bellek tüketmez. Daha hafif modlar da vardır: FOR NO KEY UPDATE (UPDATE'in birincil anahtarı değiştirmediğinde aldığı), FOR SHARE ve FOR KEY SHARE (yabancı anahtar kontrollerinin aldığı).
+Satır kilitleri tabloda değil, satırın kendisinde saklanır; bu yüzden milyonlarca satır kilitlemek bellek tüketmez. Daha hafif modlar da vardır: FOR NO KEY UPDATE (anahtar olarak kullanılabilen kolonları değiştirmeyen UPDATE'in aldığı), FOR SHARE ve FOR KEY SHARE.
 
 ### İş kuyruğu: SKIP LOCKED
 
@@ -112,7 +112,19 @@ Dokümanın 13.6 bölümündeki en önemli uyarı: TRUNCATE ve tabloyu yeniden y
 - Kilit beklemesi sorgunun yavaşlığı değildir: EXPLAIN'de görünmez, pg_stat_activity'de `wait_event_type = 'Lock'` olarak görünür.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"SELECT ... FOR UPDATE ne yapar?"**
+
+"Okuduğu satırları kilitler: bu işlem bitene kadar başka işlemler o satırları değiştiremez ya da FOR UPDATE ile kilitleyemez, beklerler. Önce okuyup sonra güncelleyen kodda kayıp güncellemeyi önlemenin yollarından biridir. Düz okumalar ise beklemez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir iş kuyruğunda işçiler aynı işi alıp birbirini bekliyor. Nasıl düzeltirsin?"**
+
+"Sıradaki işi SELECT ... FOR UPDATE SKIP LOCKED ile alırım. Düz FOR UPDATE'te ikinci işçi birincinin kilitlediği satırı bekler; SKIP LOCKED kilitli satırları atlar ve bir sonraki boş işi verir. Böylece işçiler sıraya girmez ve aynı iş iki kez alınmaz. Beklemek yerine hemen hata istenen yerlerde NOWAIT kullanılır."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Üretimde bir ALTER TABLE ADD COLUMN çalıştırdın; birkaç saniye içinde uygulamada zaman aşımı hataları başladı ve bağlantı havuzu doldu. Ne oldu, ne yaparsın?"**
 
 "ADD COLUMN normalde milisaniyeler süren bir işlem, ama ACCESS EXCLUSIVE kilit ister. Tabloda o anda açık bir işlem, örneğin uzun bir rapor ya da idle in transaction bir oturum, ACCESS SHARE tutuyorsa ALTER TABLE onu bekler. Bekleyen ACCESS EXCLUSIVE isteği kuyrukta öne geçtiği için o tabloya gelen bütün yeni sorgular da onun arkasında bekler; bağlantılar birikir ve havuz dolar. Hemen yapacağım şey ALTER TABLE'ı iptal etmek: pg_cancel_backend ile ya da oturumu kapatarak. Böylece kuyruk açılır. Sonra pg_blocking_pids ile engelleyen oturumu bulur, gerekiyorsa onu sonlandırırım. Değişikliği tekrar yaparken SET lock_timeout = '2s' ile çalıştırır, başarısız olursa kısa aralıklarla yeniden denerim. Uzun süreli olarak idle_in_transaction_session_timeout ve statement_timeout ayarlarıyla açık kalan işlemleri sınırlarım ve şema değişikliklerini trafiğin az olduğu zamanlara planlarım."

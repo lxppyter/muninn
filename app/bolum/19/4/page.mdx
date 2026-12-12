@@ -64,9 +64,9 @@ work_mem 64 MB, ama tek sorgu yaklaşık **92 MB** kullandı:
 
 aynı anda çalışan sorgu sayısı × sorgu başına bellek kullanan düğüm sayısı × work_mem (hash'lerde × 2)
 
-100 bağlantıda, her biri üç düğümlü bir sorgu çalıştırırsa 1 GB'lık work_mem yüzlerce GB istemek demektir. Bellek bittiğinde Linux, en çok bellek kullanan süreci öldürür (OOM killer). Ölen bir PostgreSQL süreci olduğunda sunucu, paylaşılan belleğin bozulmuş olabileceğini varsayıp **bütün bağlantıları keser ve kurtarma yapar**: bir raporun belleği bütün sistemi durdurur.
+100 bağlantıda, her biri üç düğümlü bir sorgu çalıştırırsa 1 GB'lık work_mem yüzlerce GB istemek demektir. Doküman, bellek bittiğinde Linux çekirdeğinin (OOM killer) postmaster dahil bir PostgreSQL sürecini sonlandırabileceğini söyler (18.4). Ölen bir PostgreSQL süreci olduğunda sunucu, paylaşılan belleğin bozulmuş olabileceğini varsayıp **bütün bağlantıları keser ve kurtarma yapar**: bir raporun belleği bütün sistemi durdurur.
 
-Doğrusu: sunucu genelinde work_mem'i düşük tut (birkaç MB ile birkaç on MB arası). Büyük belleği yalnızca ihtiyacı olan yere ver:
+Doğrusu: sunucu genelinde work_mem'i düşük tut (varsayılan 4 MB). Büyük belleği yalnızca ihtiyacı olan yere ver:
 
 - tek bir ağır sorgu için `SET LOCAL work_mem` (19.1),
 - rapor rolü için `ALTER ROLE rapor SET work_mem = '256MB'`.
@@ -89,8 +89,8 @@ Sunucu genelinde makul bir sınır (örneğin geçici dosyaların bulunduğu dis
 
 ## G/Ç
 
-- **io_method** (worker): PostgreSQL 18'den beri okumalar arka planda, eşzamansız yapılabilir. `worker`, bu işi io worker süreçleriyle yapar (18.3'te gördük); Linux'ta `io_uring` de seçilebilir.
-- **effective_io_concurrency** (16): aynı anda kaç okuma isteğinin yolda olabileceği. SSD'ler ve ağ depolaması çok sayıda eşzamanlı isteği iyi karşılar.
+- **io_method** (worker): doküman deyişiyle eşzamansız G/Ç'nin nasıl yapılacağını seçer; değerleri `worker`, `io_uring` ve `sync`. `worker`, bu işi io worker süreçleriyle yapar (18.3'te gördük); Linux'ta `io_uring` de seçilebilir.
+- **effective_io_concurrency** (16): aynı anda kaç okuma isteğinin yolda olabileceği. Doküman, yüksek değerlerin en çok gecikmesi yüksek depolamada ve IOPS'u yüksek cihazlarda etkili olduğunu, gereksiz yüksek değerlerin ise bütün sorguların G/Ç gecikmesini artırabileceğini söyler.
 
 ## Akılda kalsın
 
@@ -118,7 +118,7 @@ Sunucu genelinde makul bir sınır (örneğin geçici dosyaların bulunduğu dis
 <Mulakat seviye="senior">
 **"64 GB belleği olan, yalnızca PostgreSQL çalışan bir sunucuda bellek ayarlarını nasıl belirlersin?"**
 
-"shared_buffers'ı belleğin dörtte biri civarında, 16 GB ile başlatırım; bu boyutta işletim sisteminde büyük sayfaları ayırıp huge_pages'ı on yaparım ki kullanılmadığında sunucu sessizce devam etmesin. Kalan belleğin büyük kısmı işletim sisteminin dosya önbelleğine kalır; effective_cache_size'ı buna göre, belleğin yüzde 60-75'i civarında veririm, o yalnızca planlayıcıya bir bilgidir. work_mem için en kötü durumu hesaplarım: bağlantı havuzunun gerçek aktif bağlantı sayısı çarpı sorgu başına birkaç düğüm, hash'lerde iki katı, paralel işçiler de dahil. Bu hesapla sunucu genelinde work_mem'i düşük tutar, raporlara ayrı rolle daha yüksek değer veririm. maintenance_work_mem'i 1-2 GB yapar, autovacuum_work_mem'i ayrıca daha küçük verip autovacuum işçi sayısıyla çarpımını kontrol ederim. temp_file_limit ile kontrolden çıkan sorgulara sınır koyarım. Sonra log_temp_files ve pg_stat_statements ile hangi sorguların diske taştığını izler, değerleri ölçerek ayarlarım; ilk değerler bir başlangıçtır, son söz yük altındaki ölçümündür."
+"shared_buffers'ı belleğin dörtte biri civarında, 16 GB ile başlatırım; bu boyutta işletim sisteminde büyük sayfaları ayırıp huge_pages'ı on yaparım ki kullanılmadığında sunucu sessizce devam etmesin. Kalan belleğin büyük kısmı işletim sisteminin dosya önbelleğine kalır; effective_cache_size'ı shared_buffers ile işletim sisteminin dosya önbelleğine kalan belleği birlikte düşünerek veririm, o yalnızca planlayıcıya bir bilgidir. work_mem için en kötü durumu hesaplarım: bağlantı havuzunun gerçek aktif bağlantı sayısı çarpı sorgu başına birkaç düğüm, hash'lerde iki katı, paralel işçiler de dahil. Bu hesapla sunucu genelinde work_mem'i düşük tutar, raporlara ayrı rolle daha yüksek değer veririm. maintenance_work_mem'i work_mem'den çok daha büyük verir, autovacuum_work_mem'i ayrıca daha küçük verip autovacuum işçi sayısıyla çarpımını kontrol ederim. temp_file_limit ile kontrolden çıkan sorgulara sınır koyarım. Sonra log_temp_files ve pg_stat_statements ile hangi sorguların diske taştığını izler, değerleri ölçerek ayarlarım; ilk değerler bir başlangıçtır, son söz yük altındaki ölçümündür."
 </Mulakat>
 
 <Kaynak page="runtime-config-resource.html" label="19.4 Resource Consumption" />

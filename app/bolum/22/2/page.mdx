@@ -52,14 +52,18 @@ Aynı beş ad, iki veritabanında:
 
 <Komut id="22.2/siralama" title="ORDER BY ad" caption="C.UTF-8'de Ç ve İ, Z'den sonra; tr-TR'de alfabedeki yerlerinde: I'dan sonra İ." />
 
-Veritabanının varsayılan sıralaması sonradan değiştirilemez. Değiştirmek, veritabanını yeni ayarla oluşturup verileri taşımak demektir. Bir kolonda farklı bir sıralama gerekiyorsa `COLLATE` ile kolon ya da sorgu düzeyinde de verilebilir (23).
+<Tuzak>
+**Yerel ayarı veritabanını oluştururken doğru seç; sonradan değiştirilemez.** Veritabanının varsayılan sıralaması oluşturulurken belirlenir. Yanlış seçildiyse çözüm, veritabanını doğru ayarla yeniden oluşturup verileri taşımaktır. Şablondan farklı bir sağlayıcı ya da sıralama istiyorsan `TEMPLATE template0` ver; template1'den kopyalamak yukarıdaki gibi reddedilir.
+</Tuzak>
+
+Bir kolonda farklı bir sıralama gerekiyorsa `COLLATE` ile kolon ya da sorgu düzeyinde de verilebilir (23).
 
 ## STRATEGY
 
-PostgreSQL 15'ten beri kopyalamanın iki yolu var:
+Kopyalamanın iki yolu var:
 
-- **`wal_log`** (varsayılan): şablon blok blok okunup WAL'a yazılarak kopyalanır. Şablon küçükse (template1 gibi) hızlıdır ve sunucuyu etkilemez.
-- **`file_copy`**: dosyalar doğrudan kopyalanır, ama öncesinde ve sonrasında bir **checkpoint** zorlanır. Şablon çok büyükse daha hızlı olabilir; yoğun bir sunucuda zorlanan checkpoint ani bir yazma yükü getirir (19.5).
+- **`wal_log`** (varsayılan): şablon blok blok okunup WAL'a yazılarak kopyalanır. Doküman, şablon küçükken (template1 gibi) en verimli yolun bu olduğunu, bu yüzden varsayılan olduğunu söyler.
+- **`file_copy`**: dosyalar doğrudan kopyalanır, ama öncesinde ve sonrasında bir **checkpoint** zorlanır. Doküman, bunun özellikle şablon büyükse WAL hacmini büyük ölçüde azalttığını, ama zorlanan checkpoint'lerin bazı durumlarda sistemin genel performansını belirgin biçimde düşürebileceğini söyler (19.5).
 
 <Komut id="22.2/strateji" title="STRATEGY file_copy" caption="Log'da zorlanan checkpoint görünüyor." />
 

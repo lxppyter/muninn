@@ -120,10 +120,22 @@ Ders: bir yapılandırmayı seçmeden önce **kendi verinin gerçek kelimeleriyl
 - `<->` kelime sırası arar; kalıp ifadeler ("tüy dökülmesi") için kullan.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"tsvector ile tsquery nedir? Hangi operatörle karşılaştırılır?"**
+
+"tsvector, bir metnin sözcüklere ayrılmış, sadeleştirilmiş hâlidir; her sözcük bir kez ve metindeki konumlarıyla saklanır. tsquery, aranan kelimelerin aynı şekilde sadeleştirilmiş hâlidir. İkisi @@ operatörüyle karşılaştırılır: belge sorguya uyuyorsa true döner."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir ürün açıklamaları tablosunda WHERE description ILIKE '%kelime%' ile arama yapılıyor ve tablo büyüdükçe yavaşlıyor. Ne önerirsin?"**
 
 "İki sorun var: hız ve doğruluk. ILIKE '%…%' normal B-tree indeksini kullanamaz, her aramada bütün tablo okunur; ayrıca harf dizisi aradığı için başka kelimelerin içindeki eşleşmeleri de getirir. Kullanıcı gerçekten kelime arıyorsa tam metin aramaya geçerim: açıklamadan bir tsvector üretip üzerine GIN indeksi kurarım (12.2) ve arama kutusundan gelen metni websearch_to_tsquery ile çeviririm. Böylece sonuçları alaka düzeyine göre de sıralayabilirim (12.3). Yapılandırmayı verinin diline göre seçer, gerçek kelimelerle test ederim; Türkçe içerik için simple ile önek araması çoğu zaman daha öngörülebilir. Kullanıcı kelime değil bir kelimenin parçasını ya da yazım hatalı hâlini arıyorsa, örneğin ürün kodları, tam metin arama yerine pg_trgm eklentisiyle trigram GIN indeksi daha uygundur."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Türkçe içerikli bir sitede tam metin arama kuracaksın. Hangi yapılandırmayı seçersin?"**
+
+"Seçmeden önce kendi verimdeki gerçek kelimelerle denerim. turkish yapılandırmasının kök bulucusu kurallarla keser ve bazen aynı kelimenin farklı hâllerini farklı köklere indirir; örnekte 'aşı' ile 'aşılar' eşleşmedi. Bu yüzden Türkçe metinde çoğu zaman simple ile önek araması (aşı:*) daha öngörülebilir sonuç verir. Hangisini seçersem seçeyim, belge ve sorguyu aynı yapılandırmayla üretir, yapılandırmayı her yerde açıkça yazarım; default_text_search_config'e güvenmem."
 </Mulakat>
 
 <Kaynak page="textsearch-intro.html" label="12.1 Introduction" />

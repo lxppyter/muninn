@@ -85,10 +85,22 @@ Buradaki ortalama son 3 **satıra** bakar. Hiç harcama olmayan günler varsa (s
 - Hareketli ortalama: `ROWS BETWEEN n PRECEDING AND CURRENT ROW`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"GROUP BY ile sum(...) OVER (PARTITION BY ...) arasındaki fark nedir?"**
+
+"GROUP BY her grubu tek bir satıra indirir; tek tek satırlar kaybolur. Pencere fonksiyonu satırların hepsini korur ve her satırın yanına kendi grubunun toplamını yazar. Böylece aynı sorguda hem satırın kendisi hem de grubunun toplamı görünür."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Çalışanlar tablosunda her departmanın en yüksek ikinci maaşını bul."**
 
 "Departmana göre bölüp maaşa göre azalan sırada dense_rank veririm: dense_rank() OVER (PARTITION BY departman ORDER BY maas DESC). Bunu bir alt sorguda (ya da CTE'de) hesaplayıp dışarıda sira = 2 olanları alırım. dense_rank seçmemin nedeni eşitlikler: en yüksek maaşı iki kişi alıyorsa row_number ikinciyi aynı maaştan seçer, rank ise 2'yi atlar ve sonuç boş gelir. dense_rank 'ikinci en yüksek farklı maaş'ı verir. İkinci maaşı birden fazla kişi alıyorsa hepsi gelir; tek satır isteniyorsa DISTINCT departman, maas seçerim. İkinci bir maaşı olmayan departman sonuçta görünmez; görünmesi gerekiyorsa departmanlar tablosundan LEFT JOIN yaparım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"ORDER BY gun ile yazılmış birikimli toplam, aynı gündeki iki harcamada aynı değeri gösteriyor. Neden ve nasıl düzeltirsin?"**
+
+"OVER içinde ORDER BY yazılınca varsayılan pencere aynı sıralama değerine sahip eş satırları birlikte alır; aynı gündeki satırlar birbirinin eşidir ve pencereye birlikte girer. Satır satır ilerleyen bir toplam için sıralamayı benzersiz yaparım (ORDER BY gun, id) ve pencereyi satır olarak tanımlarım: ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW. Hareketli ortalamalarda da ROWS'un satıra, RANGE'in değere baktığını hesaba katarım; boş günler varsa ROWS pencereyi geriye uzatır."
 </Mulakat>
 
 <Kaynak page="functions-window.html" label="9.23 Window Functions" />

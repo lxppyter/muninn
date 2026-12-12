@@ -197,7 +197,7 @@ Dokümanın sonundaki notlar ileriki bölümlerin konularına dayanıyor. Kısac
 
 - **Yetkiler (5.9):** Üretilen kolonun yetkileri taban kolonlardan ayrıdır. Bir kullanıcının taban kolonları göremeyip yalnızca üretilen kolonu okuması sağlanabilir. VIRTUAL kolonlarda bu ancak ifadedeki fonksiyonlar "leakproof" (bilgi sızdırmayan) ise tam güvenlidir.
 - **Fonksiyon yetkileri:** İfadedeki fonksiyonların yetkileri, ifade gerçekten çalıştığında (yazarken ya da okurken) kontrol edilir.
-- **Tetikleyiciler:** Üretilen kolonlar `BEFORE` tetikleyicilerinden **sonra** hesaplanır. Tetikleyicide taban kolonda yapılan değişiklik üretilen kolona yansır, ama tetikleyici üretilen kolonu okuyamaz.
+- **Trigger'lar:** Üretilen kolonlar `BEFORE` trigger'larından **sonra** hesaplanır. Trigger'da taban kolonda yapılan değişiklik üretilen kolona yansır, ama `BEFORE` trigger'ı üretilen kolonu okuyamaz.
 - **Mantıksal replikasyon (29. bölüm):** Şimdilik yalnızca STORED kolonlar yayınlanabilir.
 
 ## Akılda kalsın
@@ -213,16 +213,22 @@ Dokümanın sonundaki notlar ileriki bölümlerin konularına dayanıyor. Kısac
 - Kalıtımda tür aynı olmalı, ifade farklı olabilir. STORED'da satırın durduğu tablonun, VIRTUAL'da sorgudaki tablonun ifadesi uygulanır.
 </Ozet>
 
-<Mulakat>
-**"Bir kolonun değerini diğer kolonlardan hesaplamak istiyorum. Varsayılan değer mi, üretilen kolon mu, tetikleyici mi?"**
+<Mulakat seviye="junior">
+**"Bir kolonun değerini diğer kolonlardan hesaplamak istiyorum. Varsayılan değer mi, üretilen kolon mu, trigger mi?"**
 
-"Değer satırın kendi kolonlarından değişmez bir ifadeyle hesaplanabiliyorsa üretilen kolon kullanırım. Taban kolonlar değişince kendiliğinden güncellenir ve kimse elle yanlış bir değer yazamaz. Varsayılan değer bu iş için uygun değil: diğer kolonlara başvuramaz ve yalnızca satır eklenirken bir kez çalışır. Hesaplama başka tablolara, zamana ya da rastgeleliğe bağlıysa üretilen kolon kullanılamaz; o durumda tetikleyici ya da uygulama tarafında hesaplama gerekir."
+"Değer satırın kendi kolonlarından değişmez bir ifadeyle hesaplanabiliyorsa üretilen kolon kullanırım. Taban kolonlar değişince kendiliğinden güncellenir ve kimse elle yanlış bir değer yazamaz. Varsayılan değer bu iş için uygun değil: diğer kolonlara başvuramaz ve yalnızca satır eklenirken bir kez çalışır. Hesaplama başka tablolara, zamana ya da rastgeleliğe bağlıysa üretilen kolon kullanılamaz; o durumda trigger ya da uygulama tarafında hesaplama gerekir."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"STORED ile VIRTUAL üretilen kolon arasında nasıl seçim yaparsın?"**
 
-"STORED değeri yazarken hesaplayıp diske yazar: okuma ucuz, ama disk alanı ve yazma maliyeti var. VIRTUAL hiç yer kaplamaz, her okumada hesaplanır. Kolona indeks gerekiyorsa, ifadede kendi yazdığım bir fonksiyon varsa ya da kolonun mantıksal replikasyonla gönderilmesi gerekiyorsa STORED seçmek zorundayım. Basit ve ucuz bir hesaplamaysa, özellikle de kolon nadiren okunuyorsa, VIRTUAL yeterli. PostgreSQL 18'den beri tür belirtilmezse varsayılan VIRTUAL."
+"STORED değeri yazarken hesaplayıp diske yazar: okuma ucuz, ama disk alanı ve yazma maliyeti var. VIRTUAL hiç yer kaplamaz, her okumada hesaplanır. Kolona indeks gerekiyorsa, ifadede kendi yazdığım bir fonksiyon varsa ya da kolonun mantıksal replikasyonla gönderilmesi gerekiyorsa STORED seçmek zorundayım. Basit ve ucuz bir hesaplamaysa, özellikle de kolon nadiren okunuyorsa, VIRTUAL yeterli. Tür belirtilmezse varsayılan VIRTUAL."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Mantıksal replikasyonla gönderilen bir tabloya, başka kolonlardan hesaplanan yeni bir kolon eklenecek. Neye dikkat edersin?"**
+
+"Doküman, üretilen kolonların yayınlanmasının şimdilik yalnızca STORED kolonlar için desteklendiğini söyler. Tür yazılmazsa varsayılan VIRTUAL olduğu için türü açıkça STORED yazarım. STORED kolon eklemek tabloyu yeniden yazar ve bu sırada tablo kilitlenir; büyük bir tabloda bunu planlarım. İfadenin yalnızca değişmez fonksiyonlar kullandığından, alt sorgu ya da başka bir üretilen kolon içermediğinden emin olurum. Son olarak abone tarafta kolonun nasıl tanımlanacağını da yayın ayarlarıyla birlikte kontrol ederim."
 </Mulakat>
 
 <Kaynak page="ddl-generated-columns.html" label="5.4 Generated Columns" />

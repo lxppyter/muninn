@@ -47,10 +47,22 @@ Var olan bir money kolonu numeric'e kayıpsız dönüştürülebilir:
 - Önerilen: tutar için `numeric(p,2)`, para birimi için ayrı bir kolon.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"money tipindeki bir tutar ekranda neden ₺ yerine $ işaretiyle görünüyor?"**
+
+"money para birimini saklamaz. Simge, binlik ayırıcı ve ondalık basamak sayısı değerin içinde değil, sunucunun lc_monetary ayarından gelir. Ayar ABD yerel ayarındaysa aynı tutar $ ile gösterilir. Aynı veri, ayar değişince başka bir biçimde görünür."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"PostgreSQL'in money tipi varken neden numeric kullanıyorsun?"**
 
 "money para birimini saklamaz; simge, ayırıcılar ve ondalık basamak sayısı sunucunun lc_monetary ayarına bağlıdır. Bu yüzden aynı kolonda farklı para birimleri tutulamaz. Ayrıca farklı yerel ayarlı bir sunucuya dökülüp yüklendiğinde veri yanlış okunabilir. numeric(12,2) ile tutarı, ayrı bir kolonda para birimi kodunu tutarım. Biçimlendirmeyi uygulama yapar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Eski bir sistemde money kolonları var ve veriyi farklı yerel ayarlı bir sunucuya taşıyacaksın. Ne yaparsın?"**
+
+"money değerleri dökülüp yüklendiğinde metin hedef sunucunun lc_monetary ayarına göre okunur; ondalık ayırıcısı ya da basamak sayısı farklıysa tutarlar yanlış okunabilir ya da yükleme hata verebilir. Taşımadan önce kaynak sunucuda money kolonlarını numeric'e çeviririm; bu dönüşüm kayıpsızdır. Para birimini ayrı bir kolonda tutarım. Taşımadan sonra satır sayılarını ve tutar toplamlarını iki tarafta karşılaştırırım."
 </Mulakat>
 
 <Kaynak page="datatype-money.html" label="8.2 Monetary Types" />

@@ -288,7 +288,7 @@ export function GroupVsWindow() {
       <div className="grid gap-5 md:grid-cols-2">
         <div>
           <div className="mb-2 font-mono text-[11px] text-muted">
-            <span className="text-pale">sum(tutar) … GROUP BY sube</span> → 8 satır 3'e indi
+            <span className="text-pale">sum(tutar) … GROUP BY sube</span> → 8 satır 3&apos;e indi
           </div>
           <div className="space-y-1.5">
             {grouped.rows.map((r) => (
@@ -318,7 +318,7 @@ export function GroupVsWindow() {
       </div>
       <p className="mt-4 text-[13.5px] text-muted">
         Solda her şube tek satıra çöktü; tek tek satışları artık göremezsin. Sağda her satış yerinde duruyor ve yanına kendi
-        şubesinin toplamı eklendi. Bu yüzden sağda "bu satış, şube cirosunun yüzde kaçı?" diye sorabilirsin.
+        şubesinin toplamı eklendi. Bu yüzden sağda &quot;bu satış, şube cirosunun yüzde kaçı?&quot; diye sorabilirsin.
       </p>
     </Frame>
   );
@@ -397,7 +397,7 @@ export function WindowFrame() {
       <div className="mt-4 grid gap-5 md:grid-cols-[minmax(0,1fr)_240px]">
         <div className="space-y-1">
           <div className="grid grid-cols-[3rem_3rem_1fr] px-3 font-mono text-[10px] tracking-[0.14em] text-muted uppercase">
-            <span>id</span>
+            <span>ID</span>
             <span>gun</span>
             <span>tutar</span>
           </div>
@@ -619,7 +619,7 @@ export function CollationCompare() {
         {col('COLLATE "tr-TR-x-icu"', "Türk alfabesine göre", tr)}
       </div>
       <p className="mt-4 text-[13.5px] text-muted">
-        <span className="text-tk-qident">Sarı</span> kelimeler Türkçe harf içeriyor. "C" kuralı harflere değil, UTF-8
+        <span className="text-tk-qident">Sarı</span> kelimeler Türkçe harf içeriyor. &quot;C&quot; kuralı harflere değil, UTF-8
         baytlarına bakar; Türkçe harflerin baytları İngilizce harflerden büyük olduğu için hepsi sona düşer.
       </p>
     </Frame>
@@ -638,8 +638,8 @@ export function PlanVsRun() {
           <div className="font-mono text-[10px] tracking-[0.16em] text-danger uppercase">1 · Planlama</div>
           <div className="mt-2 font-serif text-lg text-pale">Planner sorguya bakar</div>
           <p className="mt-2 text-[13px] text-muted">
-            İçinde değişken olmayan <code className="font-mono text-tk-number">1/0</code> parçasını "nasılsa hep aynı sonucu
-            verir" diye <span className="text-pale">önceden hesaplamaya</span> çalışır. Hiçbir satır okunmadan hata çıkar.
+            İçinde değişken olmayan <code className="font-mono text-tk-number">1/0</code> parçasını &quot;nasılsa hep aynı sonucu
+            verir&quot; diye <span className="text-pale">önceden hesaplamaya</span> çalışır. Hiçbir satır okunmadan hata çıkar.
           </p>
           <div className="mt-3 font-mono text-[12.5px] text-danger">ERROR: division by zero</div>
         </div>

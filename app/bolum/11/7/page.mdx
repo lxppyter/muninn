@@ -66,10 +66,22 @@ Aynı ifade sık okunuyor ve görüntüleniyorsa, üretilen kolon (5.4) bir alte
 - Tek bir jsonb alanına bakılıyorsa `((detay ->> 'alan'))` B-tree indeksi.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"lower(email) üzerine kurduğun indeks, WHERE email = 'x' sorgusunda kullanılır mı?"**
+
+"Hayır. İfade indeksi yalnızca sorguda aynı ifade yazıldığında kullanılır. Bu indeks WHERE lower(email) = 'x' için kullanılır. Kolonun kendisiyle arama için kolonun normal indeksi gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"WHERE date(created_at) = '2026-03-02' sorgusu yavaş ve created_at üzerinde indeks var. Neden yavaş, nasıl düzeltirsin?"**
 
 "Kolon date() fonksiyonunun içinde olduğu için created_at indeksi kullanılamıyor; her satırda date hesaplanıyor. İki çözüm var. Tercih ettiğim, sorguyu yarı açık bir aralığa çevirmek: `WHERE created_at >= '2026-03-02' AND created_at < '2026-03-03'`. Bu mevcut indeksi kullanır, yeni indeks gerektirmez. Sınırların hangi saat dilimine göre olduğunu da açıkça belirtirim; timestamptz ise '2026-03-02 00:00+03' gibi. Sorguyu değiştiremiyorsam, örneğin bir raporlama aracı üretiyorsa, ifade indeksi kurarım; created_at timestamptz ise date() IMMUTABLE olmadığı için (created_at AT TIME ZONE 'Europe/Istanbul')::date üzerine kurmam ve sorgunun da aynı ifadeyi kullanması gerekir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kendi yazdığın bir fonksiyonu ifade indeksinde kullanmak istiyorsun ve PostgreSQL IMMUTABLE olmadığı için reddediyor. Fonksiyonu IMMUTABLE işaretlemek doğru mu?"**
+
+"Ancak sonuç gerçekten yalnızca argümanlara bağlıysa. İndeks ifadeyi bir kez hesaplayıp saklar; sonuç saat dilimi, search_path ya da bir tablonun içeriği gibi bir şeye bağlıysa ve sonradan değişirse indeks eski değerlerle kalır ve sorgular yanlış sonuç verir. Fonksiyonun içinde oturuma bağlı bir şey var mı diye bakarım; varsa onu açıkça sabitlerim, örneğin AT TIME ZONE 'Europe/Istanbul' yazarak. Sık okunan bir ifade için üretilen kolon da bir seçenektir."
 </Mulakat>
 
 <Kaynak page="indexes-expressional.html" label="11.7 Indexes on Expressions" />

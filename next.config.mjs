@@ -7,6 +7,8 @@ const nextConfig = {
   // Published on GitHub Pages at lxppyter.github.io/muninn, so every link
   // and asset path starts with /muninn.
   basePath: "/muninn",
+  // The search box needs the base path to load the Pagefind index.
+  env: { NEXT_PUBLIC_BASE_PATH: "/muninn" },
   trailingSlash: true,
   images: { unoptimized: true },
   // Do not write AGENTS.md (editor-assistant instructions) into the project.

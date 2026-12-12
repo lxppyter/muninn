@@ -212,16 +212,22 @@ GRANT, depo kapısının anahtarı: içeri girebilir misin? RLS ise depoya giren
 - `TRUNCATE` ve `REFERENCES` RLS'e tabi değil. `DISABLE` politikaları silmez.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Çok kiracılı (multi-tenant) bir SaaS uygulamasında müşterilerin birbirinin verisini görmesini nasıl engellersin?"**
 
 "Uygulama katmanındaki WHERE tenant_id = ... koşuluna tek başına güvenmem; bir gün bir sorguda unutulur. Kiracı tablolarında RLS açarım ve tenant_id = current_setting('app.tenant_id')::int gibi bir politika yazarım. Uygulama her işlemin başında SET LOCAL ile bu değeri ayarlar. Uygulamanın bağlandığı rol tablonun sahibi olmamalı, yoksa politikalar uygulanmaz; gerekirse FORCE ROW LEVEL SECURITY eklerim. Bu desenin kullanıcının doğrudan veritabanına bağlanmadığı durumlar için olduğunu bilirim, çünkü ayarı herkes değiştirebilir. Yedek ve raporlama için BYPASSRLS'li ayrı bir rol kullanır, yedeği row_security = off ile alırım ki eksik yedek sessizce oluşmasın."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir kullanıcı 'UPDATE çalışıyor ama hiçbir satır değişmiyor' diyor. Hata da yok. Neye bakarsın?"**
 
 "Önce WHERE koşulunun gerçekten satır bulup bulmadığına bakarım. Buluyorsa ve hata yoksa, en güçlü şüphelim RLS: pg_class.relrowsecurity ile tabloda RLS açık mı, pg_policies ile o role ve UPDATE komutuna uyan politika var mı kontrol ederim. USING'e uymayan satırlar UPDATE için yok sayılır ve PostgreSQL bunu hata olarak değil, 0 satır olarak bildirir. Aynı sorguyu tablonun sahibiyle ya da BYPASSRLS'li bir rolle çalıştırıp sonuç değişiyorsa sebep kesinleşir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"RLS kullanılan bir veritabanının yedeğini alıyorsun. Eksik bir yedeği nasıl önlersin?"**
+
+"RLS satırları hata vermeden gizlediği için yanlış rolle alınmış bir yedek sessizce eksik olabilir. pg_dump varsayılan olarak row_security = off ile çalışır: bir politika sonucu etkileyecekse yedek hata verip durur. Bu güvenlik ağını kapatmam. Yedeği politikaları atlayan bir rolle alırım: süper kullanıcı ya da BYPASSRLS özniteliği olan ayrı bir yedek rolü. Tablo sahibinin FORCE ROW LEVEL SECURITY açık tablolarda politikalara tabi olduğunu da bilirim. Yedekten sonra kritik tablolarda satır sayısını kaynakla karşılaştırırım."
 </Mulakat>
 
 <Kaynak page="ddl-rowsecurity.html" label="5.10 Row Security Policies" />

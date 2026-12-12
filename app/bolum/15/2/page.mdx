@@ -62,7 +62,7 @@ Sonucu parça parça okuyan bir imleç (cursor):
 Paralel işçiler sonucu bir kerede üretmek üzere başlatılır; sonucu parça parça, araya başka işler girerek okumak bununla uyuşmaz. Aynı sebeple şunlar da paralel çalışmaz:
 
 - PL/pgSQL'de `FOR satir IN SELECT … LOOP` döngüleri,
-- uygulamanın sorguyu "her seferinde N satır getir" diye çalıştırması. Örneğin JDBC'de `setFetchSize` ile sonucu parça parça almak, plan paralel olsa bile işçilerin başlamamasına yol açar.
+- istemcinin sonucu "her seferinde N satır getir" diye istemesi. Doküman bunu, istemcinin Execute mesajını sıfırdan farklı bir satır sayısıyla göndermesi olarak anlatır ve bunun yalnızca libpq kullanmayan istemcilerde olabileceğini ekler.
 
 ## Plan paralel, işçi yok
 
@@ -85,10 +85,22 @@ Bir de **paralel güvenli olmayan** fonksiyonlar var: sorguda PARALLEL UNSAFE i�
 - Planda Gather görmek yetmez; EXPLAIN ANALYZE'da `Workers Launched` sayısına bak.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Hangi sorgular paralel plan kullanamaz?"**
+
+"Veri yazan ya da satır kilitleyen sorgular: INSERT, UPDATE, DELETE, MERGE ve SELECT ... FOR UPDATE. Çalışma sırasında askıya alınabilen sorgular da kullanamaz; DECLARE CURSOR ile açılan imleçler ve PL/pgSQL'deki FOR x IN sorgu LOOP döngüleri gibi. PARALLEL UNSAFE bir fonksiyon içeren sorgular da paralel olmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir gece işi INSERT INTO rapor SELECT … GROUP BY ile büyük bir tabloyu özetliyor ve 40 dakika sürüyor. Aynı SELECT tek başına çalıştırıldığında 12 dakika sürüyor. Neden?"**
 
 "Tek başına çalışan SELECT büyük ihtimalle paralel bir plan kullanıyor; INSERT … SELECT ise PostgreSQL'de paralel çalışamaz, çünkü veri değiştiren sorgularda planın tamamı paralellikten çıkarılır. İkisinin EXPLAIN çıktısını karşılaştırırım: SELECT'te Gather ve Parallel Seq Scan, INSERT'te düz Seq Scan göreceğimi beklerim. Çözüm, ağır hesabı paralel çalışabilen bir komuta taşımak: sonucu CREATE TABLE … AS ile bir ara tabloya hesaplar, küçük sonucu rapor tablosuna INSERT ederim. Özet her gece baştan hesaplanıyorsa rapor tablosunu bir materialized view'e çeviririm; REFRESH MATERIALIZED VIEW da paralel çalışabilir. Değişiklikten sonra EXPLAIN ANALYZE'da Workers Launched'ın beklenen sayıda olduğunu doğrularım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir tablodan işlenecek satırları FOR UPDATE ile seçen bir iş çok yavaş. Paralellikten nasıl yararlanırsın?"**
+
+"Satır kilitlemek bir yazma işlemidir; FOR UPDATE'li sorgu paralel plan kullanamaz. Önce kilitsiz bir sorguyla aday satırların id'lerini bulurum; bu sorgu paralel çalışabilir. Sonra yalnızca o id'leri, kısa bir işlem içinde ve aynı sırayla FOR UPDATE ile kilitlerim. Kilit alındıktan sonra koşulun hâlâ geçerli olduğunu yeniden kontrol ederim, çünkü iki adım arasında satırlar değişmiş olabilir."
 </Mulakat>
 
 <Kaynak page="when-can-parallel-query-be-used.html" label="15.2 When Can Parallel Query Be Used?" />

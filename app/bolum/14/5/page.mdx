@@ -29,7 +29,7 @@ Normal bir tabloya her yazma önce WAL'a yazılır (14.4). Çökmeden sonra Post
 WAL yazılmadığı için yükleme daha hızlıdır ve diske, replikaya, WAL arşivine giden veri azalır. Karşılığında iki şeyden vazgeçilir:
 
 - **Çökmeden sonra tablo boşalır.** Sunucu düzgün kapanmadan durursa (elektrik kesintisi, işletim sisteminin süreci öldürmesi) PostgreSQL UNLOGGED tabloları açılışta boşaltır. Düzgün bir yeniden başlatmada veri korunur.
-- **Replikaya gitmez.** Yedek sunucularda UNLOGGED tablonun yalnızca tanımı vardır, verisi yoktur; orada okunamaz. WAL tabanlı yedekler de veriyi içermez.
+- **Replikaya gitmez.** Yedek sunucularda UNLOGGED tablonun yalnızca tanımı vardır, verisi yoktur; orada okunamaz.
 
 Bu yüzden UNLOGGED yalnızca **kaybolursa yeniden üretilebilen** veri içindir: ara yükleme tabloları, hesaplanmış önbellek tabloları, oturum verileri.
 
@@ -43,7 +43,7 @@ Replikasyonun ve kurtarmanın çalışabilmesi için tablonun tamamı WAL'a yaz�
 
 ## synchronous_commit = off
 
-Normalde COMMIT, işlemin WAL kaydı diske yazılana kadar bekler. `synchronous_commit = off` ile COMMIT beklemeden döner; WAL kısa bir süre sonra (en fazla `wal_writer_delay`'in birkaç katı, varsayılanla yaklaşık 600 ms) arka planda yazılır:
+Normalde COMMIT, işlemin WAL kaydı diske yazılana kadar bekler. `synchronous_commit = off` ile COMMIT beklemeden döner; WAL kısa bir süre sonra (en fazla `wal_writer_delay`'in üç katı, varsayılanla yaklaşık 600 ms) arka planda yazılır:
 
 <Sql id="14.5/sync-commit" title="Oturum için kapatmak" />
 
@@ -68,7 +68,19 @@ Ne kaybedilir: çökme anında **son birkaç yüz milisaniyede COMMIT edilmiş**
 - `fsync = off` ve `full_page_writes = off` bütün veritabanını riske atar; üretimde asla.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"UNLOGGED tablo nedir? Ne zaman kullanılır?"**
+
+"Yazmaları WAL'a yazılmayan tablodur; bu yüzden yükleme daha hızlıdır. Karşılığında çökme ya da düzgün olmayan bir kapanıştan sonra otomatik olarak boşaltılır ve içeriği yedek sunuculara replike edilmez. Yalnızca kaybolursa yeniden üretilebilen veri için kullanılır: ara yükleme tabloları, önbellek tabloları gibi."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"synchronous_commit = off ile fsync = off arasındaki fark nedir?"**
+
+"synchronous_commit = off'ta COMMIT, WAL'ın diske yazılmasını beklemeden döner. Çökmede yalnızca son işlemler kaybolabilir; risk penceresi en fazla wal_writer_delay'in üç katıdır ve veritabanı tutarlı kalır. Bu ayar oturum ya da işlem başına değiştirilebilir. fsync = off ise verinin diske yazıldığından emin olmayı tamamen kapatır; çökmede veritabanının tamamı bozulabilir. İlkini log gibi veriler için düşünürüm, ikincisini üretimde asla kullanmam."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Uygulama saniyede binlerce olay kaydı (event log) yazıyor ve veritabanı diske yazmaya yetişemiyor. Olayların birkaçı kaybolsa sorun değil. Ne önerirsin?"**
 
 "Önce kaybın kabul edilebilir sınırını netleştiririm: 'birkaç olay' ile 'bir günün olayları' çok farklı. Birkaç yüz milisaniyelik kayıp kabul edilebilirse, olay yazan işlemlerde SET LOCAL synchronous_commit = off kullanırım; böylece COMMIT diske yazmayı beklemez ve aynı sunucudaki ödeme gibi kritik işlemler tam dayanıklı kalır. Ayrıca olayları tek tek değil toplu INSERT ile ya da COPY ile yazarım. Olaylar başka bir yere işlenip atılacak geçici veriyse, ara tabloyu UNLOGGED yapmayı düşünürüm, ama çökmede tablonun tamamen boşalacağını ve replikada görünmeyeceğini ekiple konuşurum. fsync'i kapatmayı hiçbir koşulda önermem; o, veritabanının tamamını riske atar. Sorun devam ederse disk kapasitesine, checkpoint ayarlarına ve WAL'ın ayrı bir diske alınmasına bakarım."

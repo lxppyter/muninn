@@ -39,7 +39,7 @@ Yayıncı, WAL'daki değişiklikleri işlem işlem çözer ve bir işlemi **comm
 
 <Komut id="29.11/akis" title="Aynı tür işlem, streaming = parallel" caption="Bu kez işlem commit'ten önce akışla aboneye gönderildi." />
 
-`streaming = parallel` (PostgreSQL 19'da varsayılan) ile yayıncı, bellek sınırı aşılınca işlemi commit'i beklemeden **aboneye akıtır**; abone onu paralel bir apply işçisinde uygular ve commit ya da rollback'i bekler. `stream_txns` ve `stream_bytes` bunu sayar. `streaming = on`'da abone akışla gelen değişiklikleri geçici dosyalara yazar ve commit'te uygular. `ALTER SUBSCRIPTION ... SET (streaming = ...)` çalışan apply worker'ı yeniden başlatır; örnek bu yüzden walsender'ın yeniden `streaming` durumuna gelmesini bekliyor.
+`streaming = parallel` (varsayılan) ile yayıncı, bellek sınırı aşılınca işlemi commit'i beklemeden **aboneye akıtır**; abone onu paralel bir apply işçisinde uygular ve commit ya da rollback'i bekler. `stream_txns` ve `stream_bytes` bunu sayar. `streaming = on`'da abone akışla gelen değişiklikleri geçici dosyalara yazar ve commit'te uygular. `ALTER SUBSCRIPTION ... SET (streaming = ...)` çalışan apply worker'ı yeniden başlatır; örnek bu yüzden walsender'ın yeniden `streaming` durumuna gelmesini bekliyor.
 
 İzlemede `spill_bytes`'ın sürekli artması, ya `logical_decoding_work_mem`'in iş yüküne göre küçük olduğunu ya da aboneliğin akışı kullanmadığını gösterir.
 
@@ -59,7 +59,7 @@ Abonede ise `pg_stat_subscription_stats`'ta `apply_error_count` ve `confl_*` art
 - Abonede `pg_stat_subscription`: işçi türü ve `pid`; boş `pid`, kapalı ya da hata döngüsündeki bir abonelik demektir.
 - Yayıncıda gecikme: slotun `confirmed_flush_lsn`'i ile `pg_current_wal_lsn()` arasındaki fark; aynı değer slotun tuttuğu WAL'dır.
 - Yayıncı işlemleri commit'e kadar bellekte toplar; `logical_decoding_work_mem` aşılırsa ya diske taşar (`spill_*`) ya da akışla gider (`stream_*`).
-- `streaming = parallel` (19'da varsayılan) büyük işlemleri commit'ten önce gönderir; abonenin geride kalmasını ve yayıncıdaki taşmayı azaltır.
+- `streaming = parallel` (varsayılan) büyük işlemleri commit'ten önce gönderir; abonenin geride kalmasını ve yayıncıdaki taşmayı azaltır.
 - Uyarıları iki uçta kur: yayıncıda inaktif slot ve gecikme, abonede hata ve çakışma sayaçları.
 </Ozet>
 

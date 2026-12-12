@@ -9,7 +9,7 @@ export const metadata = {
 />
 
 <Derin>
-**Bu bölümün kapsamı.** Dokümanın 20. bölümü 15 alt bölümde kimlik doğrulamayı anlatır. Burada her DBA'nın her gün karşılaştıkları var: pg_hba.conf (bu sayfa), kullanıcı adı eşlemeleri, şifre, peer, sertifika ve doğrulama sorunları. Menüde olmayanlar: 20.3 yalnızca yöntemlerin listesidir; trust 18.2'de işlendi (20.4). GSSAPI (Kerberos), SSPI, LDAP, PAM ve BSD (20.6, 20.7, 20.10, 20.12, 20.13) dış bir kimlik sistemi gerektirir; sitedeki her çıktı gerçek bir sunucuda üretildiği için bunları burada gösteremiyoruz. Kurumlarda kullanıcılar zaten Active Directory'de ise LDAP ya da Kerberos seçilir: şifreler PostgreSQL'de değil merkezde yönetilir. Ident (20.8) eski bir yöntemdir; yerel bağlantılarda yerini peer aldı. OAuth (20.14) PostgreSQL 18 ile geldi: istemci bir kimlik sağlayıcıdan aldığı belirteçle bağlanır, sunucu belirteci bir doğrulayıcı modülle kontrol eder; bulut ve tek oturum açma (SSO) ortamları içindir.
+**Bu bölümün kapsamı.** Dokümanın 20. bölümü 15 alt bölümde kimlik doğrulamayı anlatır. Burada her DBA'nın her gün karşılaştıkları var: pg_hba.conf (bu sayfa), kullanıcı adı eşlemeleri, parola, peer, sertifika ve doğrulama sorunları. Menüde olmayanlar: 20.3 yalnızca yöntemlerin listesidir; trust 18.2'de işlendi (20.4). GSSAPI (Kerberos), SSPI, LDAP, PAM ve BSD (20.6, 20.7, 20.10, 20.12, 20.13) dış bir kimlik sistemi gerektirir; sitedeki her çıktı gerçek bir sunucuda üretildiği için bunları burada gösteremiyoruz. Kurumlarda kullanıcılar zaten Active Directory'de ise LDAP ya da Kerberos seçilir: parolalar PostgreSQL'de değil merkezde yönetilir. Ident (20.8) için doküman iki şey söyler: yerel (soket) bağlantıda ident yazılırsa onun yerine peer kullanılır; TCP'de ise yalnızca istemci makinelerin sıkı denetlendiği kapalı ağlarda uygundur. OAuth (20.14): istemci bir kimlik sağlayıcıdan aldığı belirteçle bağlanır, sunucu belirteci bir doğrulayıcı modülle kontrol eder; bulut ve tek oturum açma (SSO) ortamları içindir.
 </Derin>
 
 <Senaryo>
@@ -31,7 +31,7 @@ host    otel        resepsiyon  127.0.0.1/32   scram-sha-256
 - **Adres:** `local` satırında yoktur. `127.0.0.1/32` tek bir adres, `10.0.0.0/8` bir ağ, `::1/128` IPv6 yerel adresi.
 - **Yöntem:** `trust`, `reject`, `scram-sha-256`, `peer`, `cert`... Ayrıntıları sonraki bölümlerde.
 
-Deneme sunucusunu kuralım: postgres yerel soketten girer, resepsiyon yalnızca otel veritabanına girer, geri kalan herkes reddedilir. Bu örneklerde şifre görünmesin diye `trust` kullandık; gerçek sunucuda o satırlarda `scram-sha-256` olmalı (20.5).
+Deneme sunucusunu kuralım: postgres yerel soketten girer, resepsiyon yalnızca otel veritabanına girer, geri kalan herkes reddedilir. Bu örneklerde parola görünmesin diye `trust` kullandık; gerçek sunucuda o satırlarda `scram-sha-256` olmalı (20.5).
 
 <Komut id="20.1/kur" title="İlk kurallar" caption="pg_hba_file_rules, dosyayı sunucunun gözüyle gösterir: satır numarası ve her kolon." />
 
@@ -78,7 +78,7 @@ Bir yazım hatası yapalım: `trust` yerine `trsut`:
 
 <Komut id="20.1/yazim-hatasi" title="Hatalı satır" caption="pg_hba_file_rules hatayı gösteriyor. Reload dosyayı hiç yüklemedi; eski kurallar geçerli, muhasebe hâlâ girebiliyor." />
 
-PostgreSQL hatalı bir pg_hba.conf'u yarım yüklemez; dosyanın tamamını reddeder ve eski kurallarla devam eder. Bu iyi bir korumadır ama sessizdir: reload'ın sonucu yalnızca log'da yazar. Değişikliğin geçtiğini sanıp yeni kuralı ararken saatler kaybedebilirsin. Hatalı dosyayla sunucu **yeniden başlatılırsa** ise hiç açılmaz.
+PostgreSQL hatalı bir pg_hba.conf'u yarım yüklemez; dosyanın tamamını reddeder ve eski kurallarla devam eder. Bu iyi bir korumadır ama sessizdir: reload'ın sonucu yalnızca log'da yazar. Değişikliğin geçtiğini sanıp yeni kuralı ararken saatler kaybedebilirsin.
 
 ## Diğer ayrıntılar
 

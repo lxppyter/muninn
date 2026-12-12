@@ -1,6 +1,6 @@
 export const metadata = {
   title: "19.7 Sorgu Planlama",
-  description: "Planlayıcı ayarlarının özeti: random_page_cost'u SSD'ye göre ayarlamanın planı nasıl değiştirdiği, effective_cache_size, enable_* ayarlarının yalnızca teşhis için olduğu, plan_cache_mode ile hazır sorgularda genel (generic) ve özel (custom) plan; çarpık veride genel planın tuzağı gerçek çıktılarla.",
+  description: "Planlayıcı ayarlarının özeti: random_page_cost'un neye göre ayarlandığı ve planı nasıl değiştirdiği, effective_cache_size, enable_* ayarlarının yalnızca teşhis için olduğu, plan_cache_mode ile hazır sorgularda genel (generic) ve özel (custom) plan; çarpık veride genel planın tuzağı gerçek çıktılarla.",
 };
 
 <Baslik
@@ -9,7 +9,7 @@ export const metadata = {
 />
 
 <Senaryo>
-**Patili Veteriner** veritabanını eski bir sunucudan SSD diskli yeni bir sunucuya taşıdı. Ayar dosyası aynen kopyalandı. Bazı raporlar beklenenden yavaş; bir de uygulamanın hazır sorgularından biri, nadir hayvan türleri için hızlıyken kediler için yavaşlıyor.
+**Patili Veteriner** veritabanını belleği çok daha büyük yeni bir sunucuya taşıdı; veritabanı artık neredeyse tamamen belleğe sığıyor. Ayar dosyası aynen kopyalandı. Bazı raporlar beklenenden yavaş; bir de uygulamanın hazır sorgularından biri, nadir hayvan türleri için hızlıyken kediler için yavaşlıyor.
 </Senaryo>
 
 <Sql id="19.7/ayarlar" title="Planlayıcı ayarları" caption="Örnek sunucunun varsayılanları. effective_cache_size 524288 × 8 kB = 4 GB." />
@@ -18,9 +18,11 @@ export const metadata = {
 
 Maliyetler birimsizdir; hepsi **seq_page_cost**'a (1) göre ölçülür:
 
-- **random_page_cost** (4): diskte rastgele bir sayfa okumak, sıralı okumanın 4 katı pahalı sayılır. Bu, dönen diskler (HDD) için konmuş bir değerdir. SSD'de rastgele okuma neredeyse sıralı kadar hızlıdır; genellikle **1.1** önerilir.
+- **random_page_cost** (4): sırasız (rastgele) okunan bir sayfanın, sıralı okunana göre 4 kat pahalı sayılması. Doküman gerekçeyi açıklar: kalıcı depolamada rastgele erişim normalde sıralı erişimin 4 katından **çok daha** pahalıdır; varsayılanın 4 gibi düşük bir değer olmasının sebebi, indeks okumaları gibi rastgele erişimlerin çoğunun **önbellekte** bulunacağının varsayılmasıdır. Değeri düşürmek indeks taramalarını, yükseltmek sıralı taramaları öne çıkarır.
+  - Doküman ne zaman düşürüleceğini de söyler: veri büyük ihtimalle tamamen önbellekteyse (veritabanı sunucunun belleğinden küçükse) ya da ağ depolamasının gecikmesi yüksekse.
+  - Manyetik diskler gibi rastgele okuması daha pahalı depolamada ise daha yüksek bir değer uygun olabilir. seq_page_cost'un altına inmek fiziksel olarak anlamsızdır; veritabanı tamamen RAM'deyse ikisini eşit yapmak anlamlıdır.
 - **cpu_tuple_cost**, **cpu_index_tuple_cost**, **cpu_operator_cost:** bir satırı, bir indeks girdisini ve bir işlemi işlemenin maliyeti. Bunlara nadiren dokunulur.
-- **effective_cache_size** (4 GB): planlayıcıya "verinin ne kadarı bellekte olabilir" diye verilen bir **tahmindir**; bellek ayırmaz. shared_buffers ile işletim sisteminin dosya önbelleğinin toplamına yakın tutulur, genellikle RAM'in yarısı ile dörtte üçü arası. Küçük kalırsa planlayıcı indeks okumalarını gereğinden pahalı sanar.
+- **effective_cache_size** (4 GB): planlayıcıya "verinin ne kadarı bellekte olabilir" diye verilen bir **tahmindir**; bellek ayırmaz. Değerini verirken shared_buffers ile işletim sisteminin dosya önbelleğinden PostgreSQL verisine düşecek kısım birlikte düşünülür. Küçük kalırsa planlayıcı indeks okumalarını gereğinden pahalı sanar.
 
 ### random_page_cost planı değiştirir
 
@@ -28,11 +30,11 @@ Maliyetler birimsizdir; hepsi **seq_page_cost**'a (1) göre ölçülür:
 
 <Sql id="19.7/kurulum" title="Ziyaret tablosu" caption="500.000 ziyaret; türler çarpık: 495.000 kedi, 5.000 kuş." />
 
-<Sql id="19.7/rpc-varsayilan" title="random_page_cost = 4 (HDD varsayılanı)" caption="Bitmap Heap Scan: önce indeksten sayfa listesi, sonra sayfalar sırayla." />
+<Sql id="19.7/rpc-varsayilan" title="random_page_cost = 4 (varsayılan)" caption="Bitmap Heap Scan: önce indeksten sayfa listesi, sonra sayfalar sırayla." />
 
-<Sql id="19.7/rpc-ssd" title="random_page_cost = 1.1 (SSD)" caption="Aynı sorgu, düz Index Scan." />
+<Sql id="19.7/rpc-ssd" title="random_page_cost = 1.1 (daha düşük)" caption="Aynı sorgu, düz Index Scan." />
 
-Rastgele okuma ucuzlayınca planlayıcı, indeksten satırlara doğrudan gitmeyi tercih etti. Hangisinin gerçekten hızlı olduğu diske bağlıdır; ayar, diskin gerçeğini anlatmalıdır. Ayar `ALTER SYSTEM` ile sunucuya, `ALTER TABLESPACE ... SET (random_page_cost = ...)` ile tek bir tablespace'e verilebilir; yeniden başlatma gerekmez.
+Rastgele okuma ucuzlayınca planlayıcı, indeksten satırlara doğrudan gitmeyi tercih etti. Hangisinin gerçekten hızlı olduğu, verinin ne kadarının bellekte olduğuna ve depolamaya bağlıdır; ayar bu gerçeği anlatmalıdır. Değeri tahminle değil, önemli sorguların EXPLAIN ANALYZE çıktılarını karşılaştırarak seç. Ayar `ALTER SYSTEM` ile sunucuya, `ALTER TABLESPACE ... SET (random_page_cost = ...)` ile tek bir tablespace'e verilebilir; yeniden başlatma gerekmez.
 
 ## enable_* ayarları: yalnızca teşhis için
 
@@ -65,17 +67,17 @@ Tablonun %99'u için indeks yolu seçildi. Gerçek hayatta bunu `auto` modu da y
 ## Akılda kalsın
 
 <Ozet>
-- Maliyet ayarları donanımı anlatır. random_page_cost'un varsayılanı 4 dönen diskler içindir; SSD'de 1.1 gibi bir değer planları gerçekten değiştirir.
-- effective_cache_size bellek ayırmaz, yalnızca planlayıcıya bir tahmindir; RAM'in yarısı ile dörtte üçü arasında tut.
+- Maliyet ayarları donanımı ve önbelleği anlatır. random_page_cost'un 4 olması rastgele okumaların çoğunun önbellekte olduğu varsayımına dayanır; veri belleğe sığıyorsa daha düşük bir değer planları gerçekten değiştirir.
+- effective_cache_size bellek ayırmaz, yalnızca planlayıcıya bir tahmindir; shared_buffers ile işletim sisteminin dosya önbelleğini birlikte düşünerek ver.
 - enable_* ayarları teşhis aracıdır; sunucu genelinde kapatma. Yanlış planın asıl sebebi çoğu zaman istatistik ya da maliyet ayarlarıdır.
 - Hazır sorgular 5 çalıştırmadan sonra genel plana geçebilir. Çarpık veride genel plan, yaygın değerler için yanlış olabilir.
 - "psql'de hızlı, uygulamada yavaş" görünce plan önbelleğini düşün: `EXPLAIN EXECUTE`'ta `$1` genel planı gösterir; çözüm sorguya özel `force_custom_plan`.
 </Ozet>
 
 <Mulakat seviye="junior">
-**"random_page_cost nedir? SSD'de neden düşürülür?"**
+**"random_page_cost nedir? Ne zaman düşürülür?"**
 
-"Planlayıcının diskte rastgele bir sayfa okumayı, sıralı okumaya göre ne kadar pahalı saydığıdır; seq_page_cost 1 iken varsayılanı 4'tür. Bu değer dönen diskler için konmuştur. SSD'de rastgele okuma neredeyse sıralı kadar hızlı olduğu için 1.1 gibi bir değer verilir. Düşük değer indeksli planları ucuzlatır: örneğin bir aralık sorgusu Bitmap Heap Scan yerine düz Index Scan ile çalışabilir. Ayar yeniden başlatma istemez; tek bir tablespace için de verilebilir."
+"Planlayıcının diskte rastgele bir sayfa okumayı, sıralı okumaya göre ne kadar pahalı saydığıdır; seq_page_cost 1 iken varsayılanı 4'tür. Doküman, gerçek diskte rastgele okumanın bundan çok daha pahalı olduğunu, 4'ün rastgele okumaların çoğunun önbellekte olacağı varsayımıyla seçildiğini söyler. Veritabanı sunucunun belleğine sığıyorsa ya da ağ depolamasının gecikmesi yüksekse değeri düşürmek uygun olabilir; manyetik disklerde ise yükseltmek. Düşük değer indeksli planları ucuzlatır: örneğin bir aralık sorgusu Bitmap Heap Scan yerine düz Index Scan ile çalışabilir. Ayar yeniden başlatma istemez; tek bir tablespace için de verilebilir."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -85,9 +87,9 @@ Tablonun %99'u için indeks yolu seçildi. Gerçek hayatta bunu `auto` modu da y
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"Veritabanı HDD'li bir sunucudan SSD'li ve iki kat RAM'li bir sunucuya taşınıyor. Planlayıcı tarafında neyi değiştirir, riski nasıl yönetirsin?"**
+**"Veritabanı, belleği iki kat büyük ve veritabanının neredeyse tamamının sığdığı yeni bir sunucuya taşınıyor. Planlayıcı tarafında neyi değiştirir, riski nasıl yönetirsin?"**
 
-"Maliyet ayarlarını yeni donanıma göre düzenlerim: random_page_cost'u 1.1 civarına, effective_cache_size'ı yeni RAM'in yarısı ile dörtte üçü arasına çekerim; effective_io_concurrency'yi de SSD'ye uygun büyütürüm. Bu değişiklikler planları gerçekten değiştirir; aralık sorguları bitmap taramadan düz indeks taramaya geçebilir. Çoğu sorgu bundan kazanır ama bazıları kaybedebilir. Bu yüzden taşımadan önce pg_stat_statements'tan en çok süre harcayan sorguları alır, eski ve yeni ayarlarla EXPLAIN ANALYZE çıktılarını karşılaştırırım. Taşımadan sonra mutlaka ANALYZE çalıştırırım. Değişiklikleri bir anda değil, önce ALTER SYSTEM ile ve reload ile uygulayıp pg_stat_statements'ta ortalama süreleri izlerim; bir sorgu kötüleşirse tüm sunucuyu geri almak yerine o sorgunun sebebini, istatistik mi plan önbelleği mi, ayrı ele alırım. enable_* ayarlarını kalıcı çözüm olarak kullanmam."
+"Maliyet ayarlarını yeni donanıma göre düzenlerim: veri büyük ölçüde bellekte olacağı için random_page_cost'u düşürür, effective_cache_size'ı yeni shared_buffers ile işletim sisteminin dosya önbelleğine kalan belleği birlikte düşünerek büyütürüm; effective_io_concurrency'yi de yeni depolamaya göre gözden geçiririm. Bu değişiklikler planları gerçekten değiştirir; aralık sorguları bitmap taramadan düz indeks taramaya geçebilir. Çoğu sorgu bundan kazanır ama bazıları kaybedebilir. Bu yüzden taşımadan önce pg_stat_statements'tan en çok süre harcayan sorguları alır, eski ve yeni ayarlarla EXPLAIN ANALYZE çıktılarını karşılaştırırım. Taşımadan sonra mutlaka ANALYZE çalıştırırım. Değişiklikleri bir anda değil, önce ALTER SYSTEM ile ve reload ile uygulayıp pg_stat_statements'ta ortalama süreleri izlerim; bir sorgu kötüleşirse tüm sunucuyu geri almak yerine o sorgunun sebebini, istatistik mi plan önbelleği mi, ayrı ele alırım. enable_* ayarlarını kalıcı çözüm olarak kullanmam."
 </Mulakat>
 
 <Kaynak page="runtime-config-query.html" label="19.7 Query Planning" />

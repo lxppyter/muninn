@@ -59,7 +59,7 @@ Kasiyerin "takılan" güncellemesi tam olarak ikincisidir; sebebi de birincisi. 
 ps'te ayrıca bir sürecin CPU ve bellek kullanımı görünür (`ps -o pid,pcpu,rss,args` ya da `top`). CPU'yu yiyen bir backend'in PID'i, `pg_stat_activity`'deki `pid` kolonuyla eşleşir; böylece işletim sistemindeki sorun bir sorguya bağlanır.
 
 <Tuzak>
-**ps'te gördüğün backend'i `kill -9` ile öldürmek.** Bir backend'in SIGKILL ile ölmesi, ana sürecin paylaşılan belleğin bozulmuş olabileceğini varsaymasına yol açar: **tüm bağlantılar kesilir** ve sunucu kurtarma moduna girip yeniden başlar. Bir sorguyu durdurmak için veritabanından `pg_cancel_backend(pid)`, oturumu kapatmak için `pg_terminate_backend(pid)` kullan. İşletim sisteminden yapmak zorundaysan düz `kill` (SIGTERM) de oturumu kapatır, ama `-9` asla.
+**ps'te gördüğün backend'i `kill -9` ile öldürmek.** Doküman bir sunucu sürecine SIGKILL göndermenin akıllıca olmadığını söyler: ana süreç bunu bir çökme sayar ve standart çökme kurtarmasının parçası olarak diğer tüm süreçleri kapatır. Yani **tüm bağlantılar kesilir**. Bir sorguyu durdurmak için veritabanından `pg_cancel_backend(pid)`, oturumu kapatmak için `pg_terminate_backend(pid)` kullan. İşletim sisteminden yapmak zorundaysan düz `kill` (SIGTERM) de oturumu kapatır, ama `-9` asla.
 </Tuzak>
 
 ## Akılda kalsın
@@ -81,7 +81,7 @@ ps'te ayrıca bir sürecin CPU ve bellek kullanımı görünür (`ps -o pid,pcpu
 <Mulakat seviye="mid">
 **"Sunucuda bir postgres süreci CPU'nun %100'ünü kullanıyor. Nasıl ilerlersin?"**
 
-"Önce top ya da ps ile PID'i ve başlığını alırım; başlık bunun bir backend mi yoksa checkpointer, autovacuum işçisi gibi bir yardımcı süreç mi olduğunu söyler. Backend ise veritabanına bağlanıp pg_stat_activity'de o pid'e bakarım: kullanıcı, uygulama adı, sorgu metni, ne zamandır çalıştığı. Sorgu meşru ama pahalıysa planına EXPLAIN ile bakarım; kontrolden çıkmışsa pg_cancel_backend ile iptal ederim, gerekirse pg_terminate_backend ile oturumu kapatırım. Süreci işletim sisteminden kill -9 ile öldürmem; bu tüm sunucuyu yeniden başlatır."
+"Önce top ya da ps ile PID'i ve başlığını alırım; başlık bunun bir backend mi yoksa checkpointer, autovacuum işçisi gibi bir yardımcı süreç mi olduğunu söyler. Backend ise veritabanına bağlanıp pg_stat_activity'de o pid'e bakarım: kullanıcı, uygulama adı, sorgu metni, ne zamandır çalıştığı. Sorgu meşru ama pahalıysa planına EXPLAIN ile bakarım; kontrolden çıkmışsa pg_cancel_backend ile iptal ederim, gerekirse pg_terminate_backend ile oturumu kapatırım. Süreci işletim sisteminden kill -9 ile öldürmem; ana süreç bunu çökme sayar ve diğer tüm süreçleri kapatır, yani bütün bağlantılar kesilir."
 </Mulakat>
 
 <Mulakat seviye="senior">

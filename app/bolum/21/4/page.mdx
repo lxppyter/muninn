@@ -57,7 +57,6 @@ Rolün hangi veritabanlarında izi olduğunu bilmiyorsan hepsinde çalıştır; 
 - Önce rolün girişini kapat ve açık oturumlarını sonlandır (21.2): `ALTER ROLE derya NOLOGIN`, ardından `pg_terminate_backend`.
 - Rolü silmek yerine bir süre NOLOGIN tutmak da bir seçenektir; log'larda adı geçen kişinin kim olduğu anlaşılır kalır.
 - Nesneleri en başta kişilerin değil grup rollerinin sahibi yapmak (`SET ROLE`, 21.3) bu işi neredeyse sıfıra indirir: kişinin sahibi olduğu bir şey yoksa yalnızca üyelikleri ve yetkileri kaldırılır.
-- `REASSIGN OWNED` süper kullanıcı nesnelerini (initdb'nin oluşturduğu sistem nesneleri) devredemez; `postgres` gibi bir rolü bu yolla silemezsin.
 
 ## Akılda kalsın
 

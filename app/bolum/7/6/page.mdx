@@ -101,16 +101,22 @@ Bunun çözümü **keyset sayfalama**dır: "3 satır atla" yerine "son gördüğ
 - Keyset sayfalama son görülen satırdan devam eder: `WHERE (satis, kitap_id) < (80, 4)`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir API'de sayfalama OFFSET ile yapılıyor ve ileri sayfalar çok yavaş. Ne önerirsin?"**
 
 "OFFSET'te atlanan satırlar yine sunucuda üretilip sıralanıyor; 5000. sayfa için yüz binlerce satır işlenip atılıyor. Keyset sayfalamaya geçmeyi öneririm: istemci son gördüğü satırın sıralama anahtarını gönderir, sorgu WHERE (olusturma, id) < ($1, $2) ORDER BY olusturma DESC, id DESC LIMIT 20 olur. (olusturma, id) üzerinde bir indeks varsa her sayfa aynı hızda gelir. Bedeli, rastgele bir sayfa numarasına atlayamamak; ama sonsuz kaydırma gibi arayüzlerde buna zaten gerek yoktur."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"LIMIT 3 ile FETCH FIRST 3 ROWS WITH TIES arasındaki fark nedir?"**
 
-"LIMIT 3 tam olarak en fazla üç satır döndürür; üçüncü sırada berabere kalan satırlar varsa hangisinin geleceği belirsizdir. WITH TIES ise üçüncü satırla ORDER BY'a göre eşit olan bütün satırları da getirir, bu yüzden üçten fazla satır dönebilir. Bir yarışmada ilk üçü listelerken berabere kalanları keyfi olarak dışarıda bırakmamak için WITH TIES kullanırım. WITH TIES ORDER BY gerektirir ve PostgreSQL 13'ten beri vardır."
+"LIMIT 3 tam olarak en fazla üç satır döndürür; üçüncü sırada berabere kalan satırlar varsa hangisinin geleceği belirsizdir. WITH TIES ise üçüncü satırla ORDER BY'a göre eşit olan bütün satırları da getirir, bu yüzden üçten fazla satır dönebilir. Bir yarışmada ilk üçü listelerken berabere kalanları keyfi olarak dışarıda bırakmamak için WITH TIES kullanırım. WITH TIES ORDER BY gerektirir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Keyset sayfalamada ORDER BY satis DESC, kitap_id ASC kullanıyorsun. Sonraki sayfanın koşulunu nasıl yazarsın?"**
+
+"Satır karşılaştırması (a, b) < (x, y), iki kolon da aynı yönde sıralandığında doğru çalışır. Yönler karışıksa koşulu elle yazarım: WHERE satis < 80 OR (satis = 80 AND kitap_id > 4). Sıralamanın sonunda benzersiz bir kolon olmalı; yoksa eşit değerlerde satır atlanır ya da tekrar eder. Bu sorgu sık çalışacaksa indeksi de aynı yönlerle, satis DESC, kitap_id ASC olarak tanımlarım ki satırlar indeksten sıralı okunsun ve LIMIT yeterli satır gelince dursun."
 </Mulakat>
 
 <Kaynak page="queries-limit.html" label="7.6 LIMIT and OFFSET" />

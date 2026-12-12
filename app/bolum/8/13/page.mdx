@@ -41,10 +41,22 @@ xml, veri **zaten XML olarak** geliyorsa (e-fatura, SOAP servisleri, eski sistem
 - Dışarıdan XML gelen durumlar içindir. Sık sorgulanan alanları normal kolonlara çıkar; yeni tasarımda jsonb tercih edilir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"xml kolonu text kolonuna göre ne sağlar?"**
+
+"Biçimi bozuk bir belgeyi daha girişte reddeder; text bunu fark etmez. xpath gibi fonksiyonlarla belgenin içinden değer okunabilir. Ama xml'in karşılaştırma operatörü yoktur ve doğrudan indekslenemez."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir entegrasyondan XML belgeleri geliyor. Nasıl saklarsın?"**
 
 "Belgeyi kaynak olarak geldiği gibi bir xml kolonunda saklarım; bu sayede biçimi bozuk belgeler daha girişte reddedilir. Ama raporlarda ve filtrelerde kullanılacak alanları (tutar, tarih, karşı taraf) belgeyi alırken xpath ile okuyup normal kolonlara yazarım, çünkü xml'in karşılaştırma operatörü yok ve doğrudan indekslenemiyor. Veri yapısını ben belirliyorsam XML yerine jsonb ya da düz kolonlar seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"xml kolonunda tutulan faturalarda tutara göre filtreleyen bir sorgu çok yavaş. Ne yaparsın?"**
+
+"Her xpath çağrısı belgeyi yeniden ayrıştırır ve xml doğrudan indekslenemez; sorgu her satırı açıp okuyor. Sık sorgulanan alanı belgeyi alırken bir kez okuyup ayrı, numeric tipte bir kolona yazarım ve o kolona indeks kurarım. Mevcut satırlar için kolonu bir kez xpath ile doldururum. Kısa vadede xpath ifadesi üzerine bir ifade indeksi de kurulabilir, ama sorgunun o ifadeyi aynen kullanması gerekir."
 </Mulakat>
 
 <Kaynak page="datatype-xml.html" label="8.13 XML Type" />

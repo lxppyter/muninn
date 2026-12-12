@@ -34,7 +34,7 @@ PostgreSQL veri dizinindeki `pg_tblspc/` altına, yeni dizini gösteren bir bağ
 
 <Komut id="22.6/tablo" title="İki tablo, iki yer" caption="randevular veri dizininde (base/), rontgenler yeni diskte (pg_tblspc/)." />
 
-`pg_relation_filepath` tablonun dosyasının veri dizinine göre yolunu verir. Yolda `PG_19_...` alt dizini, PostgreSQL sürümüne özeldir; aynı dizini farklı sürümler (örneğin yükseltme sırasında) karışmadan kullanabilir.
+`pg_relation_filepath` tablonun dosyasının veri dizinine göre yolunu verir. Yoldaki `PG_19_...` alt dizini PostgreSQL sürümüne özeldir.
 
 Bir tabloyu bir tablespace'e koymak, o tablespace üzerinde **CREATE** yetkisi ister. Tablespace'ler de roller gibi kümeye aittir (21.1):
 
@@ -67,7 +67,7 @@ Her tabloda `TABLESPACE` yazmak yerine `default_tablespace` ayarı (oturum, rol 
 
 <Komut id="22.6/kayip" title="Disk gitti" caption="Katalog tabloyu tanıyor ama dosyası yok." />
 
-Bu yüzden tablespace dizinini veri dizini kadar güvenilir bir diske koy ve yedeklemeye dahil et; fiziksel yedek (pg_basebackup) tablespace'leri de alır. Geçici bir USB diske, ağ üzerinden bağlanan güvenilmez bir dizine ya da RAM diske tablespace kurma. Tablespace bir kota aracı da değildir: bir role ya da veritabanına alan sınırı koymaz.
+Bu yüzden tablespace dizinini veri dizini kadar güvenilir bir diske koy ve yedeklemeye dahil et; fiziksel yedek (pg_basebackup) tablespace'leri de alır. Geçici bir USB diske, ağ üzerinden bağlanan güvenilmez bir dizine ya da RAM diske tablespace kurma.
 </Tuzak>
 
 ## Akılda kalsın
@@ -77,7 +77,7 @@ Bu yüzden tablespace dizinini veri dizini kadar güvenilir bir diske koy ve yed
 - Dizin önceden var, boş ve postgres'e ait olmalı. CREATE TABLESPACE süper kullanıcı ister ve tek başına çalıştırılır.
 - Bir tabloyu tablespace'e koymak için o tablespace üzerinde CREATE yetkisi gerekir; `default_tablespace` ve `temp_tablespaces` varsayılanı değiştirir.
 - `ALTER TABLE ... SET TABLESPACE` dosyaları kopyalar ve bitene kadar ACCESS EXCLUSIVE kilit tutar; indeksler ayrıca taşınır.
-- Tablespace kümenin parçasıdır: disk kaybolursa küme bozulur. Yedek, ayrı depo ya da kota aracı değildir.
+- Tablespace kümenin parçasıdır: disk kaybolursa küme bozulur. Yedek ya da ayrı bir depo değildir.
 </Ozet>
 
 <Mulakat seviye="junior">
@@ -89,7 +89,7 @@ Bu yüzden tablespace dizinini veri dizini kadar güvenilir bir diske koy ve yed
 <Mulakat seviye="mid">
 **"Üretimde 300 GB'lık bir tabloyu yeni bir diske taşıman istendi. Nasıl yaparsın?"**
 
-"ALTER TABLE ... SET TABLESPACE tablonun dosyalarını kopyalar ve kopyalama bitene kadar ACCESS EXCLUSIVE kilit tutar; okumalar da bekler. 300 GB'da bu uzun bir kesinti demek. Önce pg_total_relation_size ile tablonun ve indekslerinin boyutunu, yeni diskin hızını ölçerim ve deneme ortamında süreyi görürüm. Kesinti kabul edilebiliyorsa bakım penceresinde tabloyu ve indeksleri ayrı ayrı taşırım, lock_timeout koyarak uzun süren bir sorgunun arkasında beklemesini önlerim. Kesinti kabul edilemiyorsa yeni tablespace'te yeni bir tablo oluşturup mantıksal replikasyonla ya da pg_repack gibi bir araçla veriyi arka planda kopyalar, kısa bir kilitle yer değiştiririm. Taşıma sırasında WAL üretimi de artar; replikaların gecikmesini izlerim."
+"ALTER TABLE ... SET TABLESPACE tablonun dosyalarını kopyalar ve kopyalama bitene kadar ACCESS EXCLUSIVE kilit tutar; okumalar da bekler. 300 GB'da bu uzun bir kesinti demek. Önce pg_total_relation_size ile tablonun ve indekslerinin boyutunu, yeni diskin hızını ölçerim ve deneme ortamında süreyi görürüm. Kesinti kabul edilebiliyorsa bakım penceresinde tabloyu ve indeksleri ayrı ayrı taşırım, lock_timeout koyarak uzun süren bir sorgunun arkasında beklemesini önlerim. Kesinti kabul edilemiyorsa yeni tablespace'te yeni bir tablo oluşturup veriyi mantıksal replikasyonla arka planda kopyalar, kısa bir kilitle yer değiştiririm. Taşıma sırasında WAL üretimi de artar; replikaların gecikmesini izlerim."
 </Mulakat>
 
 <Mulakat seviye="senior">

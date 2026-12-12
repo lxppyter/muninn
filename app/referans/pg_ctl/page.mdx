@@ -1,15 +1,15 @@
 export const metadata = {
   title: "pg_ctl",
-  description: "pg_ctl'in 18.3 ve 18.5'te anlatılmayan modları gerçek bir sunucuda: status ve çıkış kodları 3 ve 4, -o ile postgres'e seçenek vermek ve postmaster.opts, restart, reload ve SIGHUP, göreli yolla başlatılan sunucuda başka dizinden restart hatası, bir bekleme sunucusunu promote etmek; -w, -W ve -t.",
+  description: "pg_ctl'in 18.3 ve 18.5'te anlatılmayan modları gerçek bir sunucuda: status ve çıkış kodları 3 ve 4, -o ile postgres'e seçenek vermek ve postmaster.opts, restart, reload ve SIGHUP, göreli yolla başlatılan sunucuda başka dizinden restart hatası, bir standby'ı promote etmek; -w, -W ve -t.",
 };
 
 <Baslik
   id="pg_ctl"
-  lead="pg_ctl sunucuyu başlatır, durdurur, yeniden başlatır, ayarları yeniden yükletir ve bir bekleme sunucusunu birincil yapar. Başlatmayı 18.3'te, üç kapatma modunu (smart, fast, immediate) 18.5'te gördük. Bu sayfa diğer modlara ve günlük işte karşına çıkacak ayrıntılara bakıyor."
+  lead="pg_ctl sunucuyu başlatır, durdurur, yeniden başlatır, ayarları yeniden yükletir ve bir standby'ı birincil yapar. Başlatmayı 18.3'te, üç kapatma modunu (smart, fast, immediate) 18.5'te gördük. Bu sayfa diğer modlara ve günlük işte karşına çıkacak ayrıntılara bakıyor."
 />
 
 <Senaryo>
-**Kitapçı**'nın küçük bir sunucusu var; servis yöneticisi yok, DBA sunucuyu pg_ctl ile elle yönetiyor. Sunucu 5433 portunda çalışacak; yanına bir de bekleme sunucusu kurulacak.
+**Kitapçı**'nın küçük bir sunucusu var; servis yöneticisi yok, DBA sunucuyu pg_ctl ile elle yönetiyor. Sunucu 5433 portunda çalışacak; yanına bir de standby kurulacak.
 </Senaryo>
 
 <Komut id="pg_ctl/kur" title="pg_ctl initdb" caption="Çıktı yok. -o'daki seçenekler initdb'ye gitti: trust yerine peer ve scram-sha-256." />
@@ -54,11 +54,11 @@ En kötü sonuç bu: `restart` ilk yarısını, yani durdurmayı başardı, ikin
 
 ## promote
 
-`promote`, doküman deyişiyle veri dizinindeki bekleme sunucusuna bekleme modunu bitirip okuma-yazma işlemlerine başlamasını söyler. Önce bir bekleme sunucusu kuralım; `pg_basebackup -R` bağlantı ayarını ve `standby.signal` dosyasını yazar:
+`promote`, doküman deyişiyle veri dizinindeki standby'a bekleme modunu bitirip okuma-yazma işlemlerine başlamasını söyler. Önce bir standby kuralım; `pg_basebackup -R` bağlantı ayarını ve `standby.signal` dosyasını yazar:
 
-<Komut id="pg_ctl/promote" title="Bekleme sunucusunu birincil yapmak" caption="Önce t (kurtarmada), promote'tan sonra f. standby.signal silindi; yeni birincil 2. zaman çizgisinde, eski birincil 1'de." />
+<Komut id="pg_ctl/promote" title="Standby'ı birincil yapmak" caption="Önce t (kurtarmada), promote'tan sonra f. standby.signal silindi; yeni birincil 2. zaman çizgisinde, eski birincil 1'de." />
 
-Promote edilen sunucu yeni bir zaman çizgisine (timeline) geçer; iki sunucu artık ayrı yollarda. Eski birincili yeniden bekleme sunucusu yapmak `pg_rewind` sayfasının konusu.
+Promote edilen sunucu yeni bir zaman çizgisine (timeline) geçer; iki sunucu artık ayrı yollarda. Eski birincili yeniden standby yapmak `pg_rewind` sayfasının konusu.
 
 ## Beklemek: -w, -W, -t
 
@@ -80,7 +80,7 @@ Doküman, `-w`'nun (`--wait`) `start`, `stop`, `restart`, `promote` ve `register
 - `reload` SIGHUP gönderir; yeniden başlatma gerektirmeyen ayarlar için yeter.
 - `-D`'ye mutlak yol ver: göreli yolla başlatılan sunucu başka dizinden `restart` edilince durur ve açılmaz.
 - `-w` varsayılan; `-t` varsayılan 60 saniye. Zaman aşımı, işlemin başarısız olduğu anlamına gelmez; log'a bak.
-- `promote` bekleme sunucusunu okuma-yazma yapar; standby.signal silinir.
+- `promote` standby'ı okuma-yazma yapar; standby.signal silinir.
 </Ozet>
 
 <Mulakat seviye="junior">
@@ -98,7 +98,7 @@ Doküman, `-w`'nun (`--wait`) `start`, `stop`, `restart`, `promote` ve `register
 <Mulakat seviye="senior">
 **"Bir failover sırasında pg_ctl promote kullanacaksın. Öncesinde ve sonrasında neye dikkat edersin?"**
 
-"Öncesinde eski birincilin gerçekten durduğundan ya da trafiğinin kesildiğinden emin olurum; iki sunucu birlikte yazmaya başlarsa split-brain olur. Bekleme sunucusunun ne kadar geride olduğuna bakarım, kaybedilecek veriyi bilmek için. promote varsayılan olarak tamamlanmasını bekler; sonra pg_is_in_recovery()'nin false döndüğünü doğrularım. Sonrasında uygulamaları yeni birincile yönlendiririm, diğer replikaları ona bağlarım ve eski birincili doğrudan başlatmam: ayrı bir zaman çizgisine geçti, onu yeniden bekleme sunucusu yapmak için pg_rewind ya da yeni bir pg_basebackup gerekir. Uzun bir kurtarma varsa pg_ctl'in zaman aşımına düşmesinin işlemin başarısız olduğu anlamına gelmediğini de bilirim; doküman işlemin arka planda sürebileceğini söylüyor."
+"Öncesinde eski birincilin gerçekten durduğundan ya da trafiğinin kesildiğinden emin olurum; iki sunucu birlikte yazmaya başlarsa split-brain olur. Standby'ın ne kadar geride olduğuna bakarım, kaybedilecek veriyi bilmek için. promote varsayılan olarak tamamlanmasını bekler; sonra pg_is_in_recovery()'nin false döndüğünü doğrularım. Sonrasında uygulamaları yeni birincile yönlendiririm, diğer replikaları ona bağlarım ve eski birincili doğrudan başlatmam: ayrı bir zaman çizgisine geçti, onu yeniden standby yapmak için pg_rewind ya da yeni bir pg_basebackup gerekir. Uzun bir kurtarma varsa pg_ctl'in zaman aşımına düşmesinin işlemin başarısız olduğu anlamına gelmediğini de bilirim; doküman işlemin arka planda sürebileceğini söylüyor."
 </Mulakat>
 
 <Kaynak page="app-pg-ctl.html" label="pg_ctl" />

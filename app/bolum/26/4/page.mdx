@@ -38,7 +38,7 @@ Ne oldu: birincilde VACUUM silinen 5000 satırı fiziksel olarak temizledi. Biri
 
 <Komut id="26.4/kilit" title="Replikada okunan tablo, birincilde DROP TABLE" caption="DROP'un kilidi replikada da alınmalı; okuyan oturum 3 saniye sonra iptal edildi." />
 
-`DROP TABLE`, `TRUNCATE`, bazı `ALTER TABLE`'lar ve VACUUM'un tablo sonunu kesmesi, birincilde **AccessExclusiveLock** alır. Bu kilit WAL ile replikaya gelir ve oynatma sırasında replikada da alınmalıdır. Tabloyu okuyan bir oturum, o kilidin önündedir. Bu çatışmayı aşağıdaki `hot_standby_feedback` **çözmez**.
+`DROP TABLE`, `TRUNCATE`, bazı `ALTER TABLE`'lar ve VACUUM'un tablo sonunu kesmesi, birincilde **AccessExclusiveLock** alır. Bu kilit WAL ile replikaya gelir ve oynatma sırasında replikada da alınmalıdır. Tabloyu okuyan bir oturum, o kilidin önündedir. Doküman aşağıdaki `hot_standby_feedback`'i yalnızca temizlik (VACUUM) çatışmalarının çözümü olarak anar; kilit çatışması ayrı bir türdür.
 
 Çatışmalar veritabanı başına sayılır:
 

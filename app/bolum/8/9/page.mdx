@@ -66,10 +66,22 @@ Bu sayede "şu ağdan kaç bağlantı var?" sorusu da `WHERE client_addr << '10.
 - `pg_stat_activity.client_addr` bir inet'tir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Kullanıcıların giriş IP'lerini saklayacağız. Hangi tip, neden?"**
 
 "inet. Adresi girişte doğrular, IPv4 ve IPv6'yı aynı kolonda tutar ve metinden daha az yer kaplar. En önemlisi, ağ operatörleri vardır: 'şu alt ağdan gelen girişler' sorusunu `WHERE ip << '10.20.0.0/16'` ile doğru cevaplarım; metinde bunu LIKE ile yapmak hem yanlış eşleşmelere açık hem de kırılgan. Ağların kendisini, örneğin izin verilen ağ listesini saklıyorsam cidr kullanırım; cidr maskenin dışında bit kabul etmediği için hatalı ağ tanımlarını da yakalar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"inet ile cidr arasındaki fark nedir?"**
+
+"inet bir adres tutar; istenirse ağ maskesiyle birlikte. cidr bir ağı tutar ve daha katıdır: maskenin sağında bit bulunmasına izin vermez, yani bir adresi ağ gibi yazarsan reddeder. Bağlanan istemcilerin adresleri için inet, izin verilen ağların listesi için cidr kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Belirli bir alt ağdan gelen bağlantıların sayısını anlık olarak nasıl görürsün?"**
+
+"pg_stat_activity görünümündeki client_addr kolonu inet tipindedir. `SELECT count(*) FROM pg_stat_activity WHERE client_addr << '10.20.0.0/16'` ile o ağdan gelen bağlantıları sayarım; `<<` 'şu ağın içinde mi' diye sorar. Gerekirse client_addr'a göre gruplayıp hangi adresin kaç bağlantı açtığını görürüm. Yerel soket üzerinden gelen bağlantılarda client_addr NULL olduğunu da hesaba katarım."
 </Mulakat>
 
 <Kaynak page="datatype-net-types.html" label="8.9 Network Address Types" />

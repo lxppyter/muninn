@@ -102,7 +102,7 @@ En büyük kolaylık: **sıra serbest**. PostgreSQL argümanları adlarına baka
 <Sql id="4.3/dok-adli-sira" title="Sıra değişti, sonuç değişmedi" caption="sira_1 ve sira_2 aynı çağrının farklı sırada yazılmışı. Üçüncü kolon eski := yazılışı; geriye uyumluluk için hâlâ çalışıyor." />
 
 <Derin title=":= neden eski?">
-`=>` SQL standardının yazılışı ve PostgreSQL 9.5'ten beri destekleniyor. Ondan önce yalnızca `:=` vardı. Eski kodlar kırılmasın diye `:=` hâlâ çalışıyor.
+Doküman adlı yazılışta `=>` kullanılmasını anlatır ve `:=`'ye dayanan eski yazılışın **geriye uyumluluk için** hâlâ desteklendiğini söyler. Eski kodlarda görürsen şaşırma.
 
 Yeni kodda `=>` kullan. `:=` işareti PL/pgSQL'de atama işlemi olarak da kullanıldığı için (`x := 5;`) bir fonksiyon gövdesinin içinde okurken iki anlamı karışabilir.
 </Derin>
@@ -124,7 +124,7 @@ Parametre adları fonksiyonun **dış yüzünün** bir parçası olur. `a` param
 
 <Sql id="4.3/ad-degistirme" title="Parametrenin adını değiştirmek" caption="HINT çözümü söylüyor: önce DROP FUNCTION, sonra yeniden CREATE." />
 
-PostgreSQL buna izin vermiyor, çünkü `a => ...` diye yazılmış çağrılar sessizce kırılırdı. Fonksiyonu silip yeniden oluşturursan bu kez o çağrıların hepsi "function does not exist" hatası vermeye başlar.
+PostgreSQL buna izin vermiyor. Doküman gerekçeyi şöyle verir: bu kısıtlar, fonksiyon değiştirildiğinde mevcut çağrıların çalışmayı bırakmaması için konmuştur; `a => ...` diye yazılmış her çağrı yeni adla kırılırdı. Adı olmayan bir parametreye sonradan ad vermek ise serbesttir. Fonksiyonu silip yeniden oluşturursan bu kez o çağrıların hepsi "function does not exist" hatası vermeye başlar.
 
 Bu yüzden adlı yazılışı yaygın kullanan bir sistemde parametre adlarını değiştirmek, fonksiyonun imzasını değiştirmek kadar ciddi bir iştir.
 </Tuzak>
@@ -204,17 +204,24 @@ Notun ikinci yarısı: aynı toplama fonksiyonu **pencere fonksiyonu** olarak ku
 - Toplama fonksiyonunda adlı yazılış yok; aynı fonksiyon `OVER` ile pencere fonksiyonu olarak çağrılırsa var.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir fonksiyona argümanları adıyla vermenin ne faydası var?"**
 
 "Çok parametreli ve varsayılan değerli fonksiyonlarda iki faydası var. Birincisi okunabilirlik: `make_interval(days => 10)` yazınca 10'un ne olduğunu herkes anlıyor; konumsal yazılışta `make_interval(0, 0, 0, 10)` yazmak gerekirdi. İkincisi esneklik: konumsal yazılışta yalnızca sondaki parametreler atlanabilir. Ortadaki bir seçeneği değiştirmek için ondan önceki bütün varsayılanları elle yazmak gerekir. Adlı yazılışta yalnızca değiştirmek istediğim parametreyi yazarım. Bedeli de var: parametre adları fonksiyonun dış yüzünün parçası olur, adı değiştirmek o çağrıları kırar."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Fonksiyon parametresinin varsayılan değeri var ama sonuç NULL çıkıyor. Neden olabilir?"**
 
 "Büyük ihtimalle argüman hiç yazılmamış değil, NULL olarak gönderilmiş. Varsayılan değer yalnızca argüman çağrıda hiç yoksa kullanılır. NULL açıkça verilirse parametre NULL olur. Fonksiyon STRICT tanımlıysa gövdesi hiç çalışmaz ve sonuç doğrudan NULL döner. Uygulama boş alanları NULL olarak gönderiyorsa ya o argümanı göndermemeli ya da `coalesce` ile doldurmalı."
 </Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok yerde adlı yazılışla çağrılan bir fonksiyonun parametre adını değiştirmek istiyorlar. Nasıl yaklaşırsın?"**
+
+"CREATE OR REPLACE FUNCTION buna izin vermez; doküman, mevcut çağrılar çalışmayı bırakmasın diye bir giriş parametresinin adının değiştirilemeyeceğini söyler. DROP FUNCTION ve yeniden CREATE ise başka bir sorun açar: doküman, yeniden oluşturulan fonksiyonun eskisiyle aynı nesne olmadığını, ona bağlı view, trigger ve kural gibi nesnelerin de silinip yeniden kurulması gerektiğini söyler. Ayrıca adla yazılmış her çağrı yeni adla kırılır. Bu yüzden önce fonksiyona kimin bağlı olduğunu ve nerede adla çağrıldığını çıkarırım. Ya yeni adla ikinci bir fonksiyon açıp çağrıları kademeli taşırım ya da değişikliği bağımlı nesnelerle birlikte tek bir geçişte, test ortamında denedikten sonra yaparım."
+</Mulakat>
+
 
 <Kaynak page="sql-syntax-calling-funcs.html" label="4.3 Calling Functions" />
 

@@ -10,7 +10,9 @@
     "examples": "node scripts/run-examples.mjs",
     "check:visuals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-visuals.mjs",
     "visuals": "node scripts/build-visual-data.mjs",
-    "data": "npm run examples && npm run visuals && npm run check:visuals"
+    "data": "npm run examples && npm run visuals && npm run check:visuals",
+    "postbuild": "pagefind --site out --silent",
+    "serve:out": "node scripts/serve-out.mjs"
   },
   "dependencies": {
     "@mdx-js/loader": "^3.1.1",
@@ -30,6 +32,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "pagefind": "^1.6.0",
     "pg": "^8.23.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"

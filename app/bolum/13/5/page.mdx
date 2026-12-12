@@ -29,7 +29,7 @@ Hata mesajı değişebilir ve dile göre çevrilebilir; uygulama hatayı mesajda
 | 40001 | serialization_failure | Repeatable Read ve Serializable çakışmaları |
 | 40P01 | deadlock_detected | deadlock'ta kurban seçilen işlem (13.3) |
 
-Serializable kullanılıyorsa, eşzamanlı eklemelerden doğan 23505 (benzersizlik ihlali) ve 23P01 (dışlama ihlali) hataları da aslında bir serileştirme sorunu olabilir; doküman bu durumlarda da yeniden denemeyi önerir.
+Serializable kullanılıyorsa, eşzamanlı eklemelerden doğan 23505 (benzersizlik ihlali) ve 23P01 (dışlama ihlali) hataları da aslında bir serileştirme sorunu olabilir. Doküman bazı durumlarda bunları da yeniden denemenin uygun olduğunu, ama kalıcı bir hatayı da gösterebilecekleri için daha dikkatli olmak gerektiğini söyler.
 
 ## Yeniden denemek: baştan ve yeniden okuyarak
 
@@ -92,7 +92,19 @@ hata olursa:
 - Deneme sayısını sınırla, denemeler arasında rastgele bekle, e-posta ve ödeme gibi dış işleri işlemin dışında yap.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Uygulama bir serileştirme hatasını nasıl tanımalı?"**
+
+"Hata mesajından değil SQLSTATE kodundan. Mesaj değişebilir ve dile göre çevrilebilir. Serileştirme hatası her zaman 40001'dir; deadlock'ta kurban seçilen işlem ise 40P01 alır. İkisinde de işlem baştan tekrar denenir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir işlemde hata aldıktan sonra aynı komutu tekrar çalıştırınca 'current transaction is aborted' hatası alıyorsun. Neden?"**
+
+"Bir işlemde hata oluşunca o işlem bozulur: COMMIT edilemez ve içinde başka komut çalıştırılamaz. Tek yol ROLLBACK ve yeni bir işlem. Yeniden denemede yalnızca hatalı komut değil, bütün işlem baştan çalıştırılmalı ve veriler yeniden okunmalıdır; doküman da işlemin, hangi SQL'in çalışacağına karar veren mantık dahil, tamamen tekrarlanması gerektiğini söyler."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Ekip, tutarlılık sorunlarını çözmek için bütün uygulamayı Serializable seviyesine geçirmek istiyor. Neye dikkat edersin?"**
 
 "Serializable doğru bir seçim olabilir, ama uygulamanın her işlemi yeniden denemeye hazır olmalı; aksi hâlde kullanıcılar daha önce görmedikleri hatalar alır. Önce bütün veritabanı işlemlerinin tek bir ortak yerden, yeniden deneme döngüsüyle çalıştırıldığından emin olurum: SQLSTATE 40001 ve 40P01'de ROLLBACK, kısa rastgele bekleme, sınırlı sayıda yeniden deneme. İşlemlerin içinde e-posta, ödeme veya başka bir servise çağrı yapılmadığını kontrol ederim; bunlar her denemede tekrarlanır. İşlemleri kısa tutarım: uzun işlemler daha çok çakışır ve daha çok iptal edilir. Salt okunur işlemleri READ ONLY olarak işaretlerim; Serializable'da bu, gereksiz iptalleri azaltır. Geçişten sonra serileştirme hatalarının sıklığını izlerim; pg_stat_database'deki xact_rollback ve uygulama kayıtlarındaki 40001 sayısı ani bir artış gösterirse, en çok çakışan işlemleri bulup tasarımlarını gözden geçiririm."

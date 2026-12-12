@@ -68,7 +68,19 @@ Bir değeri silmek ise mümkün değildir:
 - Sık değişen listeler için başvuru tablosu ya da `CHECK` daha esnektir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Bir enum kolonunu ORDER BY ile sıralayınca değerler neden alfabetik gelmiyor?"**
+
+"Enum değerleri alfabeye göre değil, tipin tanımındaki sıraya göre sıralanır. Bu bilinçli bir özelliktir: örneğin bir sürecin adımları iş akışı sırasıyla gelir. Aynı sıra < ve > karşılaştırmalarında da geçerlidir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir enum'a yeni bir değer ekledin ve aynı işlemde kullanmaya çalışınca hata aldın. Neden?"**
+
+"Eklenen değer, ekleme işlemi commit edilmeden kullanılamaz. ALTER TYPE ... ADD VALUE'yu önce kendi işleminde çalıştırıp commit ederim, değeri kullanan komutları sonraki işlemde çalıştırırım. Yeni değeri BEFORE ya da AFTER ile istediğim yere ekleyebilirim; araya eklenen değer kesirli bir sıra numarası alır."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir sipariş durumu kolonu için enum mu, başvuru tablosu mu, CHECK mi kullanırsın?"**
 
 "Duruma göre. Değerler sabit ve doğal bir sırası varsa enum kullanırım: kompakttır, geçersiz değerleri reddeder ve ORDER BY durum süreç sırasıyla gelir. Ama enum'dan değer silinemez ve sırası değiştirilemez. Liste iş birimlerinin isteğiyle sık değişecekse ya da durumların açıklama, aktif/pasif gibi ek bilgileri olacaksa bir başvuru tablosu ve yabancı anahtar kullanırım. Çok küçük ve nadiren değişen bir liste için text ile bir CHECK kısıtı da yeterli; değiştirmek kolay, ama sıralama alfabetik olur."

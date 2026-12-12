@@ -64,17 +64,17 @@ Doküman: her satır, çoğu makinede **23 baytlık** sabit bir başlıkla başl
 | `t_xmax` | Satırı silen ya da güncelleyen işlem; yoksa 0 |
 | `t_cid` | İşlem içindeki komut numarası |
 | `t_ctid` | Bu satırın ya da daha yeni sürümünün yeri |
-| `t_infomask`, `t_infomask2` | Bayraklar ve sütun sayısı |
+| `t_infomask`, `t_infomask2` | Bayraklar ve kolon sayısı |
 | `t_hoff` | Kullanıcı verisinin başladığı yer |
 
 `t_xmin` ve `t_xmax`'ı 13.1'de MVCC'yi anlatırken görmüştük; `t_ctid`'nin bir güncellemeden sonra yeni sürüme işaret ettiğini 66.7'de göreceğiz.
 
-**NULL bit haritası:** doküman, yalnızca satırda NULL varsa bulunduğunu, her sütun için bir bit tuttuğunu ve **1'in NULL değil, 0'ın NULL** demek olduğunu söyler. Örnekte yalnızca telefonu NULL olan Can'ın satırında `t_bits = 11000000` var: id ve ad dolu, telefon NULL. Diğer satırlarda harita yok; doküman, harita yoksa bütün sütunların NULL olmadığının varsayıldığını söyler. NULL bir değer satırda yer kaplamaz: Can'ın satırı 32 bayt, diğerleri 42 ve 43.
+**NULL bit haritası:** doküman, yalnızca satırda NULL varsa bulunduğunu, her kolon için bir bit tuttuğunu ve **1'in NULL değil, 0'ın NULL** demek olduğunu söyler. Örnekte yalnızca telefonu NULL olan Can'ın satırında `t_bits = 11000000` var: id ve ad dolu, telefon NULL. Diğer satırlarda harita yok; doküman, harita yoksa bütün kolonların NULL olmadığının varsayıldığını söyler. NULL bir değer satırda yer kaplamaz: Can'ın satırı 32 bayt, diğerleri 42 ve 43.
 
 `t_hoff` hep 24: 23 baytlık başlık, platformun hizalama kuralına göre 24'e yuvarlandı. Doküman, `t_hoff`'un her zaman platformun MAXALIGN katı olması gerektiğini söyler.
 
 <Tuzak>
-**Her satırın 23 bayt + işaretçi için 4 bayt sabit bir maliyeti var.** İki `int` sütunluk bir tabloda veri 8 bayt, ama satır başına ek yük yaklaşık 28 bayt; tablo verinin üç-dört katı yer kaplar. Milyarlarca küçük satırı olan bir tabloda (olay kayıtları, ölçümler) bu ciddi bir fark yaratır. Böyle tablolarda satır sayısını azaltan tasarımlar (birden fazla ölçümü bir dizi ya da bir satırda toplamak) diski ve önbelleği belirgin biçimde rahatlatabilir.
+**Her satırın 23 bayt + işaretçi için 4 bayt sabit bir maliyeti var.** İki `int` kolonluk bir tabloda veri 8 bayt, ama satır başına ek yük yaklaşık 28 bayt; tablo verinin dört katından fazla yer kaplar. Milyarlarca küçük satırı olan bir tabloda (olay kayıtları, ölçümler) bu ciddi bir fark yaratır. Böyle tablolarda satır sayısını azaltan tasarımlar (birden fazla ölçümü bir dizi ya da bir satırda toplamak) diski ve önbelleği belirgin biçimde rahatlatabilir.
 </Tuzak>
 
 ## Akılda kalsın

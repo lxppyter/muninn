@@ -83,7 +83,7 @@ Dosya adları süreç numarasıyla başladığı için örnek o kısmı `sed` il
 <Mulakat seviye="mid">
 **"jit = on olmasına rağmen EXPLAIN ANALYZE'da hiç JIT görmüyorsun. Neleri kontrol edersin?"**
 
-"Önce pg_jit_available()'a bakarım. false ise ya ayar oturumda gerçekten açık değil ya da JIT sağlayıcısı yüklenemiyor. jit_provider'ın değerini ve kütüphanenin kurulu olup olmadığını kontrol ederim; bazı paketlerde LLVM desteği ayrı pakettir ve eksikse hata vermeden JIT devre dışı kalır. true ise sorgunun tahmini maliyetini jit_above_cost ile karşılaştırırım; eşiğin altındaysa JIT yapılmaz. Ayrıca EXPLAIN'i COSTS OFF ile çalıştırıyorsam JIT bölümünün görünmediğini, hazırlanmış sorgularda da kararın plan anında verildiğini hesaba katarım."
+"Önce pg_jit_available()'a bakarım. false ise ya ayar oturumda gerçekten açık değil ya da JIT sağlayıcısı yüklenemiyor. jit_provider'ın değerini ve kütüphanenin kurulu olup olmadığını kontrol ederim; bazı paketlerde LLVM desteği ayrı pakettir ve eksikse hata vermeden JIT devre dışı kalır. true ise sorgunun tahmini maliyetini jit_above_cost ile karşılaştırırım; eşiğin altındaysa JIT yapılmaz. Ayrıca hazırlanmış sorgularda kararın plan anında verildiğini hesaba katarım."
 </Mulakat>
 
 <Mulakat seviye="senior">

@@ -58,7 +58,19 @@ Tamsayı ve tarih aralıkları her zaman `[a,b)` biçimine çevrilir:
 - `EXCLUDE USING gist (hekim WITH =, zaman WITH &&)` çakışan kayıtları veritabanında engeller.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"[10:00, 10:30) aralığı 10:30'u içerir mi?"**
+
+"Hayır. [ sınırın dahil, ) hariç olduğunu söyler. Bu yüzden 10:30'da başlayan bir randevu bu aralıkla çakışmaz. Tamsayı ve tarih aralıkları her zaman [a,b) biçimine çevrilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir rezervasyonun belirli bir anı kapsayıp kapsamadığını ve iki rezervasyonun çakışıp çakışmadığını nasıl sorarsın?"**
+
+"Aralık bir anı içeriyor mu diye @> ile sorarım: WHERE kalis @> '2026-12-10'::date. İki aralığın çakışıp çakışmadığını && ile sorarım. Başlangıç ve bitiş iki ayrı kolondaysa aynı koşulu her sorguda elle yazmak gerekir ve kolayca yanlış kurulur; bu yüzden tek bir aralık kolonu tercih ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir odanın aynı tarihlerde iki kez rezerve edilmesini nasıl engellersin?"**
 
 "Uygulamadaki SELECT-sonra-INSERT kontrolü eşzamanlı işlemlerde yetmez; ikisi de boş görüp ikisi de ekleyebilir. Rezervasyonu bir daterange (ya da saat önemliyse tstzrange) kolonunda tutarım ve EXCLUDE USING gist (oda_no WITH =, tarihler WITH &&) kısıtı tanımlarım. oda_no gibi skaler bir kolonu GiST'e koymak için btree_gist eklentisi gerekir. Aralıkları [giriş, çıkış) olarak yarı açık tutarım; böylece bir misafirin çıktığı gün diğerinin girmesi çakışma sayılmaz. Kural veritabanında olduğu için hangi uygulama yazarsa yazsın uygulanır."

@@ -65,7 +65,19 @@ Incremental Sort, sıranın bir kısmı indeksten geldiği için tam sıralamada
 - Çok kolonlu indeks yalnızca bütün kolonlar aynı yönde sıralanırsa doğrudan kullanılır; karışık yön için `(a, b DESC)`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"(eklenme) indeksi ORDER BY eklenme DESC için de kullanılabilir mi?"**
+
+"Evet. B-tree iki yöne de okunabildiği için aynı indeks hem artan hem azalan sıralamaya yarar; ayrıca DESC indeks kurmak gerekmez. İndeksin sıralama faydası en çok LIMIT ile az satır istendiğinde görülür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"ORDER BY fiyat DESC LIMIT 3 sorgusu fiyatı olmayan kitapları getiriyor. Neden ve nasıl düzeltirsin?"**
+
+"PostgreSQL'de NULL her değerden büyük sayılır; azalan sıralamada en başa gelir. Sorguya NULLS LAST eklerim. Ama bu sıra normal (fiyat) indeksinin tersten okunuşuyla aynı değildir, o yüzden indeks kullanılmaz. Sorgu hep böyle çalışıyorsa indeksi de aynı sırayla kurarım: (fiyat DESC NULLS LAST)."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"SELECT * FROM events ORDER BY created_at DESC LIMIT 50 sorgusu 100 milyon satırlık tabloda yavaş. Ne yaparsın? Sonraki sayfalar ne olacak?"**
 
 "Önce created_at üzerinde bir B-tree indeks kurarım (CONCURRENTLY ile). Planlayıcı indeksi tersten okur ve 50 satırda durur; tablonun boyutundan bağımsız olarak hızlı olur. created_at NULL olabiliyorsa ya kolonu NOT NULL yaparım ya da sorguyu ve indeksi DESC NULLS LAST ile aynı sıraya getiririm, yoksa indeks sıralamaya uymaz. Sayfalar için OFFSET kullanmam: OFFSET 100000 indeksin ilk 100.000 girdisini okuyup atar. Son görülen satırın değerleriyle devam ederim: `WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 50` (9.26). Aynı zamanda birden fazla olay olabileceği için sıralamaya id ekler, indeksi de (created_at, id) olarak kurarım."

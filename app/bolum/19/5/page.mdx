@@ -56,7 +56,7 @@ Checkpoint'ler **checkpoint_warning** (30 sn) süresinden daha sık geldiğinde 
 
 <Komut id="19.5/sayac" title="pg_stat_checkpointer" caption="Hiç zamanlı checkpoint yok; hepsi WAL dolduğu için istendi." />
 
-Sağlıklı bir sunucuda checkpoint'lerin çoğu **zamanlı** (`num_timed`) olmalıdır; `num_requested` sürekli artıyorsa max_wal_size yükün altında kalıyordur. Yaygın bir başlangıç: checkpoint_timeout'u 15–30 dakika yapmak ve max_wal_size'ı, yoğun saatlerde bile checkpoint'lerin çoğunu zamanın başlatacağı kadar büyük tutmak. Bedeli: çökmeden sonra uygulanacak WAL artar, kurtarma uzar (18.5). İkisi arasındaki dengeyi bilerek seç.
+Sağlıklı bir sunucuda checkpoint'lerin çoğu **zamanlı** (`num_timed`) olmalıdır; `num_requested` sürekli artıyorsa max_wal_size yükün altında kalıyordur. Çözüm: checkpoint_timeout'u büyütmek ve max_wal_size'ı, yoğun saatlerde bile checkpoint'lerin çoğunu zamanın başlatacağı kadar büyük tutmak. Bedeli: doküman deyişiyle bu değerleri büyütmek çökme sonrası kurtarmanın süresini uzatabilir (18.5). İkisi arasındaki dengeyi bilerek seç.
 </Tuzak>
 
 ## Diğer ayarlar
@@ -91,7 +91,7 @@ Sağlıklı bir sunucuda checkpoint'lerin çoğu **zamanlı** (`num_timed`) olma
 <Mulakat seviye="senior">
 **"Bir replikanın sürekli geride kaldığı ve WAL arşivinin günde 2 TB büyüdüğü bir sistemde WAL hacmini nasıl düşürürsün?"**
 
-"Önce WAL'ın nereden geldiğini ölçerim: pg_stat_wal'da tam sayfa yazımlarının (wal_fpi) toplam kayıtlara oranına, pg_stat_statements'ta wal_bytes'a göre en çok WAL üreten sorgulara bakarım. Tam sayfa oranı yüksekse checkpoint'ler sıktır: checkpoint_timeout'u 15–30 dakikaya, max_wal_size'ı checkpoint'lerin çoğunu zaman başlatacak kadar büyütürüm; bunun çökme sonrası kurtarma süresini uzatacağını hesaplayıp kabul edilebilir olduğunu doğrularım. wal_compression'ı lz4 ya da zstd ile açarak tam sayfaları sıkıştırırım. Sorgu tarafında gereksiz güncellemeleri, örneğin değeri değişmeyen kolonları her seferinde yazan UPDATE'leri, hiç kullanılmayan indeksleri ve büyük yüklemeleri indeksler varken yapan işleri ararım; her indeks her yazmada ek WAL demektir. Yeniden üretilebilen ara tablolar için UNLOGGED'u değerlendiririm. Değişikliklerden sonra günlük WAL hacmini ve replika gecikmesini karşılaştırırım."
+"Önce WAL'ın nereden geldiğini ölçerim: pg_stat_wal'da tam sayfa yazımlarının (wal_fpi) toplam kayıtlara oranına, pg_stat_statements'ta wal_bytes'a göre en çok WAL üreten sorgulara bakarım. Tam sayfa oranı yüksekse checkpoint'ler sıktır: checkpoint_timeout'u ve max_wal_size'ı checkpoint'lerin çoğunu zaman başlatacak kadar büyütürüm; bunun çökme sonrası kurtarma süresini uzatacağını hesaplayıp kabul edilebilir olduğunu doğrularım. wal_compression'ı lz4 ya da zstd ile açarak tam sayfaları sıkıştırırım. Sorgu tarafında gereksiz güncellemeleri, örneğin değeri değişmeyen kolonları her seferinde yazan UPDATE'leri, hiç kullanılmayan indeksleri ve büyük yüklemeleri indeksler varken yapan işleri ararım; her indeks her yazmada ek WAL demektir. Yeniden üretilebilen ara tablolar için UNLOGGED'u değerlendiririm. Değişikliklerden sonra günlük WAL hacmini ve replika gecikmesini karşılaştırırım."
 </Mulakat>
 
 <Kaynak page="runtime-config-wal.html" label="19.5 Write Ahead Log" />

@@ -95,7 +95,7 @@ Sorgu yalnızca ilk 10 satırı istiyorsa PostgreSQL bütün satırları sırala
 <Tuzak>
 **work_mem'i "her sorgu için bir kez" sanmak.** Sıralamalar diske taşıyor diye `work_mem`'i 1 GB yapmak cazip gelir. Ama work_mem **sorgu başına değil, düğüm başına** bir sınırdır: bir sorguda üç Sort ve iki Hash düğümü varsa beşi de ayrı ayrı bu kadar bellek kullanabilir. Yüz bağlantı aynı anda böyle sorgular çalıştırırsa sunucunun belleği tükenir ve işletim sistemi PostgreSQL süreçlerini öldürebilir.
 
-Güvenli yol: genel work_mem'i makul bir değerde bırak (örneğin 16–64 MB), büyük sıralama yapan belirli rapor sorguları için yalnızca o işlemde artır: `SET LOCAL work_mem = '256MB'`. Bellek ayarları 19. bölümde.
+Doküman varsayılanın 4 MB olduğunu ve toplam bellek kullanımının work_mem'in birçok katı olabileceğini söyler. Güvenli yol: genel work_mem'i makul bir değerde bırak, büyük sıralama yapan belirli rapor sorguları için yalnızca o işlemde artır: `SET LOCAL work_mem = '256MB'`. Bellek ayarları 19. bölümde.
 </Tuzak>
 
 <Tuzak>
@@ -136,7 +136,19 @@ Yavaş bir sorgunun planında sırayla şunlara bak:
 - EXPLAIN ANALYZE sorguyu gerçekten çalıştırır: veri değiştiren komutları `BEGIN … ROLLBACK` içinde incele.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"EXPLAIN ile EXPLAIN ANALYZE arasındaki fark nedir?"**
+
+"EXPLAIN sorguyu çalıştırmadan planlayıcının seçtiği planı ve tahminlerini gösterir. EXPLAIN ANALYZE sorguyu gerçekten çalıştırır ve her düğümün yanına gerçek satır sayısını, döngü sayısını ve süreyi yazar. Bu yüzden INSERT, UPDATE ve DELETE'i EXPLAIN ANALYZE ile incelerken komutu BEGIN ... ROLLBACK içinde çalıştırırım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Planda Sort Method: external merge Disk görüyorsun. Ne anlama gelir, ne yaparsın?"**
+
+"Sıralama work_mem'e sığmamış ve diske taşmış demektir; disk bellekten çok daha yavaştır. work_mem sorgu başına değil, her sıralama ve hash işlemi başına bir sınırdır; doküman toplam kullanımın work_mem'in birçok katı olabileceğini söyler. Bu yüzden genel ayarı büyütmek yerine o rapor için işlem içinde SET LOCAL work_mem ile artırırım. Sorgu yalnızca ilk birkaç satırı istiyorsa ORDER BY kolonu üzerindeki bir indeks sıralamayı tamamen kaldırabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir sorgu planında Nested Loop görüyorsun; iç düğüm loops=50000 ve toplam süre 40 saniye. Ne düşünürsün?"**
 
 "İç düğüm 50.000 kez çalışmış; Nested Loop'u planlayıcı büyük ihtimalle dış tarafın az satır döndüreceğini tahmin ettiği için seçti. İlk olarak dış düğümün tahmini rows değeriyle actual rows'unu karşılaştırırım. Tahmin 50 gibi küçük bir sayı, gerçek 50.000 ise sorun yanlış tahmindir: bayat istatistik, birbirine bağlı kolonlar ya da fonksiyonlu bir koşul olabilir. Önce ANALYZE çalıştırırım; birbirine bağlı kolonlar varsa CREATE STATISTICS ile çok kolonlu istatistik eklerim (14.2). Tahmin düzelince planlayıcı genellikle Hash Join'e geçer. Tahmin doğru ama iç düğüm yine yavaşsa iç taraftaki aramanın indeksle yapılıp yapılmadığına bakarım; Seq Scan'in 50.000 kez çalışması felakettir. Test için SET enable_nestloop = off ile alternatif planın ne kadar sürdüğüne bakabilirim, ama bunu kalıcı çözüm olarak kullanmam."

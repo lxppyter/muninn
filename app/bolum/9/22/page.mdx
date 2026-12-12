@@ -69,10 +69,22 @@ Medyan, değerler sıralandığında tam ortada kalan değerdir. Çok büyük ya
 - Uç değerler varsa ortalamanın yanında medyana bak: `percentile_cont(0.5) WITHIN GROUP (ORDER BY …)`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"count(*), count(kolon) ve count(DISTINCT kolon) arasındaki fark nedir?"**
+
+"count(*) satırları sayar. count(kolon) yalnızca o kolonu NULL olmayan satırları sayar. count(DISTINCT kolon) her farklı değeri bir kez sayar; NULL'u da saymaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Kullanıcıların sipariş tutarlarının ortalaması 1.200 TL görünüyor ama ürün ekibi 'çoğu kullanıcı bu kadar harcamıyor' diyor. Nasıl incelersin?"**
 
 "Önce dağılıma bakarım: ortalama tek başına yanıltıcı olabilir. Aynı sorguda avg, percentile_cont(0.5) ile medyan, percentile_cont(0.9) ve max'ı birlikte çıkarırım. Medyan ortalamadan çok düşükse birkaç büyük sipariş ortalamayı yukarı çekiyor demektir; tipik kullanıcıyı anlatmak için medyanı raporlarım. Sonra NULL'ları kontrol ederim: tutarı NULL olan siparişler avg'ye girmez, sayıları count(*) - count(tutar) ile görünür. İptal edilen ya da test siparişlerini WHERE ile çıkarırım. Gerekirse siparişleri tutar aralıklarına bölüp her aralıkta kaç sipariş olduğunu sayarak basit bir dağılım tablosu çıkarırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir rapor her veterinerin randevu sayısını ve toplam ücretini LEFT JOIN ile çıkarıyor. Hiç randevusu olmayan veteriner için 1 randevu ve boş ücret görünüyor. Düzelt."**
+
+"LEFT JOIN'de eşi olmayan veteriner için randevu kolonları NULL olan bir satır oluşur. count(*) bu satırı sayar ve 1 der; sum ise hiç değer bulamadığı için 0 değil NULL döner. Sayımı sağ tablonun bir kolonuyla yaparım: count(r.id). Toplamı coalesce(sum(r.ucret), 0) ile korurum. Gruplardan önce satır elemek gerekiyorsa koşulu WHERE'e, toplama sonuçlarına bakan koşulu HAVING'e yazarım."
 </Mulakat>
 
 <Kaynak page="functions-aggregate.html" label="9.22 Aggregate Functions" />

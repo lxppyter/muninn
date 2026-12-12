@@ -187,16 +187,22 @@ Dış tablolar (5.14) da ağacın bir parçası olabilir. Bu durumda dış tablo
 - Yetki ve RLS, kalıtımlı sorguda **ebeveyn** üzerinden kontrol edilir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"PostgreSQL'de tablo kalıtımının en büyük sınırlaması nedir?"**
 
 "İndekslerin, benzersizlik kısıtlarının ve yabancı anahtarların yalnızca tek bir tabloya uygulanması. Ebeveyndeki birincil anahtar, çocuk tablolarda aynı değerin tekrarını engellemez; çocukların kendi birincil anahtarı bile yoktur, elle eklemek gerekir. Başka bir tablodan ebeveyne yabancı anahtar kurarsam, çocuklardaki satırlara başvuramam; dokümana göre bunun iyi bir çözümü yok. Ayrıca INSERT ebeveyne yazılınca satır çocuğa yönlenmez. Bu yüzden yeni tasarımlarda veriyi bölmek için kalıtım yerine bildirimsel bölümlemeyi, alt türler için de genellikle tek tablo ya da ayrı tablolar ve yabancı anahtarları tercih ederim."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir kullanıcının ebeveyn tabloda SELECT yetkisi var. Çocuk tablodaki satırları görebilir mi?"**
 
 "Ebeveyn üzerinden sorguladığı sürece evet: kalıtımlı sorgularda yetki yalnızca ebeveyn için kontrol edilir ve çocukların satırları da gelir. Çocuk tabloyu adıyla sorgularsa, o tabloda ayrıca yetkisi yoksa 'permission denied' alır. RLS'te de aynı mantık var: ebeveyn üzerinden yapılan sorguda çocuk satırlarına ebeveynin politikaları uygulanır. Bu yüzden hassas bir çocuk tabloyu yalnızca kendi yetkileriyle korumaya çalışmak yetmez; ebeveynin yetkilerine de bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kalıtım ve trigger'la kurulmuş eski bir bölümleme düzenini devraldın. Hangi riskleri görürsün?"**
+
+"Doküman bu yöntemin bedellerini sayar: satırları yönlendiren trigger'ı biz yazar ve bakarız, ve bu yönlendirme bildirimsel bölümlemenin iç yönlendirmesinden çok daha yavaştır. Çocukların CHECK kısıtlarının çakışmadığını kimse kontrol etmez. Anahtarı değişen satır başka çocuğa taşınmaz. INSERT ... ON CONFLICT beklendiği gibi çalışmaz. Birincil anahtar ve benzersizlik yalnızca tek tabloda geçerlidir. Kısıt dışlama yalnızca planlama anında çalışır ve doküman bunun belki yüz kadar çocuğa kadar iyi çalıştığını söyler. Bu yüzden yaygın kullanım için dokümanın da önerdiği bildirimsel bölümlemeye geçişi planlarım."
 </Mulakat>
 
 <Kaynak page="ddl-inherit.html" label="5.12 Inheritance" />

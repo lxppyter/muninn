@@ -41,12 +41,12 @@ export function TimeZones() {
       />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded border border-signal/60 bg-tint px-3 py-2">
-          <div className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">timestamptz</div>
+          <div className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">TIMESTAMPTZ</div>
           <div className="mt-1 font-mono text-[15px] break-all text-signal">{r.tz}</div>
           <div className="mt-1 font-mono text-[11px] text-muted">aynı an, bu dilimin saatiyle</div>
         </div>
         <div className="rounded border border-rule bg-ground px-3 py-2">
-          <div className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">timestamp</div>
+          <div className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">TIMESTAMP</div>
           <div className="mt-1 font-mono text-[15px] break-all text-pale">{r.plain}</div>
           <div className="mt-1 font-mono text-[11px] text-muted">+03 girişte atıldı</div>
         </div>

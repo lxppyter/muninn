@@ -90,7 +90,7 @@ export function RowVersions() {
       </div>
 
       <div className="mt-4 mb-2 font-mono text-[10.5px] tracking-[0.14em] text-muted uppercase">
-        SELECT ctid, * FROM kargo; görüyor
+        SELECT CTID, * FROM KARGO; GÖRÜYOR
       </div>
       <div className="flex flex-wrap gap-2">
         {visible.map((r) => (

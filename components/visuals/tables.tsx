@@ -53,10 +53,10 @@ export function SheetVsTable() {
           </div>
           <ul className="mt-3 space-y-1.5 text-[13px] text-muted">
             <li>
-              <span className="text-pale">Satır numarası var.</span> "3. satır" diye bir yer tarif edebilirsin.
+              <span className="text-pale">Satır numarası var.</span> &quot;3. satır&quot; diye bir yer tarif edebilirsin.
             </li>
             <li>
-              <span className="text-pale">Hücre her şeyi kabul eder.</span> Fiyat kolonuna "yok", adede "iki" yazılabilir.
+              <span className="text-pale">Hücre her şeyi kabul eder.</span> Fiyat kolonuna &quot;yok&quot;, adede &quot;iki&quot; yazılabilir.
             </li>
             <li>
               <span className="text-pale">Kolonların adı harf:</span> A, B, C. Ne olduklarını başlık satırına bakıp tahmin edersin.
@@ -93,7 +93,7 @@ export function SheetVsTable() {
               </div>
             ))}
             <div className="border-t border-dashed border-danger/50 bg-danger/5 px-2 py-1.5 text-[12px] text-danger">
-              ✕ fiyat = 'yok' → invalid input syntax for type numeric
+              ✕ fiyat = &apos;yok&apos; → invalid input syntax for type numeric
             </div>
           </div>
           <ul className="mt-3 space-y-1.5 text-[13px] text-muted">
@@ -164,7 +164,7 @@ export function TypeGate() {
               className={`rounded border px-3 py-2.5 ${ok ? "border-tk-string/50 bg-tk-string/5" : "border-danger/50 bg-danger/5"}`}
             >
               <div className="flex items-baseline justify-between font-mono text-[11px] tracking-[0.12em] uppercase">
-                <span className="text-pale">{t}</span>
+                <span className="text-pale">{t.toUpperCase()}</span>
                 <span className={ok ? "text-tk-string" : "text-danger"}>{ok ? "✓ girdi" : "✕ girmedi"}</span>
               </div>
               <div className="mt-2 font-mono text-[13px] break-words whitespace-pre-wrap">

@@ -188,16 +188,22 @@ Dokümanın son iki paragrafı ileride göreceğimiz iki konuya değiniyor. Bura
 - Türeyen tablolar kimliği miras almaz; bölümler ise ana tablonun kimliğini ve sayacını paylaşır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"SERIAL ile IDENTITY arasındaki fark nedir? Yeni bir tabloda hangisini kullanırsın?"**
 
 "İkisi de arka planda bir dizi kullanır. `SERIAL` PostgreSQL'e özgü bir kısaltma: bir dizi kurar ve kolonun varsayılanını `nextval(...)` yapar. Kolona elle numara yazılırsa sessizce kabul eder. `IDENTITY` SQL standardının yolu ve dizi kolonun bir parçası. `GENERATED ALWAYS` seçersem elle numara verilmesi ancak `OVERRIDING SYSTEM VALUE` ile açıkça istenirse mümkün; yanlışlıkla numara yazılmasını engeller. Yeni tablolarda `bigint GENERATED ALWAYS AS IDENTITY` kullanırım ve benzersizlik için yanına `PRIMARY KEY` eklerim, çünkü kimlik kolonu tek başına benzersizliği garanti etmez."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Eski bir sistemden numaralarıyla birlikte veri taşıdın. Sonra ne yapman gerekir?"**
 
 "Satırları `OVERRIDING SYSTEM VALUE` ile eski numaralarıyla eklerim. Ama elle verilen numaralar diziyi ilerletmez; dizi hâlâ baştadır. Aktarımdan sonra diziyi tablodaki en büyük numaranın ötesine almam gerekir, yoksa ilk yeni kayıt mevcut bir numarayı almaya çalışır. Birincil anahtar varsa bu bir hata olarak görünür; yoksa sessizce aynı numaralı iki kayıt oluşur."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"integer kimlik kolonlu, günde milyonlarca satır alan bir log tablosunun sayacı sınıra yaklaşıyor. Ne yaparsın?"**
+
+"Sayaç tipin sınırına gelince durur ve tablo yeni satır kabul etmez; geri alınan işlemler de numara harcadığı için sayaç satır sayısından hızlı ilerler. Önce kalan payı ölçerim: sequence'ın son değeri ile integer'ın sınırı arasındaki fark ve günlük artış. Kolonu bigint'e çevirmek saklama biçimini değiştirdiği için tabloyu yeniden yazar ve bu süre boyunca AccessExclusiveLock tutulur; büyük bir tabloda bu uzun sürer. Bu yüzden değişikliği önce bir kopyada deneyip süresini ölçer, trafiğin az olduğu bir zamana planlarım. Yeni tasarımlarda büyüyebilecek tablolar için baştan bigint seçerim."
 </Mulakat>
 
 <Kaynak page="ddl-identity-columns.html" label="5.3 Identity Columns" />

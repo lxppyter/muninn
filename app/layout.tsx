@@ -5,6 +5,7 @@ import "./globals.css";
 import { Sidebar } from "@/components/sidebar";
 import { MobileNav } from "@/components/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Search } from "@/components/search";
 
 // Familjen Grotesk (Familjen, Stockholm) for all text; Instrument Serif, upright,
 // marks emphasis in place of italics.
@@ -44,6 +45,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 POSTGRESQL 19
               </span>
               <div className="ml-auto flex items-center gap-4">
+                <Search />
+                <Link
+                  href="/yol-haritasi/"
+                  className="font-mono text-[10.5px] tracking-[0.16em] text-muted uppercase hover:text-pale"
+                >
+                  Yol haritası
+                </Link>
                 <a
                   href="https://www.postgresql.org/docs/current/"
                   target="_blank"

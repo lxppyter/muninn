@@ -72,10 +72,22 @@ Kolonu baştan `text COLLATE "tr-TR-x-icu"` ile tanımlarsan her sorguda yazman 
 - `format('%s …', …)` ve `lpad` ile çıktı biçimlenir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"'Ali' || NULL ne döner? Bunu nasıl önlersin?"**
+
+"NULL döner; || ile birleştirmede bir taraf NULL ise sonuç da NULL'dur. concat ya da concat_ws NULL'ları atlar; concat_ws ayrıca ilk argümanı ayraç olarak kullanır. Tek tek parçaları coalesce(parca, '') ile korumak da bir yoldur."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Kullanıcıların e-posta adreslerinden alan adlarını çıkar ve en çok kullanıcısı olan 3 alan adını listele."**
 
 "SELECT split_part(lower(email), '@', 2) AS domain, count(*) FROM users GROUP BY 1 ORDER BY count(*) DESC LIMIT 3. lower şart, çünkü aynı alan adı farklı büyük-küçük harfle yazılmış olabilir; olmazsa sayılar bölünür. E-postada @ yoksa split_part boş metin döner; veri kirliyse WHERE email LIKE '%@%' ile filtrelerim. Beraberlik varsa LIMIT 3 hangisinin geleceğini garanti etmez; ya ikinci bir sıralama kolonu eklerim ya da dense_rank ile 'ilk 3 sıradakilerin hepsi'ni alırım. Bu sorgu sık çalışacaksa alan adını bir üretilen kolonda tutup indekslemeyi düşünürüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Türkçe isimleri büyük harfe çeviren bir rapor 'ISTANBUL' yazıyor. Neden ve kalıcı çözümün ne olur?"**
+
+"Büyük-küçük harf dönüşümü kolonun collation'ına göre yapılır. C ya da İngilizce kurallı bir collation'da i'nin büyüğü I'dır. Sorguda upper(ad COLLATE "tr-TR-x-icu") yazarak Türkçe kuralları kullanırım. Kalıcı çözüm olarak Türkçe metin tutan kolonları baştan bu collation ile tanımlarım; böylece her sorguda yazmak gerekmez. Mevcut bir kolonun collation'ını değiştirmenin o kolondaki indeksleri etkileyeceğini bilir, bunu bakım penceresinde yaparım."
 </Mulakat>
 
 <Kaynak page="functions-string.html" label="9.4 String Functions and Operators" />

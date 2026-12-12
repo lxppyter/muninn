@@ -120,16 +120,22 @@ Metin, kolonun **harmanlamasına** (collation) göre sıralanır. Bu sitedeki ö
 - Metin harmanlamaya göre sıralanır; Türkçe sıra için `COLLATE "tr-TR-x-icu"`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Sayfalama yapan bir sorguda bazı kayıtlar iki sayfada görünüyor, bazıları hiç görünmüyor. Neden olabilir?"**
 
 "Büyük ihtimalle ORDER BY benzersiz değil. Örneğin ORDER BY olusturma_tarihi ile sayfalanıyorsa ve aynı tarihte birden çok satır varsa, bu satırların sırası tanımsızdır ve her sorguda farklı gelebilir. OFFSET ile alınan sayfalar bu yüzden kayar. Çözüm, sıralamanın sonuna birincil anahtar gibi benzersiz bir kolon eklemek: ORDER BY olusturma_tarihi, id. Büyük tablolarda OFFSET yerine son görülen değerden devam eden keyset sayfalamayı da düşünürüm."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"ORDER BY tarih DESC yazdım ama tarihi boş olan satırlar en üstte çıktı. Neden?"**
 
 "PostgreSQL sıralamada NULL'u her değerden büyük kabul eder. ASC'de NULL'lar sona düşer, DESC'te başa. Boş tarihleri sonda istiyorsam ORDER BY tarih DESC NULLS LAST yazarım. Bu sorgu sık çalışıyorsa indeksi de aynı sırayla, DESC NULLS LAST olarak tanımlarım ki planlayıcı sıralamayı indeksten alabilsin."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Müşteri adlarına göre sıralanmış bir listede Ç, Ş ve İ ile başlayan adlar en sona düşüyor. Ne yaparsın?"**
+
+"Metin, kolonun harmanlamasına göre sıralanır. Veritabanı C ya da C.UTF-8 gibi bayt değerine bakan bir harmanlama kullanıyorsa Türkçe harfler Z'den sonraya düşer. Sorguda ORDER BY ad COLLATE "tr-TR-x-icu" yazarak Türkçe sırayı alırım. Bu sıralama sık kullanılıyorsa kolonun harmanlamasını ya da indeksin harmanlamasını buna göre tanımlarım; aksi halde planlayıcı sıralamayı o indeksten alamaz. Harmanlamayı değiştirmeden önce, bunun karşılaştırmaları ve benzersizlik kontrollerini de etkileyeceğini düşünürüm."
 </Mulakat>
 
 <Kaynak page="queries-order.html" label="7.5 Sorting Rows (ORDER BY)" />

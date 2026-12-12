@@ -56,10 +56,22 @@ Var olmayan bir tarih reddedilir:
 - to_char'ın sonucu metindir; yalnızca gösterim için kullan.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"to_char şablonunda MM ile MI'nın farkı nedir?"**
+
+"MM ay, MI dakikadır. Benzer bir karışıklık HH ile HH24 arasında olur: HH 12 saatlik, HH24 24 saatlik saattir. Yanlış harf hata vermez, sessizce yanlış değer yazar; bu yüzden çıktıyı bir örnekle kontrol ederim."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Aylık satış raporu için GROUP BY to_char(tarih, 'YYYY-MM') mi, GROUP BY date_trunc('month', tarih) mi?"**
 
-"date_trunc. Sonuç hâlâ bir tarih olduğu için doğru sıralanır, tarih aritmetiği yapılabilir ve başka bir tabloyla tarih olarak birleştirilebilir. to_char metin döner; 'YYYY-MM' biçimi tesadüfen doğru sıralanır ama 'MM.YYYY' gibi bir biçimde sıralama bozulur. Ayrıca to_char, oturum ayarlarına bağlı olduğu için ifade indeksinde kullanılamaz. Ben gruplamayı date_trunc ile yapar, to_char'ı en sonda yalnızca gösterim için SELECT listesinde kullanırım."
+"date_trunc. Sonuç hâlâ bir tarih olduğu için doğru sıralanır, tarih aritmetiği yapılabilir ve başka bir tabloyla tarih olarak birleştirilebilir. to_char metin döner; 'YYYY-MM' biçimi tesadüfen doğru sıralanır ama 'MM.YYYY' gibi bir biçimde sıralama bozulur. Ayrıca to_char'ın bazı kalıpları oturumun yerel ayarlarına bağlıdır (TM lc_time'a, D ve G lc_numeric'e); aynı değer başka bir ayarda farklı metin verebilir. Ben gruplamayı date_trunc ile yapar, to_char'ı en sonda yalnızca gösterim için SELECT listesinde kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir CSV'den gelen '07.12.2026' gibi tarihleri yüklerken ::date mi, to_date mi kullanırsın?"**
+
+"to_date(metin, 'DD.MM.YYYY'). ::date dönüşümü metni DateStyle ayarına göre okur; ayar MDY ise 7 Aralık 12 Temmuz olarak yüklenir ve hata da verilmez. Şablon neyin okunacağını açıkça söyler ve ayardan bağımsızdır. Var olmayan bir tarih de reddedilir. Yüklemeden sonra birkaç satırı kaynakla karşılaştırır, en küçük ve en büyük tarihe bakarak ay ile günün yer değiştirmediğini kontrol ederim."
 </Mulakat>
 
 <Kaynak page="functions-formatting.html" label="9.8 Data Type Formatting Functions" />

@@ -82,10 +82,22 @@ Betiklerde "tablo varsa şunu yap" kontrolü için to_regclass kullanılır.
 - `pg_typeof(ifade)` tipi gösterir; `current_setting(ad, true)` ve `to_regclass(ad)` yoksa NULL döner.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Bir komutu çalıştırmadan önce hangi sunucuya ve veritabanına bağlı olduğunu nasıl kontrol edersin?"**
+
+"current_database(), current_user ve sunucunun adresiyle sürümünü veren fonksiyonlarla sorarım. Üretim yerine test sunucusunda olduğunu sanıp komut çalıştırmak en bilinen DBA hatalarındandır. psql'de istemi veritabanı ve sunucu adını gösterecek şekilde ayarlamak da aynı işi görür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"current_user ile session_user arasındaki fark nedir? Denetim kaydında hangisini yazarsın?"**
+
+"session_user bağlanan kullanıcıdır. current_user ise yetkileri o an kullanılan roldür; SET ROLE ile ya da SECURITY DEFINER bir fonksiyonun içinde ikisi ayrılır. Denetim kaydına current_user yazılırsa ortak bir role geçen herkes aynı adla görünür; işlemi yapan kişiyi kaydetmek için session_user yazarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir raporlama kullanıcısının müşteri tablosundaki kişisel verileri göremediğini nasıl doğrularsın?"**
 
-"Önce o rolle bağlanmadan kontrol ederim: has_table_privilege('rapor', 'musteriler', 'SELECT') tablonun tamamına yetki olup olmadığını, has_column_privilege ise telefon, e-posta gibi her hassas kolonu tek tek söyler. Yetkinin rolün kendisine mi yoksa üye olduğu bir role mi verildiğine de bakarım; has_*_privilege fonksiyonları üyelik yoluyla gelen yetkileri de hesaba katar. Ardından SET ROLE rapor ile gerçekten bir SELECT deneyip 'permission denied' aldığımı görür, RESET ROLE ile dönerim. PUBLIC'e verilmiş yetkileri ve satır düzeyinde güvenliği (5.10) de kontrol ederim. Kalıcı çözüm olarak raporlama rolüne tablo yerine yalnızca gerekli kolonları içeren bir görünüm veririm."
+"Önce o rolle bağlanmadan kontrol ederim: has_table_privilege('rapor', 'musteriler', 'SELECT') tablonun tamamına yetki olup olmadığını, has_column_privilege ise telefon, e-posta gibi her hassas kolonu tek tek söyler. Yetkinin rolün kendisine mi yoksa üye olduğu bir role mi verildiğine de bakarım. Ardından SET ROLE rapor ile gerçekten bir SELECT deneyip 'permission denied' aldığımı görür, RESET ROLE ile dönerim. PUBLIC'e verilmiş yetkileri ve satır düzeyinde güvenliği (5.10) de kontrol ederim. Kalıcı çözüm olarak raporlama rolüne tablo yerine yalnızca gerekli kolonları içeren bir görünüm veririm."
 </Mulakat>
 
 <Kaynak page="functions-info.html" label="9.28 System Information Functions and Operators" />

@@ -20,7 +20,7 @@ Yılbaşı kampanyasının ekranı hâlâ veritabanına bağlı:
 
 <Komut id="22.5/bagli" title="DROP DATABASE yilbasi_2025" caption="Kaç oturumun bağlı olduğu DETAIL satırında." />
 
-PostgreSQL birkaç saniye oturumların çıkmasını bekler, çıkmazlarsa vazgeçer. Kimin bağlı olduğunu `pg_stat_activity`'de `datname` ile bulursun.
+Doküman açık: başka biri hedef veritabanına bağlıysa komut, FORCE verilmedikçe başarısız olur. Kimin bağlı olduğunu `pg_stat_activity`'de `datname` ile bulursun.
 
 Silinecek veritabanına bağlıyken de silinemez:
 
@@ -28,7 +28,7 @@ Silinecek veritabanına bağlıyken de silinemez:
 
 ## WITH (FORCE)
 
-PostgreSQL 13'ten beri `WITH (FORCE)`, veritabanına bağlı oturumları sonlandırıp sonra siler:
+`WITH (FORCE)`, veritabanına bağlı oturumları sonlandırıp sonra siler:
 
 <Komut id="22.5/force" title="DROP DATABASE ... WITH (FORCE)" caption="Alttaki satırlar, kapatılan oturumun kendi ekranında gördükleri." />
 
@@ -57,7 +57,7 @@ Silmeden önce iki kez kontrol et: doğru sunucuda mısın, doğru veritabanı m
 <Ozet>
 - DROP DATABASE geri alınamaz ve bir işlemin içinde çalışmaz. Silmeden önce yedeği ve doğru sunucuda olduğunu kontrol et.
 - Bağlı oturum varken "being accessed by other users" ile düşer; bağlı olduğun veritabanını da silemezsin, postgres'e bağlanıp sil.
-- `WITH (FORCE)` (PostgreSQL 13+) oturumları sonlandırıp siler; hazırlanmış işlem ya da replikasyon slotu varsa o da reddeder.
+- `WITH (FORCE)` oturumları sonlandırıp siler; hazırlanmış işlem ya da replikasyon slotu varsa o da reddeder.
 - Uygulamalar yeniden bağlanır: önce `ALTER DATABASE ... ALLOW_CONNECTIONS false`, sonra sil.
 - Betiklerde `DROP DATABASE IF EXISTS`; komut satırında `dropdb`.
 </Ozet>

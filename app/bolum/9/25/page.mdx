@@ -78,10 +78,22 @@ Son kolondaki davranışa dikkat: alt sorgu hiç satır döndürmezse `> ALL` "k
 - `ANY` en az biri, `ALL` hepsi. Boş alt sorguda ALL doğru döner.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"EXISTS alt sorgusunun içine neden genelde SELECT 1 yazılır?"**
+
+"EXISTS yalnızca alt sorgunun en az bir satır döndürüp döndürmediğine bakar; satırların içeriğine bakmaz. Bu yüzden SELECT listesinde ne yazdığın önemli değildir; SELECT 1 bunu okuyana açıkça söyler."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Hiç sipariş vermemiş müşterileri bul. Hangi yolu seçersin, neden?"**
 
 "Üç yol var: NOT EXISTS, NOT IN ve LEFT JOIN … WHERE s.musteri_id IS NULL. Ben NOT EXISTS yazarım. NOT IN, siparişlerde musteri_id'si NULL tek bir satır olsa bile boş sonuç döner; kolon bugün NOT NULL olsa bile yarın değişebilir. LEFT JOIN yolu doğru çalışır ama niyet NOT EXISTS'te daha açık okunur. PostgreSQL NOT EXISTS'i bir anti-join olarak planlar; siparişler tablosunda musteri_id üzerinde bir indeks varsa büyük tablolarda da hızlıdır. Kontrol için EXPLAIN'de 'Anti Join' görmeyi beklerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir SELECT listesindeki alt sorgu bir gün 'more than one row returned by a subquery' hatası vermeye başladı. Ne oldu ve ne yaparsın?"**
+
+"Tek değer beklenen alt sorgu artık bazı satırlar için birden fazla satır döndürüyor; büyük ihtimalle veride bir ilişki bire-bir olmaktan çıktı. PostgreSQL hangisini kullanacağını bilemediği için hata verir. Önce iş kuralını netleştiririm: en son kayıt mı, toplam mı, hepsi mi isteniyor? Toplama isteniyorsa alt sorguya bir toplama fonksiyonu koyarım; en son kayıt isteniyorsa ORDER BY ... LIMIT 1 eklerim. Bire-bir olması gerekiyorsa da veriyi düzeltip bir UNIQUE kısıtı eklerim."
 </Mulakat>
 
 <Kaynak page="functions-subquery.html" label="9.25 Subquery Expressions" />

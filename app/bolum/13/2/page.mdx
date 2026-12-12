@@ -42,7 +42,7 @@ Aynı deneyi Repeatable Read ile yapalım:
 
 <Sql id="13.2/rr-3" title="Rapor: ikinci okuma" caption="Rapor yine 700 gördü. İşlem bitince gerçek bakiye: 500." />
 
-Repeatable Read'de işlem, **ilk sorgusunun başladığı andaki** veritabanının fotoğrafını (anlık görüntü, snapshot) çeker ve işlem boyunca hep onu görür. Başka işlemlerin sonradan yaptığı değişiklikler görünmez. Tutarlı raporlar, yedek alma (pg_dump bunu kullanır) ve birden çok sorgudan oluşan analizler için doğru seviyedir.
+Repeatable Read'de işlem, **ilk sorgusunun başladığı andaki** veritabanının fotoğrafını (anlık görüntü, snapshot) çeker ve işlem boyunca hep onu görür. Başka işlemlerin sonradan yaptığı değişiklikler görünmez. Tutarlı raporlar, yedek alma ve birden çok sorgudan oluşan analizler için doğru seviyedir.
 
 <Tuzak>
 **Kayıp güncelleme (lost update).** Mobil uygulama "50 TL harca" işlemini şöyle yapıyor: bakiyeyi oku, uygulamada 50 çıkar, sonucu yaz.
@@ -118,10 +118,22 @@ Standarttaki dördüncü seviye Read Uncommitted, PostgreSQL'de Read Committed g
 - Repeatable Read ve Serializable kullanan uygulama, serileştirme hatasında işlemi baştan yeniden denemek zorundadır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"PostgreSQL'in varsayılan izolasyon seviyesi nedir ve bu seviyede bir sorgu neyi görür?"**
+
+"Read Committed. Her sorgu, başladığı andaki onaylanmış veriyi görür. Aynı işlemin içindeki iki sorgu arasında başka bir işlem COMMIT ederse ikinci sorgu yeni değeri görür. Varsayılan default_transaction_isolation ayarıyla değiştirilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Bir e-ticaret sitesinde son kalan ürünü iki müşteri aynı anda satın alabiliyor ve stok eksiye düşüyor. Kod önce stoğu kontrol ediyor, sonra düşürüyor. Neden oluyor, nasıl çözersin?"**
 
 "Klasik bir kontrol-sonra-yaz yarışı. Read Committed'da iki işlem aynı anda stoğu 1 olarak okur, ikisi de kontrolü geçer ve ikisi de düşürür. En basit çözüm kontrolü ve yazmayı tek bir atomik ifadeye birleştirmek: UPDATE urunler SET stok = stok - 1 WHERE id = $1 AND stok > 0. Etkilenen satır sayısı 0 ise ürün tükenmiştir. İkinci işlem ilkinin bitmesini bekler, güncel stoğu görür ve koşul tutmadığı için hiçbir satırı değiştirmez. Ek güvence olarak tabloya CHECK (stok >= 0) kısıtı koyarım; uygulama hatası olsa bile veritabanı eksi stoğa izin vermez. Kural birden fazla satıra yayılıyorsa, örneğin sepetin toplam limiti gibi, SELECT … FOR UPDATE ile ilgili satırları kilitlerim ya da işlemi Serializable seviyesinde çalıştırıp serileştirme hatasında yeniden denerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Write skew nedir? Repeatable Read neden engellemez, ne yaparsın?"**
+
+"İki işlem aynı veriyi okuyup buna göre farklı satırları değiştirir ve birlikte, tek başlarına yapamayacakları bir sonuç üretir; örneğin iki hesabın toplamı kuralı delinir. Repeatable Read yalnızca aynı satıra yazılan çakışmaları yakalar; farklı satırlara yazıldığı için hata vermez. Serializable bu durumu yakalar ve işlemlerden birini 40001 ile reddeder; uygulama işlemi baştan tekrar dener. Alternatif olarak kuralın sahibi olan ortak bir satırı FOR UPDATE ile kilitleyip kontrolleri sıraya sokarım."
 </Mulakat>
 
 <Kaynak page="transaction-iso.html" label="13.2 Transaction Isolation" />

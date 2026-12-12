@@ -77,7 +77,7 @@ Büyük bir veritabanında bu, yeni bir base backup'tan çok daha hızlıdır. S
 pg_rewind'ın gereksinimleri:
 
 - **Hedef temiz kapatılmış olmalı.** Çökmüş bir sunucu önce bir kez başlatılıp düzgün kapatılır.
-- **Veri sayfası checksum'ları ya da `wal_log_hints = on`.** PostgreSQL 18'den beri checksum'lar varsayılan olarak açık (28.2); daha eski kurulumlarda kontrol et.
+- **Veri sayfası checksum'ları ya da `wal_log_hints = on`.** initdb checksum'ı varsayılan olarak açar (28.2); eski bir küme checksum'sız kurulmuş olabilir, kontrol et.
 - **Ayrılma noktasından bu yana hedefin WAL'ı.** Bu örneğin ilk denemesinde A'nın pg_wal'ı checkpoint'lerde temizlenmişti ve pg_rewind `could not open file ".../pg_wal/000000010000000000000002"` hatası verdi. Örnek bu yüzden A'ya `wal_keep_size` ekliyor. Gerçek kurulumda eksik WAL arşivden alınır: `pg_rewind -c` hedefin `restore_command`'ını kullanır (25.3.1).
 
 ## Planlı geçiş: switchover

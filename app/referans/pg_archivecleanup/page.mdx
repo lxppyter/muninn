@@ -5,11 +5,11 @@ export const metadata = {
 
 <Baslik
   id="pg_archivecleanup"
-  lead="WAL arşivi kendiliğinden küçülmez. pg_archivecleanup, verilen bir WAL dosyasından mantıksal olarak önce gelen bütün WAL dosyalarını arşiv dizininden siler. Doküman onu öncelikle bir bekleme sunucusunda archive_cleanup_command olarak kullanılmak üzere tasarlar; tek başına da çalıştırılabilir."
+  lead="WAL arşivi kendiliğinden küçülmez. pg_archivecleanup, verilen bir WAL dosyasından mantıksal olarak önce gelen bütün WAL dosyalarını arşiv dizininden siler. Doküman onu öncelikle bir standby'da archive_cleanup_command olarak kullanılmak üzere tasarlar; tek başına da çalıştırılabilir."
 />
 
 <Senaryo>
-**Spor Salonu** zincirinin bekleme sunucusu, birincilin WAL'ını bir ara dizinden okuyor. Dizin büyüdükçe disk doluyor. DBA neyin güvenle silinebileceğini, neyin silinmemesi gerektiğini öğrenmek istiyor.
+**Spor Salonu** zincirinin standby, birincilin WAL'ını bir ara dizinden okuyor. Dizin büyüdükçe disk doluyor. DBA neyin güvenle silinebileceğini, neyin silinmemesi gerektiğini öğrenmek istiyor.
 </Senaryo>
 
 <Komut id="pg_archivecleanup/kur" title="Arşivleyen bir küme ve iki temel yedek" caption="Yedi WAL dosyası ve her temel yedek için bir .backup dosyası." />
@@ -39,12 +39,12 @@ Sıkıştırılmış bir arşivde `-x .gz` (`--strip-extension`) uzantıyı kara
 
 <Komut id="pg_archivecleanup/eski-yedek" title="pg_verifybackup ile iki yedek" caption="İlk yedek: 03 numaralı WAL bulunamadı. İkinci yedek doğrulanıyor." />
 
-Doküman, archive_cleanup_command kullanımının arşiv dizini **o bekleme sunucusuna özel geçici bir ara alan** olduğunda uygun olduğunu söyler; arşiv **uzun süreli bir WAL arşivi** olarak düşünüldüyse ya da **birden fazla bekleme sunucusu aynı arşivden kurtarma yapıyorsa** uygun değildir. Bir bekleme sunucusunun "artık gerekmiyor" dediği WAL, başka bir bekleme sunucusuna ya da bir PITR'a hâlâ gerekebilir. Uzun süreli arşivi, en eski saklanan temel yedeğe göre ve tek bir yerden temizle; bir yedeği silmeden önce onun WAL'ını silme.
+Doküman, archive_cleanup_command kullanımının arşiv dizini **o standby'a özel geçici bir ara alan** olduğunda uygun olduğunu söyler; arşiv **uzun süreli bir WAL arşivi** olarak düşünüldüyse ya da **birden fazla standby aynı arşivden kurtarma yapıyorsa** uygun değildir. Bir standby'ın "artık gerekmiyor" dediği WAL, başka bir standby'a ya da bir PITR'a hâlâ gerekebilir. Uzun süreli arşivi, en eski saklanan temel yedeğe göre ve tek bir yerden temizle; bir yedeği silmeden önce onun WAL'ını silme.
 </Tuzak>
 
 ## archive_cleanup_command olarak
 
-Bekleme sunucusunda:
+Standby'da:
 
 ```
 archive_cleanup_command = 'pg_archivecleanup /mnt/standby/archive "%r"'
@@ -60,14 +60,14 @@ pg_archivecleanup, arşiv dizininin sunucunun sahibi olan kullanıcı tarafında
 - pg_archivecleanup, verilen WAL dosyasından mantıksal olarak önce gelen her şeyi siler; ikinci argüman tutulacak en eski dosya.
 - Önce `-n`: silmeden ne silineceğini gösterir.
 - Bir `.backup` dosya adı verirsen o temel yedekten öncesi temizlenir; `-b` yedek geçmişi dosyalarını da siler.
-- `archive_cleanup_command` + `%r`: yalnızca o bekleme sunucusuna özel bir ara dizin için.
-- Uzun süreli arşivde ya da paylaşılan arşivde kullanma: eski yedekler ve diğer bekleme sunucuları o WAL'a ihtiyaç duyabilir.
+- `archive_cleanup_command` + `%r`: yalnızca o standby'a özel bir ara dizin için.
+- Uzun süreli arşivde ya da paylaşılan arşivde kullanma: eski yedekler ve diğer standby'lar o WAL'a ihtiyaç duyabilir.
 </Ozet>
 
 <Mulakat seviye="junior">
 **"pg_archivecleanup ne yapar?"**
 
-"WAL arşivinden, verdiğim WAL dosyasından önce gelen dosyaları siler. Bekleme sunucusunda archive_cleanup_command olarak %r ile çalıştırılırsa sunucu artık ihtiyaç duymadığı en eski dosyayı kendisi verir. Elle çalıştırırken önce -n ile neyin silineceğine bakarım."
+"WAL arşivinden, verdiğim WAL dosyasından önce gelen dosyaları siler. Standby'da archive_cleanup_command olarak %r ile çalıştırılırsa sunucu artık ihtiyaç duymadığı en eski dosyayı kendisi verir. Elle çalıştırırken önce -n ile neyin silineceğine bakarım."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -77,9 +77,9 @@ pg_archivecleanup, arşiv dizininin sunucunun sahibi olan kullanıcı tarafında
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"İki bekleme sunucusu aynı NFS arşivinden besleniyor ve ikisinde de archive_cleanup_command var. Sorun ne?"**
+**"İki standby aynı NFS arşivinden besleniyor ve ikisinde de archive_cleanup_command var. Sorun ne?"**
 
-"Doküman tam bu durumu uygun olmayan kullanım olarak sayıyor. Her bekleme sunucusu %r'yi kendi ilerlemesine göre verir; önde olan, geride olanın hâlâ ihtiyaç duyduğu dosyaları siler. Geride olan sunucu bir sonraki dosyayı bulamaz, replikasyon kopar ve onu yeniden kurmak gerekir. Aynı arşiv bir PITR kaynağıysa eski yedekler de kullanılamaz olur. Çözüm, her bekleme sunucusuna ayrı bir ara dizin, ya da arşivi tek bir yerden en eski yedeğe göre temizlemek; mümkünse replikasyon slotlarıyla akış replikasyonu, böylece birincil, bekleme sunucularının ihtiyacını bilir."
+"Doküman tam bu durumu uygun olmayan kullanım olarak sayıyor. Her standby %r'yi kendi ilerlemesine göre verir; önde olan, geride olanın hâlâ ihtiyaç duyduğu dosyaları siler. Geride olan sunucu bir sonraki dosyayı bulamaz, replikasyon kopar ve onu yeniden kurmak gerekir. Aynı arşiv bir PITR kaynağıysa eski yedekler de kullanılamaz olur. Çözüm, her standby'a ayrı bir ara dizin, ya da arşivi tek bir yerden en eski yedeğe göre temizlemek; mümkünse replikasyon slotlarıyla akış replikasyonu, böylece birincil, standby'ların ihtiyacını bilir."
 </Mulakat>
 
 <Kaynak page="pgarchivecleanup.html" label="pg_archivecleanup" />

@@ -192,9 +192,9 @@ Belirgin bir aralık ya da liste yoksa ama veriyi eşit parçalara bölmek istiy
 
 ## Kalıtımla bölümleme
 
-PostgreSQL 10'dan önce bölümleme, 5.12'deki kalıtımla elle yapılırdı: çocuk tablolar, her birinde çakışmayan CHECK kısıtları, satırları yönlendiren bir tetikleyici. Doküman bu yöntemi hâlâ anlatıyor, çünkü daha esnek: çocuklar fazladan kolon taşıyabilir, birden fazla ebeveyn olabilir, veri istenen herhangi bir kurala göre bölünebilir.
+Bölümleme, 5.12'deki kalıtımla elle de yapılabilir: çocuk tablolar, her birinde çakışmayan CHECK kısıtları, satırları yönlendiren bir trigger. Doküman bu yöntemi hâlâ anlatıyor, çünkü daha esnek: çocuklar fazladan kolon taşıyabilir, birden fazla ebeveyn olabilir, veri istenen herhangi bir kurala göre bölünebilir.
 
-Ama bedeli büyük: yönlendirme tetikleyicisini sen yazar ve bakımını yaparsın; tetikleyiciler bildirimsel bölümlemenin iç yönlendirmesinden çok yavaştır; CHECK kısıtlarının çakışmadığını kimse kontrol etmez; anahtarı değişen satır başka tabloya taşınamaz; `INSERT ... ON CONFLICT` beklendiği gibi çalışmaz. Doküman, yaygın kullanımların çoğu için bildirimsel bölümlemeyi öneriyor.
+Ama bedeli büyük: yönlendirme trigger'ını sen yazar ve bakımını yaparsın; trigger'lar bildirimsel bölümlemenin iç yönlendirmesinden çok yavaştır; CHECK kısıtlarının çakışmadığını kimse kontrol etmez; anahtarı değişen satır başka tabloya taşınamaz; `INSERT ... ON CONFLICT` beklendiği gibi çalışmaz. Doküman, yaygın kullanımların çoğu için bildirimsel bölümlemeyi öneriyor.
 
 <Derin title="Kısıt dışlama (constraint exclusion)">
 Kalıtımla bölümlenmiş tablolarda budamanın yerini **kısıt dışlama** tutar. Planlayıcı her çocuğun CHECK kısıtlarına bakar ve WHERE koşuluyla çelişenleri plandan çıkarır. Bildirimsel bölümlemedeki budamadan farkları:
@@ -243,16 +243,22 @@ Cüzdan'ın bütün dekontlarını tek bir dev kutuya atmak yerine her ayı ayr�
 - PostgreSQL 19'da `SPLIT` / `MERGE PARTITION` yok; yapıyı en baştan doğru kur.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bölümlenmiş bir tabloda sorgu bütün bölümleri tarıyor. Neye bakarsın?"**
 
 "Önce EXPLAIN ile kaç bölümün plana girdiğine bakarım. Sonra WHERE koşulunun bölüm anahtarını doğrudan, fonksiyona sarmadan kullanıp kullanmadığına: date_trunc, extract ya da bir tip dönüşümü budamayı engeller; aynı şartı aralıkla yazarım. Koşul anahtar dışında bir kolondaysa budama olmaz, o zaman ya sorguya anahtar koşulu eklenmeli ya da bölüm anahtarı yanlış seçilmiştir. Default bölüm varsa, açık uçlu koşullarda onun da tarandığını bilirim. enable_partition_pruning'in kapatılmadığını da kontrol ederim. Parametreli sorgularda EXPLAIN'de Subplans Removed satırına bakarım; budama çalışma anında olmuş olabilir."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Aylık bölümlenmiş bir tabloda bir yıldan eski veriyi nasıl silersin?"**
 
-"DELETE kullanmam: milyonlarca satırı tek tek siler, WAL üretir ve arkasında VACUUM'un temizleyeceği ölü satırlar bırakır. En eski ayın bölümünü DETACH PARTITION ile ayırırım; default bölüm yoksa CONCURRENTLY ile, ana tabloyu kısa süreli bile kilitlememek için. Ayrılan tablo bağımsız bir tablo olarak kalır; gerekirse yedeğini alır ya da özetlerim, sonra DROP TABLE ile silerim. Yeni aylar için de bölümleri önceden, bir betikle oluştururum ki ay başında INSERT'ler 'no partition found' hatası almasın."
+"DELETE kullanmam: milyonlarca satırı tek tek siler, WAL üretir ve arkasında VACUUM'un temizleyeceği ölü satırlar bırakır. En eski ayın bölümünü DETACH PARTITION ile ayırırım; default bölüm yoksa CONCURRENTLY ile; böylece komut, diğer oturumları engellemeyen daha hafif bir kilitle çalışır. Ayrılan tablo bağımsız bir tablo olarak kalır; gerekirse yedeğini alır ya da özetlerim, sonra DROP TABLE ile silerim. Yeni aylar için de bölümleri önceden, bir betikle oluştururum ki ay başında INSERT'ler 'no partition found' hatası almasın."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bölümlenmiş bir tabloya yeni ay bölümü eklerken default bölüm yüzünden uzun bir kilit beklemesi oluyor. Ne yaparsın?"**
+
+"Yeni bölüm eklenirken PostgreSQL, yeni aralığa düşen satır var mı diye default bölümü baştan sona tarar ve bu sırada onu kilitler; satır varsa ekleme hata verir. Doküman bu taramadan kaçınmak için default bölüme yeni aralığı dışlayan bir CHECK kısıtı eklemeyi önerir. Yeni bölümü ayrı bir tablo olarak oluşturur, bölüm sınırıyla aynı bir CHECK kısıtı ekler, default'taki ilgili satırları ona taşır ve ATTACH PARTITION ile bağlarım; geçerli CHECK sayesinde doğrulama taraması atlanır ve ana tabloda daha hafif bir kilit alınır. Bölümleri de ihtiyaçtan önce bir betikle oluştururum."
 </Mulakat>
 
 <Kaynak page="ddl-partitioning.html" label="5.13 Table Partitioning" />

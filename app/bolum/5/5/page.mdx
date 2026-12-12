@@ -104,9 +104,9 @@ Patili Kliniği'ne geçelim. Bir sahibi ararken telefonu olmadan bir işe yarama
 
 <Sql id="5.5/notnull-hata" title="Telefonsuz sahip" caption="telefon'u hiç yazmadık; varsayılanı olmadığı için NULL geldi ve reddedildi." />
 
-PostgreSQL 18'den beri NOT NULL da diğerleri gibi `pg_constraint` kataloğunda isimli bir kısıt olarak durur:
+NOT NULL da diğerleri gibi `pg_constraint` kataloğunda isimli bir kısıt olarak durur:
 
-<Sql id="5.5/notnull-katalog" title="sahip tablosunun NOT NULL kısıtları" caption="tur sütunundaki n, not-null demek. İsimler tablo_kolon_not_null biçiminde. İstersen sen de verebilirsin: ad text CONSTRAINT sahip_ad_zorunlu NOT NULL." />
+<Sql id="5.5/notnull-katalog" title="sahip tablosunun NOT NULL kısıtları" caption="tur kolonundaki n, not-null demek. İsimler tablo_kolon_not_null biçiminde. İstersen sen de verebilirsin: ad text CONSTRAINT sahip_ad_zorunlu NOT NULL." />
 
 Doküman NOT NULL'u `CHECK (kolon IS NOT NULL)` ile işlevsel olarak eşdeğer sayıyor, ama açık bir NOT NULL kısıtının **daha verimli** olduğunu söylüyor. Farkın bir kısmını katalogda görebiliriz:
 
@@ -328,7 +328,7 @@ Tanıma tekrar bak: "iki satır karşılaştırıldığında operatörlerden en 
 
 Aralıklar (range) 8. bölümün, GiST indeksleri 11. bölümün konusu.
 
-PostgreSQL 18 aynı fikri birincil anahtara da taşıdı. Martı Otel her odanın fiyatını dönem dönem tutuyor; bir oda için iki fiyat dönemi örtüşemez:
+Aynı fikir birincil anahtarda da var (ayrıntısı 5.7'de). Martı Otel her odanın fiyatını dönem dönem tutuyor; bir oda için iki fiyat dönemi örtüşemez:
 
 <Sql id="5.5/without-overlaps" title="PRIMARY KEY ... WITHOUT OVERLAPS" caption="Hata yine bir dışlama kısıtından geliyor: WITHOUT OVERLAPS arka planda EXCLUDE kullanıyor. Ayrıntılar 5.7 Zamansal Tablolar bölümünde." />
 </Derin>
@@ -350,23 +350,29 @@ PostgreSQL 18 aynı fikri birincil anahtara da taşıdı. Martı Otel her odanı
 - Kısıt ihlal edilirse satır reddedilir; değer varsayılandan gelse bile. Hata bütün işlemi geri alır.
 - **CHECK** yalnızca kendi satırına bakar ve **false**'u reddeder; NULL geçer. Alt sorgu kullanılamaz. İfadenin değişmez olduğu varsayılır: fonksiyonu sonradan değiştirmek eski satırları kontrol etmez.
 - Kısıtlara `CONSTRAINT isim` ile ad ver; hata mesajları kuralı anlatır.
-- **NOT NULL** artık katalogda isimli bir kısıt. `CHECK (x IS NOT NULL)`'dan daha verimli. Kolonların çoğu NOT NULL olmalı.
+- **NOT NULL** da katalogda isimli bir kısıt olarak durur. `CHECK (x IS NOT NULL)`'dan daha verimli. Kolonların çoğu NOT NULL olmalı.
 - **UNIQUE** birden fazla NULL'a izin verir; `NULLS NOT DISTINCT` bunu değiştirir. Bir B-tree indeks oluşturur. Yalnızca bazı satırlar için kısmi benzersiz indeks kullanılır.
 - **PRIMARY KEY** = UNIQUE + NOT NULL + "bu tablonun kimliği" işareti. Tabloda en fazla bir tane.
 - **FOREIGN KEY** çocuğu ebeveyne bağlar. ON DELETE: NO ACTION (varsayılan), RESTRICT, CASCADE, SET NULL, SET DEFAULT. NULL kontrolü atlatır; birden fazla kolonda `MATCH FULL` ya da NOT NULL kullan. Çocuk tarafta indeks **oluşturmaz**.
 - **EXCLUDE** "bu iki satır şu operatörlerle eşleşemez" der. Örtüşen aralıklar için doğru araç; UNIQUE yetmez.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir müşteri tablosuyla sipariş tablosu arasında yabancı anahtar var. Müşteri silinince ne olmalı?"**
 
 "İş kuralına bağlı. Siparişler muhasebe kaydıysa müşteri silinince kaybolmamalı; RESTRICT ya da varsayılan NO ACTION kullanırım ve müşteriyi silmek yerine pasif hale getiririm. Siparişin müşteri olmadan anlamı yoksa, örneğin bir sepet tablosuysa, CASCADE uygun. İlişki isteğe bağlıysa, örneğin siparişi alan satış temsilcisi, SET NULL. Hangisini seçersem seçeyim, sipariş tablosundaki müşteri kolonuna indeks koyarım: PostgreSQL yabancı anahtar için bunu kendiliğinden yapmaz ve her müşteri silmede sipariş tablosu taranır."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Bir otelde aynı odanın aynı tarihlerde iki kez satılmasını veritabanı düzeyinde nasıl engellersin?"**
 
-"Uygulamada 'önce kontrol et, sonra ekle' yapmak yetmez: aynı anda gelen iki istek ikisi de boş oda görüp ikisi de ekleyebilir. Kalış süresini daterange olarak tutup bir dışlama kısıtı tanımlarım: EXCLUDE USING gist (oda WITH =, kalis WITH &&). Oda eşit ve aralıklar örtüşüyorsa ikinci satır reddedilir. oda gibi sıradan bir kolonu gist'te kullanabilmek için btree_gist eklentisi gerekir. UNIQUE bu işi göremez, çünkü yalnızca eşitliğe bakar. PostgreSQL 18'den beri aynı kural PRIMARY KEY (oda, kalis WITHOUT OVERLAPS) ile de yazılabiliyor."
+"Uygulamada 'önce kontrol et, sonra ekle' yapmak yetmez: aynı anda gelen iki istek ikisi de boş oda görüp ikisi de ekleyebilir. Kalış süresini daterange olarak tutup bir dışlama kısıtı tanımlarım: EXCLUDE USING gist (oda WITH =, kalis WITH &&). Oda eşit ve aralıklar örtüşüyorsa ikinci satır reddedilir. oda gibi sıradan bir kolonu gist'te kullanabilmek için btree_gist eklentisi gerekir. UNIQUE bu işi göremez, çünkü yalnızca eşitliğe bakar. Aynı kural PRIMARY KEY (oda, kalis WITHOUT OVERLAPS) ile de yazılabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir CHECK kısıtı kendi yazdığınız bir fonksiyonu çağırıyor ve iş kuralı değişti. Fonksiyonu güncellemek yeterli mi?"**
+
+"Değil. PostgreSQL CHECK ifadesinin değişmez olduğunu varsayar ve kısıtı yalnızca satır eklenirken ya da güncellenirken kontrol eder; fonksiyonu değiştirmek eski satırları yeniden kontrol ettirmez. Tabloda yeni kurala uymayan satırlar sessizce kalır. Dokümanın önerdiği yol kısıtı silmek, fonksiyonu değiştirmek ve kısıtı yeniden eklemek; eklenirken bütün satırlar kontrol edilir. Büyük bir tabloda bunu NOT VALID ile ekleyip uymayan satırları düzelttikten sonra VALIDATE CONSTRAINT ile yaparım ki doğrulama uygulamayı bekletmesin."
 </Mulakat>
 
 <Kaynak page="ddl-constraints.html" label="5.5 Constraints" />

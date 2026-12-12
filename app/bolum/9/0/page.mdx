@@ -32,7 +32,7 @@ Menüde başlıklar **dokümandaki numaralarıyla** yer alır. Alınmayan numara
 | 9.20, 9.21 | 8.15 ve 8.17'de; array_agg 9.22'de |
 | 9.13 Metin arama | 12. bölümün konusu |
 | 9.5, 9.6, 9.14, 9.24 | Nadiren gerekir |
-| 9.30–9.32 | Tetikleyici ve istatistik iç işleri |
+| 9.30–9.32 | Trigger ve istatistik iç işleri |
 
 ## Her şey bir fonksiyon
 
@@ -61,10 +61,22 @@ Bundan sonra dokümanda bir fonksiyon ararken de aynı yolu izle: önce ne yapma
 - Unuttuğun bir fonksiyonu `pg_proc` ve `pg_description` ile (psql'de `\df`) bulabilirsin.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir fonksiyonun adını hatırlamıyorsun. Ne yaparsın?"**
 
 "Ne yapmak istediğimden yola çıkarım. psql'de \df ile ada göre ararım, örneğin \df *trunc*; ada göre bulamazsam pg_proc'u pg_description ile birleştirip açıklamada ararım. Sonra dokümanda o fonksiyonun çalıştığı tipin başlığına bakarım: tarih fonksiyonları 9.9'da, metin fonksiyonları 9.4'te. Aynı adın birden çok tanımı olabilir; \df bunları argüman tipleriyle birlikte listeler."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"2 + 3 yazdığında PostgreSQL aslında ne çalıştırır?"**
+
+"Operatörler de fonksiyondur. + operatörünün arkasında, iki tipe göre seçilmiş bir fonksiyon vardır; PostgreSQL 2 + 3'ü o fonksiyonu çağırarak hesaplar. Bu yüzden aynı operatör farklı tiplerde farklı fonksiyonlara gider: integer toplamı ile tarih artı gün aynı işaretle yazılır ama ayrı fonksiyonlardır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Mülakatta fonksiyonların adlarını mı, davranışlarını mı bilmek gerekir?"**
+
+"Davranışlarını. Adı katalogda ya da dokümanda bulunur; ama count(*) ile count(kolon)'un neden farklı sayı verdiğini, NOT IN'in bir NULL görünce neden boş döndüğünü ya da rank ile dense_rank'in eşitlikte nasıl ayrıldığını bilmeyen biri doğru adı bulsa da yanlış sonuç üretir. Ben bir fonksiyonu kullanmadan önce üç şeye bakarım: NULL argümanda ne döndüğü, boş kümede ne döndüğü ve sonucunun tipi."
 </Mulakat>
 
 <Kaynak page="functions.html" label="9. Functions and Operators" />

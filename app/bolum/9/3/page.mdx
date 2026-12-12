@@ -64,10 +64,22 @@ Para ve oran gibi değerleri her zaman `numeric` ile yuvarla (8.1).
 - `trunc` sıfıra doğru, `floor` aşağı, `ceil` yukarı.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"SELECT 7 / 2 neden 3 döner?"**
+
+"İki integer'ın bölümü yine integer'dır ve ondalık kısım atılır. 3,5 almak için taraflardan birini numeric yaparım: 7 / 2.0 ya da 7::numeric / 2."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Her kategorinin toplam satışlar içindeki yüzde payını hesapla. Nelere dikkat edersin?"**
 
 "Önce tipler: sayılar integer'sa bölme tamsayı bölmesi olur ve pay 0 çıkar; bu yüzden pay * 100.0 / toplam yazarım ya da birini numeric'e çeviririm. Toplamı genelde pencere fonksiyonuyla alırım: sum(satis) OVER (). Payda sıfır olabiliyorsa NULLIF(toplam, 0) ile korurum; yoksa tek bir boş kategori bütün sorguyu division by zero ile düşürür. Son olarak round(…, 2) ile yuvarlarım; değer numeric olduğu için yarımlar beklenen şekilde yuvarlanır. Yuvarlanmış payların toplamının tam 100 çıkmayabileceğini de raporu okuyana söylerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir şube raporu, gönderisi olmayan tek bir şube yüzünden 'division by zero' hatasıyla tamamen düşüyor. Nasıl düzeltirsin?"**
+
+"Paydayı NULLIF(gonderi, 0) ile korurum: gonderi 0 ise NULL döner ve bir şeyi NULL'a bölmek hata değil, NULL'dur. Böylece o şubenin oranı boş görünür, diğer şubeler etkilenmez. Raporda NULL yerine bir metin ya da 0 gösterilmesi isteniyorsa bunu en dışta coalesce ile yaparım; ama gönderisi olmayan şubeye 0 oran yazmanın 'hiç teslim etmedi' gibi okunabileceğini iş birimine söylerim. Aynı ifadede tamsayı bölmesine de dikkat ederim: bölmenin bir tarafı numeric olmalı."
 </Mulakat>
 
 <Kaynak page="functions-math.html" label="9.3 Mathematical Functions and Operators" />

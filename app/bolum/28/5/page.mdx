@@ -1,11 +1,11 @@
 export const metadata = {
   title: "28.5 WAL Yapılandırması",
-  description: "Checkpoint'lerin ve WAL dosyalarının yönetimi: max_wal_size'ın kesin bir sınır olmaması, büyük bir yükte pg_wal'ın sınırı aşıp sonra küçülmesi, checkpoint_warning uyarısı, bekleme sunucusunda restartpoint'ler, commit_delay ile grup commit ve wal_buffers; gerçek bir sunucuda.",
+  description: "Checkpoint'lerin ve WAL dosyalarının yönetimi: max_wal_size'ın kesin bir sınır olmaması, büyük bir yükte pg_wal'ın sınırı aşıp sonra küçülmesi, checkpoint_warning uyarısı, standby'da restartpoint'ler, commit_delay ile grup commit ve wal_buffers; gerçek bir sunucuda.",
 };
 
 <Baslik
   id="28.5"
-  lead="Checkpoint'in ne olduğunu ve max_wal_size, checkpoint_timeout ayarlarını 19.5'te gördük. Bu bölüm dokümanın WAL yapılandırması sayfasının geri kalanına bakıyor: pg_wal'da kaç dosya kalır, max_wal_size neden kesin bir sınır değil, bekleme sunucusu checkpoint'i nasıl yapar ve grup commit nasıl ayarlanır."
+  lead="Checkpoint'in ne olduğunu ve max_wal_size, checkpoint_timeout ayarlarını 19.5'te gördük. Bu bölüm dokümanın WAL yapılandırması sayfasının geri kalanına bakıyor: pg_wal'da kaç dosya kalır, max_wal_size neden kesin bir sınır değil, standby checkpoint'i nasıl yapar ve grup commit nasıl ayarlanır."
 />
 
 <Senaryo>
@@ -38,13 +38,13 @@ Log'daki uyarıyı da doküman açıklar: checkpoint'ler `checkpoint_warning` sa
 
 Checkpoint sırasında kirli tamponların yazılması zamana yayılır; bu süre, checkpoint aralığının bir kesri olarak `checkpoint_completion_target` ile verilir. Doküman: varsayılan 0.9 ile her checkpoint bir sonrakinin zamanından biraz önce biter; 0.9'dan yüksek değer önerilmez, **1.0 büyük olasılıkla checkpoint'lerin zamanında bitmemesine** yol açar.
 
-## Bekleme sunucusunda: restartpoint
+## Standby'da: restartpoint
 
 Doküman, arşiv kurtarmasında ya da bekleme modunda sunucunun checkpoint yerine dönemsel olarak **restartpoint** yaptığını söyler. Restartpoint ancak birincilden gelen bir checkpoint kaydının olduğu yerde yapılabilir; doküman deyişiyle birincildeki checkpoint'lerden daha sık olamaz:
 
-<Komut id="28.5/restartpoint" title="Bekleme sunucusunda CHECKPOINT" caption="Birincilde yeni checkpoint yokken restartpoint yapılmadı; birincil checkpoint yaptıktan sonra yapıldı." />
+<Komut id="28.5/restartpoint" title="Standby'da CHECKPOINT" caption="Birincilde yeni checkpoint yokken restartpoint yapılmadı; birincil checkpoint yaptıktan sonra yapıldı." />
 
-`pg_stat_checkpointer`'daki `restartpoints_timed` ve `restartpoints_req` istenen restartpoint'leri, `restartpoints_done` gerçekten yapılanları sayar. Bekleme sunucusunun `pg_wal`'ı büyüyorsa birincilin checkpoint sıklığına bak.
+`pg_stat_checkpointer`'daki `restartpoints_timed` ve `restartpoints_req` istenen restartpoint'leri, `restartpoints_done` gerçekten yapılanları sayar. Standby'ın `pg_wal`'ı büyüyorsa birincilin checkpoint sıklığına bak.
 
 ## Grup commit ve WAL tamponları
 
@@ -61,7 +61,7 @@ Doküman, arşiv kurtarmasında ya da bekleme modunda sunucunun checkpoint yerin
 - `max_wal_size` kesin bir sınır değildir; büyük yüklerde aşılır, sonra küçülür. Diske bol pay bırak.
 - Sık `checkpoint_warning` uyarısı: `max_wal_size`'ı artır.
 - `checkpoint_completion_target` 0.9'dan yüksek olmasın.
-- Bekleme sunucusu restartpoint yapar, birincilin checkpoint'lerinden sık olamaz.
+- Standby restartpoint yapar, birincilin checkpoint'lerinden sık olamaz.
 - `commit_delay` için başlangıç: pg_test_fsync'teki 8 kB yazma süresinin yarısı.
 </Ozet>
 
@@ -78,9 +78,9 @@ Doküman, arşiv kurtarmasında ya da bekleme modunda sunucunun checkpoint yerin
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"Bekleme sunucusunun pg_wal'ı sürekli büyüyor, birincilinki normal. Neye bakarsın?"**
+**"Standby'ın pg_wal'ı sürekli büyüyor, birincilinki normal. Neye bakarsın?"**
 
-"Bekleme sunucusu kendi başına checkpoint yapmaz, restartpoint yapar; ve restartpoint ancak birincilden gelen checkpoint kayıtlarında olabilir. pg_stat_checkpointer'da restartpoints_req ve restartpoints_done'ı karşılaştırırım: istenip yapılamayan çok restartpoint varsa birincilin checkpoint'leri seyrek olabilir. Sonra bekleme sunucusunda pg_wal'ı tutan diğer nedenlere bakarım: bekleme sunucusu da arşivliyorsa archive_mode = always ve başarısız arşiv, kendi replikasyon slotları (zincirli bekleme sunucuları), wal_keep_size. Ayrıca kurtarmanın geride kalıp kalmadığına, yani WAL'ın alınıp uygulanamadığına pg_stat_wal_receiver ve replay gecikmesiyle bakarım."
+"Standby kendi başına checkpoint yapmaz, restartpoint yapar; ve restartpoint ancak birincilden gelen checkpoint kayıtlarında olabilir. pg_stat_checkpointer'da restartpoints_req ve restartpoints_done'ı karşılaştırırım: istenip yapılamayan çok restartpoint varsa birincilin checkpoint'leri seyrek olabilir. Sonra standby'da pg_wal'ı tutan diğer nedenlere bakarım: standby da arşivliyorsa archive_mode = always ve başarısız arşiv, kendi replikasyon slotları (zincirli standby'lar), wal_keep_size. Ayrıca kurtarmanın geride kalıp kalmadığına, yani WAL'ın alınıp uygulanamadığına pg_stat_wal_receiver ve replay gecikmesiyle bakarım."
 </Mulakat>
 
 <Kaynak page="wal-configuration.html" label="WAL Configuration" />

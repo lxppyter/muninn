@@ -62,10 +62,22 @@ Bir yükleme betiğinde "hata vermesin" diye eklenen `::varchar(n)`, kodları k�
 - numeric(p,s) sığmayan sayıda hata verir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"numeric(7,2) kolona 279.999 yazarsan ne olur?"**
+
+"Hata vermez; değer 280.00'e yuvarlanarak saklanır. Sorgularda numeric'ten integer'a kendiliğinden geçilmez, ama bir kolona yazarken bu tür dönüşümlere izin verilir. Sığmayan bir sayı ise, örneğin 100000.00, kırpılmaz ve hata verir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Yeni bir tablo tasarlıyorsun. İsim kolonu için varchar(255) mi, text mi?"**
 
-"PostgreSQL'de text ile varchar(n) aynı şekilde saklanır ve aynı hızdadır; varchar(255) başka veritabanlarından kalma bir alışkanlık, PostgreSQL'de 255'in özel bir anlamı yok. Bu yüzden genelde text kullanırım. Gerçek bir iş kuralı varsa (ülke kodu tam 2 karakter, ürün kodu en fazla 8) bunu `CHECK (char_length(kod) <= 8)` gibi bir kısıtla yazarım: kısıtı değiştirmek, kolon tipini değiştirmekten daha kolaydır ve hata mesajı kuralı açıkça gösterir. Sınırı büyütmek ileride gerekirse varchar(n)'i genişletmek de tabloyu yeniden yazmaz, ama küçültmek yazar. Bir de şuna dikkat ederim: yükleme betiklerinde ::varchar(n) kullanılmasın, çünkü uzun değerleri hata vermeden keser."
+"PostgreSQL'de text ile varchar(n) aynı şekilde saklanır ve aynı hızdadır; varchar(255) başka veritabanlarından kalma bir alışkanlık, PostgreSQL'de 255'in özel bir anlamı yok. Bu yüzden genelde text kullanırım. Gerçek bir iş kuralı varsa (ülke kodu tam 2 karakter, ürün kodu en fazla 8) bunu `CHECK (char_length(kod) <= 8)` gibi bir kısıtla yazarım: kısıtı değiştirmek, kolon tipini değiştirmekten daha kolaydır ve hata mesajı kuralı açıkça gösterir. Kolon tipini değiştirmek ise normalde tabloyu ve indekslerini yeniden yazar. Bir de şuna dikkat ederim: yükleme betiklerinde ::varchar(n) kullanılmasın, çünkü uzun değerleri hata vermeden keser."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir tedarikçiden her gün fiyat ve stok dosyası geliyor. Yükleme sürecini nasıl kurarsın?"**
+
+"Dosyayı önce bütün kolonları metin olan bir ara tabloya yüklerim; böylece virgüllü fiyat gibi okunamayan bir değer bütün yüklemeyi düşürmez. Sonra kontrol sorgularıyla uymayan satırları ayırırım: sayıya çevrilemeyen fiyatlar, iki basamaktan fazla küsuratı olan fiyatlar, tam sayı olmayan stoklar, kolon sınırından uzun kodlar. Bunlar raporlanır, kalanlar asıl tabloya aktarılır. Aktarımda ::varchar(n) kullanmam; uzun değerleri hata vermeden keser ve farklı ürünleri aynı koda düşürebilir. Kolona yazarken yapılan sessiz yuvarlamaya güvenmem, yuvarlamayı gerekiyorsa açıkça yaparım."
 </Mulakat>
 
 <Kaynak page="typeconv-query.html" label="10.4 Value Storage" />

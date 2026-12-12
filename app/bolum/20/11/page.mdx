@@ -5,11 +5,11 @@ export const metadata = {
 
 <Baslik
   id="20.11"
-  lead="SSL bağlantısında yalnızca sunucu değil, istemci de bir sertifika gösterebilir. cert yönteminde şifre yoktur: sunucu, istemci sertifikasının güvendiği bir otorite tarafından imzalandığını doğrular ve sertifikadaki adı (CN) rol adıyla karşılaştırır. Bu bölüm 18.9'daki SSL kurulumunun üzerine kurulur."
+  lead="SSL bağlantısında yalnızca sunucu değil, istemci de bir sertifika gösterebilir. cert yönteminde parola yoktur: sunucu, istemci sertifikasının güvendiği bir otorite tarafından imzalandığını doğrular ve sertifikadaki adı (CN) rol adıyla karşılaştırır. Bu bölüm 18.9'daki SSL kurulumunun üzerine kurulur."
 />
 
 <Senaryo>
-**Sayfa** kitapçısının depo makineleri, stok verisini ağ üzerinden veritabanına yazıyor. Şifreler betiklerde duruyor ve her şifre değişikliği bütün makinelerde elle güncelleniyor. Ekip, her makineye bir sertifika verip şifreleri tamamen kaldırmak istiyor.
+**Sayfa** kitapçısının depo makineleri, stok verisini ağ üzerinden veritabanına yazıyor. Parolalar betiklerde duruyor ve her parola değişikliği bütün makinelerde elle güncelleniyor. Ekip, her makineye bir sertifika verip parolaları tamamen kaldırmak istiyor.
 </Senaryo>
 
 ## Otorite, sunucu ve pg_hba.conf
@@ -26,7 +26,7 @@ depo rolü için bir sertifika: CN alanı rolün adı, imzalayan kitapçının o
 
 Bağlantıda istemci kendi sertifikasını ve anahtarını verir (`sslcert`, `sslkey`). `verify-full` ile sunucuyu da doğrular; iki taraf da birbirini tanır:
 
-<Komut id="20.11/baglan" title="Sertifikayla bağlantı" caption="Şifre sorulmadı. system_user: yöntem cert, kimlik sertifikadaki ad." />
+<Komut id="20.11/baglan" title="Sertifikayla bağlantı" caption="Parola sorulmadı. system_user: yöntem cert, kimlik sertifikadaki ad." />
 
 ## Ne zaman reddedilir
 
@@ -69,7 +69,7 @@ Sertifikayı makineye kopyalayan bir dağıtım aracı ya da konteyner imajı iz
 ## Diğer ayrıntılar
 
 - **İptal:** bir makine çalınınca sertifikası, otoritenin iptal listesine (CRL) eklenir ve sunucuda `ssl_crl_file` ile gösterilir. Sertifikanın süresi (`-days`) de sınırlı tutulmalı; süresi dolan sertifika reddedilir, yenilemeyi önceden planla.
-- **Şifre ve sertifika birlikte:** başka bir yöntemin satırına `clientcert=verify-full` eklenirse istemci hem geçerli bir sertifika göstermeli hem şifre vermelidir: `hostssl all all 0.0.0.0/0 scram-sha-256 clientcert=verify-full`.
+- **Parola ve sertifika birlikte:** başka bir yöntemin satırına `clientcert=verify-full` eklenirse istemci hem geçerli bir sertifika göstermeli hem parola vermelidir: `hostssl all all 0.0.0.0/0 scram-sha-256 clientcert=verify-full`.
 - **Ad alanı:** varsayılan olarak CN karşılaştırılır. `clientname=DN` ile sertifikanın tam adı (`CN=depo,O=Sayfa` gibi) kullanılır; o zaman eşleme de tam ada göre yazılır.
 
 ## Akılda kalsın
@@ -85,7 +85,7 @@ Sertifikayı makineye kopyalayan bir dağıtım aracı ya da konteyner imajı iz
 <Mulakat seviye="junior">
 **"cert doğrulama nasıl çalışır?"**
 
-"İstemci SSL bağlantısında kendi sertifikasını ve anahtarını gösterir. Sunucu sertifikanın ssl_ca_file'da tanımlı, güvendiği bir otorite tarafından imzalandığını kontrol eder, sonra sertifikadaki CN alanını bağlanılmak istenen rol adıyla karşılaştırır. İkisi de tutarsa şifre sorulmadan bağlantı kabul edilir. Yöntem yalnızca hostssl satırlarında çalışır. Adlar farklıysa pg_ident.conf ile eşleme yapılır. Oturumda system_user, cert:CN=... olarak kimliğin sertifikadan geldiğini gösterir."
+"İstemci SSL bağlantısında kendi sertifikasını ve anahtarını gösterir. Sunucu sertifikanın ssl_ca_file'da tanımlı, güvendiği bir otorite tarafından imzalandığını kontrol eder, sonra sertifikadaki CN alanını bağlanılmak istenen rol adıyla karşılaştırır. İkisi de tutarsa parola sorulmadan bağlantı kabul edilir. Yöntem yalnızca hostssl satırlarında çalışır. Adlar farklıysa pg_ident.conf ile eşleme yapılır. Oturumda system_user, cert:CN=... olarak kimliğin sertifikadan geldiğini gösterir."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -95,7 +95,7 @@ Sertifikayı makineye kopyalayan bir dağıtım aracı ya da konteyner imajı iz
 </Mulakat>
 
 <Mulakat seviye="senior">
-**"Yüzlerce makinenin veritabanına şifresiz bağlanması için sertifika tabanlı bir yapı tasarla."**
+**"Yüzlerce makinenin veritabanına parolasız bağlanması için sertifika tabanlı bir yapı tasarla."**
 
 "Veritabanı için ayrı bir iç otorite kurarım, kök anahtarı çevrim dışı tutar, imzalamayı bir ara otoriteyle yaparım; sunucuya yalnızca güvenilen zincir konur. Her makine kendi anahtarını üretir ve yalnızca imza isteği gönderir, anahtar makineden çıkmaz. Sertifikalar kısa ömürlü olur ve otomatik yenilenir; böylece iptal listesine olan ihtiyaç azalır, yine de çalınan makineler için CRL yayımlarım. CN'de makine adı olur, pg_ident.conf'ta sabitlenmiş düzenli ifadelerle makine gruplarını rollere eşlerim; yetkiler grup rollerinde durur. pg_hba.conf'ta bu ağdan yalnızca hostssl cert satırları kabul edilir. log_connections ve system_user ile her oturumun hangi makineden geldiğini izlerim; sertifika süreleri için de bitmeden alarm veren bir izleme kurarım, çünkü süresi dolan sertifika bütün makinelerin aynı anda bağlanamaması demektir."
 </Mulakat>

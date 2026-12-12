@@ -34,7 +34,7 @@ Sıra bilgisi olmadığı için aralık sorgusunda kullanılamaz:
 
 <Sql id="11.2/hash-aralik" title="takip > 'HK-299990'" caption="Hash indeksi var ama aralık için işe yaramaz; tablo tarandı." />
 
-Hash, çok uzun değerlerde (uzun URL'ler gibi) B-tree'den küçük olabilir. Ama B-tree eşitliği de aynı hızda karşıladığı ve daha çok iş gördüğü için hash pek tercih edilmez.
+B-tree ise hem eşitliği hem aralığı karşılar. Bu yüzden hash pek tercih edilmez.
 
 ## GIN: bir değerin içindekiler
 
@@ -91,10 +91,22 @@ Planlayıcı bunu istatistiklerden bilir ve normalde bu indeksi kullanmaz; burad
 - BRIN sayfa gruplarının en küçük ve en büyük değerini tutar; yalnızca disk sırasıyla artan kolonlarda işe yarar ama çok küçüktür.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"CREATE INDEX'te tip yazmazsan hangi indeks kurulur? B-tree hangi sorgulara yarar?"**
+
+"B-tree kurulur. B-tree değerleri sıralı tutar; =, `<`, `<=`, >, >=, BETWEEN, IN, IS NULL ve sabit önekli LIKE 'abc%' için kullanılabilir ve ORDER BY'a da yardım eder. Primary key ve UNIQUE kısıtları da arka planda B-tree kurar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tabloya BRIN indeksi kurdun ama hiç kullanılmıyor. Neden olabilir?"**
+
+"BRIN her sayfa grubunun yalnızca en küçük ve en büyük değerini saklar. Kolonun değerleri disk sırasıyla uyumlu değilse her grup hem küçük hem büyük değerler içerir ve indeks hiçbir grubu eleyemez; planlayıcı da bunu bildiği için indeksi kullanmaz. pg_stats.correlation'a bakarım; 1'e ya da -1'e yakın değilse BRIN bu kolon için yanlış seçimdir ve indeksi silerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Şu dört ihtiyaç için hangi indeks tipini seçersin: kullanıcıyı e-postayla bulmak, ürünlerin jsonb özelliklerinde arama, 5 milyar satırlık bir olay log tablosunda tarih aralığı, toplantı odası rezervasyonlarının çakışmaması?"**
 
-"E-posta için B-tree, büyük-küçük harf farkı önemsizse lower(email) üzerine ifade indeksi (11.7); bir de UNIQUE yaparım. jsonb için GIN; yalnızca @> ile arıyorsam jsonb_path_ops operatör sınıfı daha küçük ve hızlı bir indeks verir (11.10). Log tablosu için BRIN: olaylar zaman sırasıyla eklendiği için tarih kolonu disk sırasıyla uyumlu, B-tree'nin binde biri kadar yer tutar ve aralık sorgularını yeterince hızlı karşılar; ayrıca tabloyu tarihe göre bölümlerim (5.13). Rezervasyonlar için tstzrange kolonu ve btree_gist eklentisiyle EXCLUDE USING gist (oda WITH =, zaman WITH &&) kısıtı kurarım; kuralı uygulama değil veritabanı garanti eder."
+"E-posta için B-tree, büyük-küçük harf farkı önemsizse lower(email) üzerine ifade indeksi (11.7); bir de UNIQUE yaparım. jsonb için GIN; yalnızca @> ile arıyorsam jsonb_path_ops operatör sınıfı daha küçük ve hızlı bir indeks verir (11.10). Log tablosu için BRIN: olaylar zaman sırasıyla eklendiği için tarih kolonu disk sırasıyla uyumlu, B-tree'den yüzlerce kat küçüktür (örnekte 24 kB'a karşı 6600 kB) ve aralık sorgularını yeterince hızlı karşılar; ayrıca tabloyu tarihe göre bölümlerim (5.13). Rezervasyonlar için tstzrange kolonu ve btree_gist eklentisiyle EXCLUDE USING gist (oda WITH =, zaman WITH &&) kısıtı kurarım; kuralı uygulama değil veritabanı garanti eder."
 </Mulakat>
 
 <Kaynak page="indexes-types.html" label="11.2 Index Types" />

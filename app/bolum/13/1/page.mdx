@@ -33,7 +33,7 @@ Aynı anda resepsiyon fiyatlara bakıyor:
 - Resepsiyon **COMMIT edilmemiş** değişikliği görmedi. Müdür işlemi geri alırsa (ROLLBACK) 4800 hiç var olmamış olacak; resepsiyonun onu görmesi yanlış olurdu.
 - Resepsiyon **beklemedi**. Satır o anda değiştiriliyor olsa da okuma, satırın son onaylanmış sürümünü hemen aldı.
 
-Bu, MVCC'nin temel sözüdür: **okuyan yazanı beklemez, yazan okuyanı beklemez.** Kilitle çalışan eski veritabanlarında resepsiyon, müdür işini bitirene kadar beklerdi.
+Bu, MVCC'nin temel sözüdür: **okuyan yazanı beklemez, yazan okuyanı beklemez.** Doküman bunu şöyle anlatır: MVCC'de okumak için alınan kilitler yazmak için alınan kilitlerle çakışmaz.
 
 ## Yazan yazanı bekler
 
@@ -93,10 +93,22 @@ Eski sürümler, onları görebilecek bir işlem kalmadığında **VACUUM** tara
 - UPDATE satırın üzerine yazmaz, yeni sürüm ekler; eski sürümleri VACUUM temizler. MVCC'nin bedeli VACUUM'dur.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Bir oturum bir satırı UPDATE etti ama henüz COMMIT etmedi. Başka bir oturum o satırı okursa ne görür?"**
+
+"Satırın son onaylanmış, yani eski değerini görür ve beklemez. COMMIT edilmemiş değişiklik başka oturumlara görünmez; işlem geri alınırsa o değer hiç var olmamış olur. Aynı satırı değiştirmek isteyen ikinci bir yazan ise ilk işlemin bitmesini bekler."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"PostgreSQL'de bir rapor sorgusu saatlerce çalışırken diğer kullanıcıların güncellemeleri neden engellenmiyor? Bunun bir bedeli var mı?"**
 
 "PostgreSQL MVCC kullanır: güncelleme satırın üzerine yazmaz, yeni bir sürüm oluşturur. Rapor sorgusu başladığı andaki anlık görüntüyü (snapshot) okur; yazanlar yeni sürümler üretmeye devam eder. Okuma kilidi olmadığı için ne rapor güncellemeleri bekler ne güncellemeler raporu. Bedeli şu: rapor çalıştığı sürece, onun görebileceği eski sürümler VACUUM tarafından silinemez. Saatlerce süren bir işlem, sık güncellenen tablolarda ölü satırların birikmesine, tabloların ve indekslerin şişmesine yol açar. Bu yüzden uzun raporları mümkünse bir okuma replikasında çalıştırırım, pg_stat_activity'de xact_start'ı eski olan oturumları izlerim ve idle_in_transaction_session_timeout gibi zaman aşımları koyarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"pg_stat_activity'de saatlerdir 'idle in transaction' duran bir oturum görüyorsun. Neden önemli ve ne yaparsın?"**
+
+"İki zararı var. Tuttuğu kilitler, aynı satırlara ya da tabloya yazmak isteyenleri bekletir. Ayrıca açık işlemi görebileceği eski satır sürümleri VACUUM tarafından silinemez ve sık güncellenen tablolar şişer. Önce application_name, usename, client_addr ve son sorgusuyla oturumun kime ait olduğunu bulurum, mümkünse sahibine sorarım; gerekirse pg_terminate_backend ile kapatırım, açık işlemi geri alınır. Kalıcı önlem olarak idle_in_transaction_session_timeout koyar, xact_start'ı eski oturumları izlemeye eklerim ve uygulamanın hata yolunda işlemi kapattığından emin olurum."
 </Mulakat>
 
 <Kaynak page="mvcc-intro.html" label="13.1 Introduction" />

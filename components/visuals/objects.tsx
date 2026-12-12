@@ -18,8 +18,8 @@ const d = (visuals as unknown as {
 const KINDS: { kind: string; objs: string[] }[] = [
   { kind: "Görünüm", objs: ["asi_takvimi"] },
   { kind: "Fonksiyon · prosedür · operatör", objs: ["ayni_ad", "asi_yap", "==="] },
-  { kind: "Tip · domain", objs: ["kilo_t"] },
-  { kind: "Tetikleyici · kural", objs: ["kilo_degisti", "kilo_kaydet", "asi_silinmez"] },
+  { kind: "TİP · DOMAIN", objs: ["kilo_t"] },
+  { kind: "TRIGGER · KURAL", objs: ["kilo_degisti", "kilo_kaydet", "asi_silinmez"] },
 ];
 
 const NOTES: Record<string, string> = {
@@ -28,8 +28,8 @@ const NOTES: Record<string, string> = {
   prosedur: "CALL, prosedürün içindeki INSERT'i çalıştırdı: asi tablosu bir satır büyüdü. Komutun kendisi satır döndürmez.",
   "domain-ok": "4.3 sıfırdan büyük. kilo_t domain'inin CHECK'i geçti, satır yazıldı.",
   "domain-hata": "-1, kilo_t'nin CHECK'ine takıldı. Kural tablo üstünde değil, tipin kendisinde: kilo_t kullanan her kolon bunu korur.",
-  "tetik-kilo": "kilo değişti, kilo_degisti tetikleyicisi kilo_kaydet() fonksiyonunu çalıştırdı. kilo_gecmisi'ne kimse elle yazmadı.",
-  "tetik-ad": "Yalnızca ad değişti. Tetikleyici 'UPDATE OF kilo' ve WHEN koşulu yüzünden hiç çalışmadı; kilo_gecmisi aynı kaldı.",
+  "tetik-kilo": "kilo değişti, kilo_degisti trigger'ı kilo_kaydet() fonksiyonunu çalıştırdı. kilo_gecmisi'ne kimse elle yazmadı.",
+  "tetik-ad": "Yalnızca ad değişti. Trigger 'UPDATE OF kilo' ve WHEN koşulu yüzünden hiç çalışmadı; kilo_gecmisi aynı kaldı.",
   kural: "asi_silinmez kuralı DELETE'i 'hiçbir şey yapma' ile değiştirdi. Hata yok, ama silinen satır da yok: DELETE 0.",
 };
 

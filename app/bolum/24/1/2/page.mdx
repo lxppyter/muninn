@@ -65,7 +65,7 @@ Dosyayı gerçekten küçültmenin yolu VACUUM FULL'dur: tabloyu canlı satırla
 | Kilit | Okuma ve yazmaya izin verir | AccessExclusiveLock: kimse erişemez |
 | Ek disk | Gerekmez | Tablonun yeni kopyası kadar |
 
-VACUUM FULL, tablo bir kez aşırı şiştiğinde (örneğin büyük bir toplu silme sonrası) yapılan bir **onarımdır**, rutin bakım değildir. Kesintiye izin verilemiyorsa `pg_repack` gibi araçlar tabloyu kilitlemeden yeniden yazar. PostgreSQL 19'da bunun yerleşik karşılığı olarak `REPACK` komutu da var; `VACUUM FULL` ve `CLUSTER`'ın yerini alması amaçlanıyor.
+VACUUM FULL, tablo bir kez aşırı şiştiğinde (örneğin büyük bir toplu silme sonrası) yapılan bir **onarımdır**, rutin bakım değildir. Kesintiye izin verilemiyorsa PostgreSQL 19'daki `REPACK` komutu `CONCURRENTLY` seçeneğiyle kullanılabilir: doküman, bu seçenekle tablo yeniden yazılırken diğer işlemlerin onu kullanabildiğini söyler; ACCESS EXCLUSIVE kilit yalnızca son aşamada, dosyalar yer değiştirirken alınır. Sürüm notlarına göre `REPACK`, `VACUUM FULL` ve `CLUSTER`'ın yerini alır; eski komutlar uyumluluk için korunuyor.
 
 <Tuzak>
 **Açık bir işlem, VACUUM'u boşa çalıştırır.** VACUUM yalnızca **hiçbir işlemin artık göremeyeceği** satırları temizleyebilir. Birinin açık bıraktığı bir işlem, ondan sonra ölen her satırı canlı tutar:
@@ -83,7 +83,7 @@ VACUUM FULL, tablo bir kez aşırı şiştiğinde (örneğin büyük bir toplu s
 - UPDATE ve DELETE ölü satır sürümleri bırakır; `pg_stat_user_tables.n_dead_tup` onları sayar.
 - VACUUM ölü satırları temizler ve yeri yeniden kullanılabilir yapar; dosyayı küçültmez, büyümesini durdurur.
 - Dosya yalnızca sondaki sayfalar boşaldığında kesilir; gerçek küçültme VACUUM FULL'dur.
-- VACUUM FULL tabloyu yeniden yazar ve AccessExclusiveLock alır; rutin değil, onarım işidir. Kesintisiz alternatif: pg_repack.
+- VACUUM FULL tabloyu yeniden yazar ve AccessExclusiveLock alır; rutin değil, onarım işidir. Kesintisiz alternatif: PostgreSQL 19'daki `REPACK ... CONCURRENTLY`.
 - Açık bir işlem ya da snapshot, sonrasında ölen satırları "dead but not yet removable" bırakır; önce en eski xmin'i bul.
 </Ozet>
 
@@ -96,13 +96,13 @@ VACUUM FULL, tablo bir kez aşırı şiştiğinde (örneğin büyük bir toplu s
 <Mulakat seviye="mid">
 **"Bir tablo düzenli vakumlanmasına rağmen sürekli şişiyor. Ne kontrol edersin?"**
 
-"Önce VACUUM VERBOSE çıktısında ya da autovacuum log'unda 'dead but not yet removable' sayısına bakarım. Sayı yüksekse ölü satırları bir işlem tutuyordur: pg_stat_activity'de backend_xmin'i en eski olan oturumu, idle in transaction bağlantıları, pg_prepared_xacts'teki unutulmuş hazırlanmış işlemleri, pg_replication_slots'ta xmin ya da catalog_xmin tutan slotları ve hot_standby_feedback açık replikaları kontrol ederim. Sebebi kaldırırım ve idle_in_transaction_session_timeout gibi önlemler koyarım. Ölü satırlar temizleniyorsa autovacuum'un yeterince sık çalışıp çalışmadığına bakarım: pg_stat_user_tables'ta last_autovacuum ve n_dead_tup, gerekirse tablo bazında eşikleri düşürürüm. Tablo bir kez aşırı şiştiyse, kesintiye izin varsa VACUUM FULL, yoksa pg_repack ile küçültürüm."
+"Önce VACUUM VERBOSE çıktısında ya da autovacuum log'unda 'dead but not yet removable' sayısına bakarım. Sayı yüksekse ölü satırları bir işlem tutuyordur: pg_stat_activity'de backend_xmin'i en eski olan oturumu, idle in transaction bağlantıları, pg_prepared_xacts'teki unutulmuş hazırlanmış işlemleri, pg_replication_slots'ta xmin ya da catalog_xmin tutan slotları ve hot_standby_feedback açık replikaları kontrol ederim. Sebebi kaldırırım ve idle_in_transaction_session_timeout gibi önlemler koyarım. Ölü satırlar temizleniyorsa autovacuum'un yeterince sık çalışıp çalışmadığına bakarım: pg_stat_user_tables'ta last_autovacuum ve n_dead_tup, gerekirse tablo bazında eşikleri düşürürüm. Tablo bir kez aşırı şiştiyse, kesintiye izin varsa VACUUM FULL, yoksa REPACK'in CONCURRENTLY seçeneğiyle küçültürüm."
 </Mulakat>
 
 <Mulakat seviye="senior">
 **"Yüksek güncelleme oranlı büyük bir tabloda şişmeyi kalıcı olarak nasıl yönetirsin?"**
 
-"Önce şişmeyi ölçerim: pgstattuple ya da tahmin sorgularıyla ölü ve boş alan oranı, pg_stat_user_tables'ta güncelleme ve vakum sıklığı. Şemada güncellemeleri ucuzlatırım: sık değişen kolonlar indekslenmiyorsa fillfactor'ı düşürüp HOT güncellemeleri artırırım (28.3), böylece indeksler şişmez ve vakumun işi azalır. Çok sık değişen durum bilgilerini ayrı, dar bir tabloya ayırmayı düşünürüm. Autovacuum'u tablo bazında agresifleştiririm: düşük scale_factor, yüksek cost limit ya da sıfır cost delay (24.1.6). xmin'i tutan her şeyi izler ve zaman aşımlarıyla sınırlarım: uzun raporları replikaya taşır, hot_standby_feedback'in bedelini hesaba katarım. Zaman bazlı veriyi bölümlerim, eski bölümleri DROP ile silerim; bu, DELETE ve vakumdan çok daha ucuzdur. Birikmiş şişme için pg_repack ya da PostgreSQL 19'daki REPACK'i bakım takvimine koyarım."
+"Önce şişmeyi ölçerim: pgstattuple ya da tahmin sorgularıyla ölü ve boş alan oranı, pg_stat_user_tables'ta güncelleme ve vakum sıklığı. Şemada güncellemeleri ucuzlatırım: sık değişen kolonlar indekslenmiyorsa fillfactor'ı düşürüp HOT güncellemeleri artırırım (28.3), böylece indeksler şişmez ve vakumun işi azalır. Çok sık değişen durum bilgilerini ayrı, dar bir tabloya ayırmayı düşünürüm. Autovacuum'u tablo bazında agresifleştiririm: düşük scale_factor, yüksek cost limit ya da sıfır cost delay (24.1.6). xmin'i tutan her şeyi izler ve zaman aşımlarıyla sınırlarım: uzun raporları replikaya taşır, hot_standby_feedback'in bedelini hesaba katarım. Zaman bazlı veriyi bölümlerim, eski bölümleri DROP ile silerim; bu, DELETE ve vakumdan çok daha ucuzdur. Birikmiş şişme için PostgreSQL 19'daki REPACK'i CONCURRENTLY seçeneğiyle bakım takvimine koyarım."
 </Mulakat>
 
 <Kaynak page="routine-vacuuming.html#VACUUM-FOR-SPACE-RECOVERY" label="24.1.2 Recovering Disk Space" />

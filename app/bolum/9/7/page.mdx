@@ -55,7 +55,19 @@ Baştaki `%` ile arama (`'%ceza%'`) normal bir B-tree indeksini kullanamaz. Bu t
 - Sabit önekli LIKE B-tree indeksini (`text_pattern_ops`) kullanabilir; baştaki `%` kullanamaz.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"LIKE kalıbında % ile _ arasındaki fark nedir?"**
+
+"% herhangi sayıda karakter demektir, sıfır dahil. _ tam olarak bir karakter demektir. LIKE büyük-küçük harfe duyarlıdır; duyarsız arama için ILIKE kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kullanıcı arama kutusuna '%50' yazınca neden alakasız sonuçlar geliyor?"**
+
+"Kullanıcının yazdığı metin LIKE desenine doğrudan konmuş; % joker olarak yorumlanıyor ve '50' geçen her şey geliyor. _ da her karakteri eşler. Metni desene koymadan önce %, _ ve \ karakterlerini kaçırırım; tam eşleşme isteniyorsa LIKE yerine = kullanırım. Kullanıcı girdisini regex olarak da çalıştırmam."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"WHERE name LIKE '%son' sorgusu büyük bir tabloda yavaş. Neden ve ne yaparsın?"**
 
 "Desen % ile başladığı için B-tree indeksi kullanılamaz: B-tree sıralı bir yapıdır ve yalnızca önekle arama yapabilir. Seçeneklerim: pg_trgm eklentisini kurup name üzerine gin (name gin_trgm_ops) indeksi oluşturmak; bu indeks hem '%son' hem '%son%' gibi aramaları destekler. Arama hep sondan yapılıyorsa reverse(name) üzerine bir ifade indeksi kurup WHERE reverse(name) LIKE 'nos%' yazmak da bir yol. Kelime bazlı arama gerekiyorsa tam metin araması daha doğru. Bir de collation'a dikkat ederim: önek aramasının normal indeksi kullanması için ya C collation ya da text_pattern_ops gerekir."

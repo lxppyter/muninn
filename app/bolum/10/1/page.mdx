@@ -80,10 +80,22 @@ Kural: dönüşümü **sabite** yap, kolona değil. Bir sorgu beklenenden yavaş
 - Kolon yanlış tiple karşılaştırılırsa kolon dönüştürülür ve indeks kullanılamaz. Dönüşümü sabite yap.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Tırnak içinde yazılan '42' sabitinin tipi nedir?"**
+
+"Başta belli bir tipi yoktur; tipi unknown'dır. PostgreSQL ona kullanıldığı yere uyan tipi verir: bir sayıyla toplanırsa sayı, bir tarih kolonuyla karşılaştırılırsa tarih olur. Bu yüzden WHERE id = '42' sorunsuz çalışır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"WHERE id = 4242.0 sorgusu neden primary key indeksini kullanmıyor?"**
+
+"4242.0 numeric bir sabittir. Örtük dönüşüm daha geniş tipe doğru yapıldığı için PostgreSQL sabiti değil, bigint kolonu numeric'e çevirir. bigint üzerine kurulmuş indeks numeric bir ifade için kullanılamaz ve bütün tablo okunur. Dönüşümü sabite yaparım: id = 4242 ya da id = '4242'. EXPLAIN'de kolonun önünde :: görürsem bu sorundan şüphelenirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir sorgu geliştirme ortamında hızlı, uygulamadan gelince yavaş. EXPLAIN'de Seq Scan ve Filter: ((user_id)::numeric = …) görüyorsun. Ne oluyor?"**
 
-"user_id bigint ama uygulama değeri numeric olarak gönderiyor; bazı sürücüler ve ORM'ler sayıları ondalıklı tip olarak bağlar. PostgreSQL karşılaştırmayı daha geniş tipte yapmak için kolonu numeric'e çeviriyor, bu yüzden user_id üzerindeki indeks kullanılamıyor ve her satır okunuyor. Elle denediğimde 42 yazdığım için sabit integer oluyor ve indeks kullanılıyor; fark buradan geliyor. Çözüm uygulama tarafında parametrenin tipini kolonla aynı yapmak (long ya da bigint olarak bağlamak) ya da sorguda sabiti açıkça çevirmek: user_id = $1::bigint. Kolonu çeviren bir ifade indeksi kurmak yerine tipi düzeltmeyi tercih ederim."
+"user_id bigint ama uygulama parametreyi numeric olarak bağlıyor. PostgreSQL karşılaştırmayı daha geniş tipte yapmak için kolonu numeric'e çeviriyor, bu yüzden user_id üzerindeki indeks kullanılamıyor ve her satır okunuyor. Elle denediğimde 42 yazdığım için sabit integer oluyor ve indeks kullanılıyor; fark buradan geliyor. Çözüm uygulama tarafında parametrenin tipini kolonla aynı yapmak (long ya da bigint olarak bağlamak) ya da sorguda sabiti açıkça çevirmek: user_id = $1::bigint. Kolonu çeviren bir ifade indeksi kurmak yerine tipi düzeltmeyi tercih ederim."
 </Mulakat>
 
 <Kaynak page="typeconv-overview.html" label="10.1 Overview" />

@@ -35,15 +35,15 @@ Materialized view doğrudan güncellenemez; veri yalnızca yenileyerek değişir
 <Sql id="39.3/dogrudan" title="UPDATE aylik_ciro" />
 
 <Tuzak>
-**Düz REFRESH, materialized view'ı yenilenme süresince okumaya kapatır.** `REFRESH MATERIALIZED VIEW`, yenileme bitene kadar materialized view'ı okuyan sorguları bekletir. Hesaplaması dakikalar süren bir rapor yenilenirken, onu okuyan ekranlar da o kadar bekler.
+**Düz REFRESH, yenilenme süresince okumaları engelleyebilir.** Doküman, `CONCURRENTLY` olmadan çok satırı etkileyen bir yenilemenin, materialized view'ı okumaya çalışan diğer bağlantıları engelleyebileceğini söyler. Hesaplaması dakikalar süren bir rapor yenilenirken, onu okuyan ekranlar da bekleyebilir.
 
-`CONCURRENTLY` ile yenileme okumaları engellemez; yeni sonucu eskisiyle karşılaştırıp yalnızca farkları yazar. Ama bunun için materialized view'da, WHERE koşulu olmayan bir **unique indeks** olmalıdır:
+`CONCURRENTLY` ile yenileme okumaları engellemez. Ama bunun için materialized view'da, WHERE koşulu olmayan bir **unique indeks** olmalıdır:
 
 <Sql id="39.3/concurrently-index" title="Unique indeks olmadan CONCURRENTLY" />
 
 <Sql id="39.3/concurrently" title="Unique indeksli materialized view" caption="aylik_ciro'da (ay, tur) unique indeksi var; yenileme okumaları engellemeden yapıldı." />
 
-`CONCURRENTLY` farkları hesapladığı için, değişen satır çok olduğunda düz yenilemeden daha yavaş olabilir. Seçim, okumaların bekleyip bekleyemeyeceğine göre yapılır.
+Doküman ikisini şöyle karşılaştırır: çok satırı etkileyen bir yenilemede `CONCURRENTLY` olmadan daha az kaynak kullanılır ve iş daha hızlı biter; `CONCURRENTLY` ise az satırın değiştiği durumlarda daha hızlı olabilir. Seçim, okumaların bekleyip bekleyemeyeceğine göre yapılır.
 </Tuzak>
 
 ## Boş oluşturmak
@@ -71,7 +71,7 @@ Kısacası materialized view şu durumlarda uygundur:
 <Ozet>
 - Materialized view sorgunun sonucunu saklar; okumak hızlıdır ama veri `REFRESH MATERIALIZED VIEW` çalışana kadar eski kalır. Yenilemeyi kendiliğinden yapan bir mekanizma yoktur; bir zamanlanmış iş kurmak sana kalır.
 - Materialized view doğrudan güncellenemez; veri yalnızca yenileyerek değişir. Üzerine tablo gibi indeks kurulabilir.
-- Düz `REFRESH` yenileme süresince okumaları bekletir. `CONCURRENTLY` bekletmez, ama WHERE koşulu olmayan bir unique indeks ister.
+- Düz `REFRESH` yenileme süresince okuyan bağlantıları engelleyebilir. `CONCURRENTLY` engellemez, ama WHERE koşulu olmayan bir unique indeks ister.
 - `WITH NO DATA` ile oluşturulan materialized view ilk REFRESH'e kadar sorgulanamaz; `pg_matviews.ispopulated` bunu gösterir.
 - Pahalı, sık okunan ve bir süre eski kalabilen sonuçlar için uygundur; anlık doğruluk gereken yerde view ya da doğrudan sorgu kullan.
 </Ozet>
@@ -85,7 +85,7 @@ Kısacası materialized view şu durumlarda uygundur:
 <Mulakat seviye="mid">
 **"Raporlama ekranı her gece materialized view yenilenirken birkaç dakika donuyor. Ne yaparsın?"**
 
-"Düz REFRESH, yenileme bitene kadar materialized view'ı okuyan sorguları bekletir; donma buradan geliyor. REFRESH MATERIALIZED VIEW CONCURRENTLY kullanırım; okumaları engellemeden yeniler. Bunun için materialized view'da WHERE koşulu olmayan bir unique indeks olmalı, yoksa komut hata verir; raporun doğal anahtarı üzerine, örneğin (ay, tur) için bir unique indeks kurarım. CONCURRENTLY farkları hesapladığı için daha uzun sürebilir; yenilemenin raporun en az kullanıldığı saatte yapılmasını da sağlarım."
+"Doküman, düz REFRESH'in çok satırı etkileyen bir yenilemede materialized view'ı okuyan bağlantıları engelleyebileceğini söyler; donma buradan geliyor. REFRESH MATERIALIZED VIEW CONCURRENTLY kullanırım; okumaları engellemeden yeniler. Bunun için materialized view'da WHERE koşulu olmayan bir unique indeks olmalı, yoksa komut hata verir; raporun doğal anahtarı üzerine, örneğin (ay, tur) için bir unique indeks kurarım. Doküman, çok satırın değiştiği yenilemelerde CONCURRENTLY olmadan işin daha hızlı bittiğini söyler, yani CONCURRENTLY daha uzun sürebilir; yenilemenin raporun en az kullanıldığı saatte yapılmasını da sağlarım."
 </Mulakat>
 
 <Mulakat seviye="senior">

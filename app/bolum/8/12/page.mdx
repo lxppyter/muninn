@@ -64,7 +64,19 @@ Bu fark birincil anahtar indeksinde önemlidir. Sıralı değerler B-tree indeks
 - Birincil anahtarda v7, indekse sırayla eklendiği için daha verimlidir; ama üretim anını açığa çıkarır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"uuid kolonuna büyük harfli ya da tiresiz bir UUID yazarsan ne olur?"**
+
+"Kabul edilir. uuid tipi bu yazımları da okur ve hepsini tek bir standart biçimde saklar. UUID biçiminde olmayan bir değer ise reddedilir. text kolonunda bu yazımlar farklı değerler sayılırdı."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"uuidv4 ile uuidv7 arasındaki fark nedir?"**
+
+"uuidv4 tamamen rastgeledir; gen_random_uuid() ile aynıdır. uuidv7 başına üretildiği anı yazar, kalanı rastgeledir; bu yüzden art arda üretilen v7 değerleri sıralı gelir. Birincil anahtarda sıralı değerler B-tree indeksinin sağ ucuna eklenir. v7'nin içinden üretim anı okunabilir; bu bilgi gizli kalmalıysa v4 kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Birincil anahtar için bigint mi, UUID mi? UUID ise hangi sürüm?"**
 
 "Tek bir veritabanında iç kimlik için bigint identity yeterli: 8 bayt, sıralı, indeksi küçük. Kimlik dışarıya gösterilecekse, uygulama tarafında üretilecekse ya da birden çok sistem birleşecekse UUID seçerim. Sürüm olarak v7: başında zaman damgası olduğu için değerler sıralı gelir ve B-tree indeksine sağ uçtan eklenir. Rastgele v4 ise indeksin her yerine yazar; büyük tabloda sayfa bölünmesi, WAL ve önbellek baskısı artar. v7'nin tek bedeli, kaydın oluşturulma anını açığa çıkarması; bu gizli kalmalıysa v4 kullanırım. Her durumda uuid tipini kullanırım, text değil: 16 bayta karşılık 37 bayt."

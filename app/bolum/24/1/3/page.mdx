@@ -33,7 +33,7 @@ Tablonun satır sayısını planlayıcı yine doğru biliyor: `cost` aynı kald�
 
 <Komut id="24.1.3/analyze" title="ANALYZE satislar" caption="Tahmin 20.000, gerçek 20.000; n_mod_since_analyze sıfırlandı." />
 
-ANALYZE tablodan bir örneklem okur ve pg_stats'ı yeniden yazar. Örneklem büyüklüğü istatistik hedefinin 300 katı satırdır; varsayılan hedefle 30.000 satır. Buradaki tablo 30.000 satır olduğu için ANALYZE her satırı okudu ve sonuç her seferinde aynı çıktı. Büyük tablolarda örneklem rastgeledir; iki ANALYZE arasında tahminlerin biraz değişmesi normaldir.
+ANALYZE tablodan bir örneklem okur ve pg_stats'ı yeniden yazar. Doküman, büyük tablolarda ANALYZE'ın her satırı değil rastgele bir örneklemi okuduğunu söyler; örneklenen satır sayısını, analiz edilen kolonlar arasındaki en büyük istatistik hedefi belirler. Örneklem rastgele olduğu için iki ANALYZE arasında tahminlerin biraz değişmesi normaldir.
 
 ANALYZE hafif bir kilit alır (SHARE UPDATE EXCLUSIVE); okuma ve yazmalar sürerken çalışabilir, yalnızca aynı tabloda başka bir VACUUM, ANALYZE ya da şema değişikliğiyle çakışır. Bu yüzden toplu bir yüklemeden hemen sonra elle çalıştırmak ucuz ve güvenli bir alışkanlıktır. `VACUUM ANALYZE` ikisini tek komutta yapar.
 
@@ -86,7 +86,7 @@ Veri bölümlere (`siparisler_izmir`, `siparisler_bursa`) yazıldı ve autovacuu
 <Mulakat seviye="senior">
 **"default_statistics_target'ı tüm veritabanı için 1000'e çıkaralım mı?"**
 
-"Genelde hayır. Hedef, her kolon için örneklem büyüklüğünü (300 × hedef), en sık değerler listesini ve histogramı büyütür; bedeli tüm tablolarda daha uzun ANALYZE, daha büyük pg_statistic ve her sorguda biraz daha uzun planlama süresidir. Önce sorunu kanıtlarım: hangi sorgularda tahmin ile gerçek ayrışıyor, hangi kolonda. Sorun tek kolondaki çarpık dağılımsa yalnızca o kolonda SET STATISTICS ile hedefi büyütürüm. Kolonlar arası ilişki yüzündense hedef yardımcı olmaz; 14.2'deki CREATE STATISTICS gerekir. Değişikliğin etkisini ANALYZE süresi ve planlama süresi üzerinden ölçerim. Ayrıca istatistiklerin bayatlığını, özellikle toplu yükleme yapılan ve bölümlenmiş tablolarda, izlemeye alırım; çoğu kötü tahmin hedeften değil eski istatistikten gelir."
+"Genelde hayır. Hedef, her kolon için örneklenen satır sayısını, en sık değerler listesini ve histogramı büyütür; bedeli tüm tablolarda daha uzun ANALYZE, daha büyük pg_statistic ve her sorguda biraz daha uzun planlama süresidir. Önce sorunu kanıtlarım: hangi sorgularda tahmin ile gerçek ayrışıyor, hangi kolonda. Sorun tek kolondaki çarpık dağılımsa yalnızca o kolonda SET STATISTICS ile hedefi büyütürüm. Kolonlar arası ilişki yüzündense hedef yardımcı olmaz; 14.2'deki CREATE STATISTICS gerekir. Değişikliğin etkisini ANALYZE süresi ve planlama süresi üzerinden ölçerim. Ayrıca istatistiklerin bayatlığını, özellikle toplu yükleme yapılan ve bölümlenmiş tablolarda, izlemeye alırım; çoğu kötü tahmin hedeften değil eski istatistikten gelir."
 </Mulakat>
 
 <Kaynak page="routine-vacuuming.html#VACUUM-FOR-STATISTICS" label="24.1.3 Updating Planner Statistics" />

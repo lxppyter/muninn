@@ -123,7 +123,7 @@ Veri değiştiren bir CTE, dış sorgu onu okumasa da **tamamen** çalışır:
 
 <Derin title="Kurallar ve sınırlar">
 - Veri değiştiren bir WITH yalnızca en üst seviyede yazılabilir; bir alt sorgunun içindeki WITH'te kullanılamaz.
-- Özyinelemeli kısımda toplama fonksiyonu kullanılamaz ("aggregate functions are not allowed in a recursive query's recursive term"). CTE'ye bir dış birleşimin (LEFT JOIN gibi) içinden de başvurulamaz. Özyinelemeli kısım her adımda yalnızca çalışma tablosunu gördüğü için bu tür işlemler anlamlı bir sonuç vermezdi.
+- CTE'nin kendi çıktısına yalnızca özyinelemeli kısımdan başvurulabilir ve bir sorguda yalnızca bir özyinelemeli başvuru olabilir.
 - `UNION` (ALL'suz), tamamen aynı satırlar tekrar ettiğinde döngüyü durdurur. Ama satırda yol ya da toplam süre gibi değişen bir kolon varsa satırlar hiç tekrar etmez; o zaman CYCLE ya da yol dizisi gerekir.
 - `CYCLE`, yol kolonunu satır tiplerinden oluşan bir dizi olarak tutar. Derin bir grafta bu dizi büyür; çok büyük graflarda bu maliyeti hesaba kat.
 </Derin>
@@ -146,16 +146,22 @@ Veri değiştiren bir CTE, dış sorgu onu okumasa da **tamamen** çalışır:
 - WITH içinde INSERT / UPDATE / DELETE / MERGE yazılabilir. Hepsi aynı anlık görüntüyü görür, aralarındaki tek iletişim RETURNING'dir ve okunmasalar da tamamen çalışırlar.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Bir çalışan tablosunda her çalışanın yöneticisi ust_id kolonunda. Bir yöneticinin altındaki herkesi nasıl bulursun?"**
 
 "WITH RECURSIVE ile. Başlangıç kısmı yöneticinin kendisini seçer. Özyinelemeli kısım, çalışan tablosunu CTE ile ust_id = CTE.id koşuluyla birleştirerek bir alt seviyeyi bulur. PostgreSQL bunu çalışma tablosu boş kalana kadar tekrarlar. Seviyeyi bir sayaçla, geldiği yolu bir diziyle taşırım. Veride döngü olabilecekse, örneğin yanlışlıkla iki kişi birbirinin yöneticisi yapılmışsa, CYCLE yan tümcesi eklerim; yoksa sorgu hiç bitmez."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"CTE'ler performansı kötüleştirir mi?"**
 
 "PostgreSQL 12'den önce her CTE ayrı hesaplanırdı ve dıştaki koşullar içeri inemezdi; bu yüzden 'CTE bir optimizasyon bariyeridir' denirdi. 12'den beri, bir kez kullanılan ve yan etkisi olmayan bir CTE dış sorguya katılır ve alt sorgu gibi optimize edilir. Birden çok kez kullanılan CTE ise bir kez hesaplanır. İkisini de MATERIALIZED ve NOT MATERIALIZED ile değiştirebilirim. Bir sorgu yavaşsa EXPLAIN'de CTE Scan olup olmadığına bakarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Tek bir WITH ifadesinde önce satırları güncelleyip sonra aynı tablodan okuyan bir rapor güncel değerleri göstermiyor. Neden?"**
+
+"WITH içindeki bütün ifadeler aynı anlık görüntüyle çalışır; birbirlerinin tablolarda yaptığı değişiklikleri göremezler. Dıştaki sorgu tabloyu okuduğunda güncellemeden önceki değerleri görür. Aralarındaki tek iletişim yolu RETURNING'dir: güncellenen satırları UPDATE ... RETURNING ile CTE'den okurum. Aynı satırı iki farklı ifadede değiştirmemeye de dikkat ederim; doküman bu durumda yalnızca birinin uygulanacağını ve hangisinin uygulanacağının güvenle tahmin edilemeyeceğini söyler."
 </Mulakat>
 
 <Kaynak page="queries-with.html" label="7.8 WITH Queries (Common Table Expressions)" />

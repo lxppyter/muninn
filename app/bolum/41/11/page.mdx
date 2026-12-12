@@ -36,7 +36,7 @@ Tablo ya da kolon adı değişkense, komut 41.5'teki gibi metin olarak kurulup `
 
 Doküman üç çözüm sayar: adı değiştirmek, başvuruyu nitelemek ya da PL/pgSQL'e hangisini tercih edeceğini söylemek.
 
-- **Adı değiştirmek:** en basiti. Doküman, hiçbir kolon adı `v_` ile başlamıyorsa değişkenlere `v_` öneki vermeyi önerir (`v_stok`, ya da parametreler için `p_stok`).
+- **Adı değiştirmek:** en basiti. Doküman yaygın bir kural olarak değişkenlere kolonlardan farklı bir adlandırma vermeyi anlatır; örneğin hiçbir kolon adı `v_` ile başlamıyorsa değişkenlere `v_` öneki (`v_stok`, ya da parametreler için `p_stok`).
 - **Nitelemek:** kolon için tablo adı ya da takma adı (`k.stok`); parametre için fonksiyonun adı (`azalanlar.stok`). Parametreler ve `FOUND` gibi özel değişkenler, fonksiyonun adıyla etiketlenmiş görünmez bir dış blokta tanımlı sayılır. `DECLARE`'daki değişkenler için bloğa bir etiket verilir (`<<blok>>` ve `blok.degisken`).
 
 <Sql id="41.11/nitelikli" title="k.stok < azalanlar.stok" caption="Kolon tablo takma adıyla, parametre fonksiyon adıyla nitelendi; stoğu 5'in altındaki iki kitap geldi." />
@@ -97,7 +97,7 @@ Doküman, `'now'`'ı önce bir metin değişkenine atamanın çalıştığını 
 <Mulakat seviye="senior">
 **"Bir ekip ad çakışmalarından kurtulmak için plpgsql.variable_conflict'i use_column yapmak istiyor. Görüşün nedir?"**
 
-"Karşı çıkarım. Doküman bu ayarın Oracle gibi sistemlerle uyumluluk için var olduğunu söylüyor, ama etkisi şu: belirsiz her ad sessizce kolon olarak yorumlanır. Bir parametreyle karşılaştırılmak istenen bir kolon kendisiyle karşılaştırılır, sorgu hata vermez ama yanlış sonuç döndürür. Bu, bir hatadan çok daha tehlikelidir, çünkü fark edilmez. Ayrıca ayar yalnızca sonraki derlemeleri etkiler ve sunucu genelinde değiştirilirse bütün fonksiyonların anlamını değiştirebilir. Bunun yerine bir isimlendirme kuralı (p_ ve v_ önekleri) ve kod incelemesinde nitelenmiş kolon adları isterim. Varsayılan error değeri, çakışmaları geliştirme sırasında yakalayan bir güvenlik ağıdır; ona dokunmam."
+"Karşı çıkarım. Doküman use_column'un Oracle gibi bazı sistemlerle uyumlu olduğunu söylüyor, ama etkisi şu: belirsiz her ad sessizce kolon olarak yorumlanır. Bir parametreyle karşılaştırılmak istenen bir kolon kendisiyle karşılaştırılır, sorgu hata vermez ama yanlış sonuç döndürür. Bu, bir hatadan çok daha tehlikelidir, çünkü fark edilmez. Ayrıca ayar yalnızca sonraki derlemeleri etkiler ve sunucu genelinde değiştirilirse bütün fonksiyonların anlamını değiştirebilir. Bunun yerine bir isimlendirme kuralı (p_ ve v_ önekleri) ve kod incelemesinde nitelenmiş kolon adları isterim. Varsayılan error değeri, çakışmaları geliştirme sırasında yakalayan bir güvenlik ağıdır; ona dokunmam."
 </Mulakat>
 
 <Kaynak page="plpgsql-implementation.html" label="41.11 PL/pgSQL under the Hood" />

@@ -11,7 +11,6 @@ export const metadata = {
 <Derin>
 **Bu bölümün kapsamı.** Dokümanın 29. bölümünden yedi sayfa: yayın, abonelik (29.2; slot yönetimi, mimari, güvenlik, ayarlar ve hızlı kurulum dahil), satır filtreleri, kolon listeleri (üretilmiş kolonlar dahil), PostgreSQL 19'la gelen sekans replikasyonu, çakışmalar ve izleme. Menüde olmayanlar: 29.3, mantıksal slotların fiziksel bir replikaya senkronize edilip failover'dan sonra aboneliğin yeni birincilden devam etmesidir; kurulumu 26.3'teki failover'ın üzerine bir katman daha ekler. 29.9'daki kısıtlamalar (DDL'in ve büyük nesnelerin gitmemesi gibi) ilgili sayfaların Tuzak bloklarında. 29.14, mantıksal replikasyonlu kümelerin pg_upgrade ile yükseltilmesidir; temeli 18.6'da.
 
-PostgreSQL 18 dokümanını okuduysan numaralara dikkat: 19'da 29.7 olarak sekans replikasyonu eklendi; çakışmalar 29.7'den 29.8'e, sonraki bölümler de birer numara kaydı.
 </Derin>
 
 <Senaryo>
@@ -58,7 +57,7 @@ Yayının etkisini görmek için web sitesinin sunucusunu 5433'te kuruyoruz. Abo
 
 <Komut id="29.1/abone" title="CREATE SUBSCRIPTION ve effective_wal_level" caption="Abonelik yayıncıda bir mantıksal slot oluşturdu; WAL seviyesi kendiliğinden logical oldu." />
 
-Mantıksal replikasyon, WAL'ın satır değişikliklerini çözebilecek kadar bilgi içermesini gerektirir. PostgreSQL 18'e kadar bunun tek yolu `wal_level = logical` ayarı ve **yeniden başlatmaydı**; üretimde bu, bir bakım penceresi demekti. PostgreSQL 19'da `wal_level` `replica` kalırken, ilk mantıksal slot oluşturulduğunda **effective_wal_level** kendiliğinden `logical` olur ve son mantıksal slot silinince `replica`'ya döner. Çıktının ilk satırı aboneden önceki, son satırı sonraki durumu gösteriyor. `wal_level = logical` ayarı hâlâ geçerlidir ve WAL'ı sürekli mantıksal seviyede tutar.
+Mantıksal replikasyon, WAL'ın satır değişikliklerini çözebilecek kadar bilgi içermesini gerektirir. Bunun klasik yolu `wal_level = logical` ayarıdır ve bu ayar yalnızca sunucu açılırken değişir; üretimde bu, bir **yeniden başlatma** demektir. Sürüm notlarına göre PostgreSQL 19'da mantıksal replikasyon yeniden başlatma olmadan etkinleşebilir: `wal_level` `replica` kalırken, ilk mantıksal slot oluşturulduğunda **effective_wal_level** kendiliğinden `logical` olur ve son mantıksal slot silinince `replica`'ya döner. Çıktının ilk satırı aboneden önceki, son satırı sonraki durumu gösteriyor. `wal_level = logical` ayarı hâlâ geçerlidir ve WAL'ı sürekli mantıksal seviyede tutar.
 
 ## Hangi işlemler gider
 

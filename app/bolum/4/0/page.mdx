@@ -22,7 +22,7 @@ export const metadata = {
 
 Bir kutuda birden çok sorgu varsa hepsinin sonucu sırayla gösterilir:
 
-<Sql id="4.0/iki-sorgu" title="İki SELECT" caption="pgAdmin bu iki satırı birlikte çalıştırınca yalnızca son SELECT'in sonucunu gösterir; ilkini görmek için onu ayrıca çalıştır." />
+<Sql id="4.0/iki-sorgu" title="İki SELECT" caption="Burada iki sonuç da gösteriliyor. pgAdmin gibi bazı istemciler birlikte çalıştırılan sorgulardan yalnızca sonuncusunun sonucunu gösterebilir; ilkini görmek için onu ayrıca çalıştır." />
 
 ## Sayfa bir hikâyedir
 
@@ -56,7 +56,7 @@ Aynı satırlar, iki farklı sonuç. Hangisi doğru? Duruma göre:
 - Birbirine bağlı adımlar (bir sipariş ve kalemleri, bir para transferinin iki tarafı) ya hep ya hiç çalışmalıdır. Bunları birlikte çalıştır ya da açıkça `BEGIN; ... COMMIT;` arasına al.
 - Tek tek çalıştırmada bir hata, yarım kalmış bir iş bırakabilir: ilk satırlar kalıcı olmuş, hatalı olan eksik kalmış. Bir hatadan sonra devam etmeden önce neyin kalıcı olduğunu kontrol et.
 
-Sitede ✕ ile biten (birlikte çalıştırılmış) bir kutunun hiçbir ifadesi kalıcı olmaz; sonraki kutular hatadan önceki durumu görür.
+Sitede ✕ ile biten (birlikte çalıştırılmış) bir kutunun, içinde `BEGIN`/`COMMIT` gibi açık işlem komutları yoksa, hiçbir ifadesi kalıcı olmaz; sonraki kutular hatadan önceki durumu görür. Doküman bu istisnayı ayrıca belirtir: açık işlem komutları, birlikte gönderilen ifadeleri ayrı işlemlere böler.
 
 ## Tek başına çalıştırılması gerekenler
 
@@ -83,7 +83,7 @@ Tek tek çalıştırınca CREATE DATABASE geçer. Ama bir tuzak daha var:
 `CREATE DATABASE` yeni veritabanını oluşturur ama **seni ona bağlamaz**. Sonraki ifadeler hâlâ bağlı olduğun veritabanında çalışır. Yeni veritabanında devam etmek için:
 
 - **pgAdmin / DBeaver:** soldaki listede yeni veritabanını seç ve onun için yeni bir sorgu penceresi aç.
-- **psql:** `\c arsiv` yaz (psql'in kendi komutu, 18.0).
+- **psql:** `\c arsiv` yaz (psql'in kendi komutu, psql.1).
 
 Bu yüzden "veritabanı oluştur, içine tablo kur" diye yazılmış bir betik tek pencerede hepsi seçilip çalıştırılamaz: iki ayrı adımdır.
 

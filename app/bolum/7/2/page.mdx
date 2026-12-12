@@ -188,16 +188,22 @@ Pencere fonksiyonunun içindeki ORDER BY, sonucun sırasını belirlemez; sonuç
 - `ROLLUP`, `CUBE`, `GROUPING SETS` tek sorguda ara ve genel toplamlar üretir; `GROUPING()` hangi satırın toplam olduğunu söyler.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"LEFT JOIN yaptım ama sonuçta sol tablonun bazı satırları yok. Neden olabilir?"**
 
 "En sık sebep, sağ tablonun bir kolonuna WHERE'de koşul yazmak. Eşi olmayan satırlarda sağ tarafın kolonları NULL olur ve WHERE r.tarih >= ... gibi bir koşul NULL için doğru olmadığından o satırlar elenir; LEFT JOIN fiilen INNER JOIN'e döner. Koşulu ON'a taşırım; eşi olmayan satırları da istiyorsam WHERE'de r.kolon IS NULL OR ... yazarım. Bir diğer sebep, sonradan eklenen başka bir INNER JOIN'in NULL'lu satırları düşürmesidir."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Her müşterinin son siparişini nasıl getirirsin?"**
 
 "İki yaygın yol var. Birincisi LEFT JOIN LATERAL: her müşteri için ORDER BY tarih DESC LIMIT 1 olan bir alt sorgu; (musteri_id, tarih) üzerinde bir indeks varsa çok hızlıdır ve siparişi olmayan müşteriler de korunur. İkincisi pencere fonksiyonu: row_number() OVER (PARTITION BY musteri_id ORDER BY tarih DESC) ile numaralayıp 1 olanları almak; bütün tabloyu taramak gerektiğinde iyidir. PostgreSQL'e özgü DISTINCT ON (musteri_id) ... ORDER BY musteri_id, tarih DESC de kısa bir alternatiftir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Aylardır çalışan bir rapor sorgusu, hiçbir sorgu değişikliği olmadan boş sonuç vermeye başladı. NATURAL JOIN kullanıyor. Neye bakarsın?"**
+
+"NATURAL JOIN, iki tablodaki aynı adlı bütün kolonlar üzerinden birleştirir. Biri iki tabloya da aynı adlı bir kolon eklediyse birleşim o kolonu da kullanmaya başlar; değerleri NULL ise NULL = NULL doğru olmadığından hiçbir satır eşleşmez. Hata çıkmaz, sonuç sessizce boşalır. Doküman da NATURAL'ı bu yüzden USING'den çok daha riskli bulur. Son şema değişikliklerine bakar, sorguyu birleşim kolonlarını açıkça yazan USING ya da ON ile yeniden yazarım; kalıcı kodda NATURAL kullanmam."
 </Mulakat>
 
 <Kaynak page="queries-table-expressions.html" label="7.2 Table Expressions" />

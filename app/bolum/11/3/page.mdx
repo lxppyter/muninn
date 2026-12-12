@@ -28,7 +28,7 @@ Rehberde yalnızca soyadıyla aramak gibi: (otel_id, giris) indeksi yalnızca ot
 
 ## İlk kolon olmadan
 
-Yalnızca tarihle aramak, rehberde yalnızca adla aramaya benzer: aynı ad her soyadının altında ayrı bir yerde durur. PostgreSQL 18'den beri B-tree buna **atlayarak tarama** (skip scan) ile cevap verebilir: ilk kolonun her değeri için indekse ayrı ayrı girip o değerin altındaki tarihe bakar:
+Yalnızca tarihle aramak, rehberde yalnızca adla aramaya benzer: aynı ad her soyadının altında ayrı bir yerde durur. B-tree buna **atlayarak tarama** (skip scan) ile cevap verebilir: ilk kolonun her değeri için indekse ayrı ayrı girip o değerin altındaki tarihe bakar:
 
 <Sql id="11.3/ikinci-kolon" title="Yalnızca giris = 2 Mart" caption="Index Searches: 22. 20 otelin her biri için indekse ayrı bir arama yapıldı (ve birkaç ek arama)." />
 
@@ -60,7 +60,19 @@ Bir indeksin bir sorguya yarayıp yaramayacağını düşünürken şunu sor: so
 - Sıra: eşitlik kolonları önce, aralık kolonu sonra; en sık kullanılan önce.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"(otel_id, giris) indeksi yalnızca otel_id ile arayan bir sorguya yarar mı?"**
+
+"Evet. İndeks önce otel_id'ye göre sıralı olduğu için yalnızca ilk kolonla arama da indeksten yapılır; rehberde yalnızca soyadıyla aramak gibi. Bu yüzden ayrıca (otel_id) indeksi kurmaya gerek yoktur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"(misafir_id, giris) indeksi var ve sorgu yalnızca giris ile arıyor. İndeks kullanılır mı?"**
+
+"İlk kolonda koşul yok. B-tree ilk kolonun her değeri için indekse ayrı ayrı girerek atlayarak tarama yapabilir, ama doküman bunun genellikle ilk kolonda çok az farklı değer olduğunda seçildiğini söyler. misafir_id'de binlerce farklı değer varsa bütün indeksin taranması gerekir ve planlayıcı çoğu durumda tabloyu taramayı tercih eder. Bu sorgu sık çalışıyorsa giris için ayrı bir indeks kurarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Siparişler tablosunda en sık sorgu: WHERE musteri_id = $1 AND durum = 'bekliyor' ORDER BY olusturma DESC LIMIT 20. Hangi indeksi kurarsın?"**
 
 "(musteri_id, durum, olusturma) kurarım. İlk iki kolon eşitlikle arandığı için önde; olusturma sona geliyor, çünkü hem aralık hem sıralama kolonu. Bu sırayla müşteri ve durum için indeksteki bölüm bulunur, o bölüm zaten olusturma'ya göre sıralı olduğu için sondan geriye 20 satır okunup durulur; ayrı bir sıralama adımı olmaz. (olusturma, musteri_id, durum) sırası kötü olurdu: ilk kolon sorguda aralık bile değil, bütün indeks taranırdı. durum'un yalnızca birkaç değeri varsa ve sorgu hep 'bekliyor' için çalışıyorsa, (musteri_id, olusturma) WHERE durum = 'bekliyor' gibi kısmi bir indeks (11.8) daha küçük ve aynı derecede hızlı olur."

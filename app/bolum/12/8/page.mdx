@@ -74,7 +74,19 @@ psql'de `\dF` yapılandırmaları, `\dF+ tr_arama` bir yapılandırmanın tür v
 - Yalnızca durdurma kelimesinden oluşan arama boş sorgudur ve hiçbir şey bulmaz; `numnode(sorgu) = 0` kontrolüyle kullanıcıya söyle.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"ts_debug ne gösterir?"**
+
+"Bir metnin her parçasının yolculuğunu gösterir: ayrıştırıcının parçaya verdiği tür (asciiword, word, hword gibi), parçanın kendisi, o tür için tanımlı sözlük zinciri ve sonunda tsvector'e giren sözcük. Bir kelimenin neden bulunmadığını incelemenin ilk aracıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kullanıcı arama kutusuna yalnızca 'için ve' yazınca hiç sonuç gelmiyor. Uygulamada ne yaparsın?"**
+
+"Bu kelimeler durdurma kelimesidir ve sorgudan atılır; geriye boş bir sorgu kalır ve boş sorgu hiçbir belgeyle eşleşmez. Sorguyu çalıştırmadan önce numnode(sorgu) = 0 kontrolü yaparım ve kullanıcıya daha belirgin bir kelime yazmasını söylerim. Hangi kelimelerin durdurma listesinde olduğunu tahmin etmem, test ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Kullanıcı 'aradığım kelime metinde açıkça geçiyor ama arama bulmuyor' diyor. Adım adım nasıl incelersin?"**
 
 "Önce kullanıcının yazdığı arama metnini ve bulunması gereken satırı alırım. Belgenin tsvector'üne bakarım: kelime orada hangi sözcük olarak saklanmış? Sonra sorguyu aynı yapılandırmayla tsquery'ye çevirip yazdırırım. İkisi farklıysa ts_debug ile her iki tarafı ayrı ayrı incelerim: kelime hangi türde ayrıştırılmış, hangi sözlükten geçmiş, hangi sözcüğe dönmüş. En sık sebepler: belge ve sorgunun farklı yapılandırmalarla üretilmesi, kök bulucunun aynı kelimenin farklı hâllerini farklı köklere indirmesi, büyük-küçük harf ya da aksan farkı ve tsvector'ün yapılandırma değişmeden önce üretilmiş olması. Sorgu boş çıkıyorsa kullanıcı yalnızca durdurma kelimesi yazmıştır. Sorunu bulunca düzeltmeyi bir test listesine eklerim; o kelime çiftleri her yapılandırma değişikliğinde yeniden denenir."

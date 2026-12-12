@@ -51,10 +51,22 @@ bytea ise her baytı kabul eder; karşılaştırma ve sıralama da yerel ayara d
 - Küçük ikili değerler için uygundur. Büyük dosyalar dışarıda tutulur, veritabanında yolu saklanır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"bytea değerleri ekranda neden \\x ile başlayan bir sayı dizisi olarak görünüyor?"**
+
+"bytea varsayılan olarak hex biçiminde gösterilir: başta \\x, ardından her bayt için iki onaltılık rakam. Bu, değerin baytlarının okunabilir bir yazımıdır; değer metin değildir. JSON gibi metin taşıyan bir ortama koymak için encode(veri, 'base64'), geri almak için decode kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Kullanıcıların yüklediği profil resimlerini veritabanında mı tutarsın?"**
 
 "Genelde hayır. bytea ile tutulabilir, ama her resim tabloyu, WAL'ı, replikaları ve her yedeği büyütür. Yedekten geri dönme süresi de uzar. Resimleri bir nesne deposunda tutar, veritabanında anahtarını, boyutunu ve hash'ini saklarım. Resimler çok küçükse ve verinin işlemsel olarak tutarlı olması gerekiyorsa, örneğin bir teslim imzası, bytea mantıklıdır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir uygulama dosyaları bytea yerine büyük nesne (large object) olarak saklıyor ve veritabanı sürekli büyüyor. Neye bakarsın?"**
+
+"Büyük nesneler tablodan ayrı saklanır ve onlara başvuran satır silinince kendiliğinden silinmez. Uygulama satırı silip büyük nesneyi silmiyorsa artık hiçbir satırın göstermediği nesneler birikir. Önce tabloda başvurulan nesne kimlikleriyle saklanan büyük nesneleri karşılaştırıp sahipsiz olanları bulurum; uygulamanın silme yolunu düzelttiririm. Uzun vadede dosyaları bir nesne deposuna taşıyıp veritabanında yalnızca yolunu ve özetini tutmayı öneririm."
 </Mulakat>
 
 <Kaynak page="datatype-binary.html" label="8.4 Binary Data Types" />

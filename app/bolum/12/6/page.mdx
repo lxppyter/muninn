@@ -49,7 +49,7 @@ Hedefimiz: Türkçe durdurma kelimelerini at, Türkçe karakterleri ve I/ı fark
 - **tr_durdurma:** PostgreSQL ile gelen Türkçe durdurma kelimesi listesini kullanan bir simple sözlüğü. `ACCEPT = false` önemli: listede olmayan kelimeleri kabul etmez, NULL döndürüp zincirde ilerletir.
 - **unaccent:** bir eklenti. ç→c, ğ→g, ı→i, İ→I, ö→o, ş→s, ü→u çevirir ve kelimeyi zincirde ilerletir.
 
-Şimdi bu sözlükleri simple'ın bir kopyasında sıraya koyalım. Bu, dokümanın 12.7 bölümündeki yapılandırma örneğinin aynısıdır:
+Şimdi bu sözlükleri simple'ın bir kopyasında sıraya koyalım. Doküman 12.7'deki örnekte de aynı yolu izler: hazır bir yapılandırmayı (orada english) kopyalar ve ALTER MAPPING ile sözlük zincirini değiştirir:
 
 <Sql id="12.6/yapilandirma" title="tr_arama yapılandırması" caption="'çok' ve 've' atıldı (2. ve 5. konum boş kaldı). Türkçe karakterler kalktı: geç → gec, kırık → kirik." />
 
@@ -73,7 +73,7 @@ Kendi yapılandırman da 12.2'deki gibi üretilen kolonda kullanılır:
 
 ## Diğer sözlükler
 
-Doküman birkaç sözlük tipi daha anlatır. Hepsi sunucunun `tsearch_data` klasörüne bir dosya koymayı gerektirir:
+Doküman birkaç sözlük tipi daha anlatır. synonym, thesaurus ve ispell sunucunun `tsearch_data` klasöründe bir dosya ister; snowball'un kuralları ise yerleşiktir, durdurma listesi isteğe bağlıdır:
 
 | Sözlük | İşi |
 |---|---|
@@ -94,7 +94,19 @@ turkish yapılandırması snowball kullanır (12.1'deki tuzak). Eş anlamlılar 
 - Yapılandırmayı değiştirince saklanan tsvector'leri yeniden üret; yoksa eski satırlar sessizce bulunamaz.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"ts_lexize bir kelime için NULL döndürürse ne anlama gelir?"**
+
+"Sözlük kelimeyi tanımıyor demektir; kelime zincirdeki sıradaki sözlüğe sorulur. Boş dizi dönerse kelime durdurma kelimesidir ve atılır. Bir sözcük dönerse sözlük kelimeyi tanımıştır ve tsvector'e o girer."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Metin arama yapılandırmasına yeni bir sözlük ekledin. Mevcut veride ne yapman gerekir?"**
+
+"Saklanan tsvector'ler yazıldıkları andaki yapılandırmayla üretilmiştir; kendiliğinden güncellenmez. Sorgular yeni kuralla üretildiği için eski satırlarda eşleşmeler sessizce kaybolur. tsvector'leri yeniden üretirim; üretilen kolon için örneğin UPDATE tablo SET metin = metin. Büyük tablolarda bunu bir bakım penceresinde yapar, değişikliği önce gerçek veriyle denerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Türkçe bir sitede kullanıcılar 'Istanbul', 'istanbul', 'İSTANBUL' ve 'ıstanbul' yazarak arıyor; sonuçlar her seferinde farklı. Nasıl düzeltirsin?"**
 
 "Sorun küçük harfe çevirmede: varsayılan kurallar Türkçe I/ı ve İ/i eşleşmesini bilmez, aynı kelime farklı sözcüklere dönüşür. Kendi metin arama yapılandırmamı kurarım: simple'ın bir kopyası, kelime türleri için önce Türkçe durdurma listesiyle ACCEPT = false bir simple sözlüğü, sonra unaccent, en son simple. unaccent ı, İ, ş, ğ gibi harfleri Latin karşılıklarına indirir; böylece bütün yazımlar 'istanbul'da buluşur ve Türkçe klavyesi olmayan kullanıcılar da bulur. Belgeyi ve sorguyu aynı yapılandırmayla üretirim, tsvector'ü üretilen bir kolonda saklar ve GIN indeksi kurarım. Kök bulma için turkish snowball sözlüğünü gerçek veriyle test ederim; tutarsızsa kullanmaz, önek aramasıyla (kelime:*) çekimli hâlleri yakalarım. Mevcut veriyi yeni yapılandırmayla yeniden üretmeyi de planlarım."

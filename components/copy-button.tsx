@@ -6,6 +6,7 @@ export function CopyButton({ text, label = "Kopyala" }: { text: string; label?: 
   const [done, setDone] = useState(false);
   return (
     <button
+      data-pagefind-ignore
       onClick={() => {
         navigator.clipboard.writeText(text);
         setDone(true);

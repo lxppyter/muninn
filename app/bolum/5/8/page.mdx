@@ -243,16 +243,22 @@ Tablo, kitaplarla dolu bir kütüphane. ALTER TABLE'ın üç tür işi var:
 - Neredeyse her ALTER, okumaları da durduran **AccessExclusiveLock** alır. Yeniden yazan bir ALTER büyük bir tabloyu dakikalarca kilitleyebilir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"100 milyon satırlık, 7/24 çalışan bir tabloya CHECK kısıtı eklemen gerekiyor. Nasıl yaparsın?"**
 
 "Doğrudan ADD CONSTRAINT yazarsam PostgreSQL bütün satırları kontrol eder ve bu sırada tabloyu AccessExclusiveLock ile kilitler; uygulama bütün kontrol boyunca bekler. Bunun yerine kısıtı NOT VALID ile eklerim: anında biter ve bundan sonraki yazmaları korur. Sonra kurala uymayan eski satırları bulup düzeltirim. En son VALIDATE CONSTRAINT çalıştırırım; bu da bütün satırları okur, ama okumaları ve yazmaları engellemeyen ShareUpdateExclusiveLock ile. Sonunda kısıt tam olarak doğrulanmış olur ve uygulama hiç durmamış olur."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"Büyük bir tabloya varsayılanı olan bir kolon eklemek tehlikeli midir?"**
 
-"Varsayılanın türüne bağlı. Sabit bir değer ya da now() gibi işlem başına tek değer veren bir ifadeyse, PostgreSQL 11'den beri tablo yeniden yazılmaz: değer katalogda saklanır ve satırlar okunurken oradan döner; komut anında biter. clock_timestamp() ya da random() gibi değişken bir ifadeyse her satır kendi değerini almak zorunda olduğu için tablo baştan yazılır ve bu süre boyunca AccessExclusiveLock tutulur. O durumda kolonu varsayılansız ekler, değerleri parça parça UPDATE ile doldurur, varsayılanı en son eklerim."
+"Varsayılanın türüne bağlı. Sabit bir değer ya da now() gibi işlem başına tek değer veren bir ifadeyse, tablo yeniden yazılmaz: değer katalogda saklanır ve satırlar okunurken oradan döner; komut anında biter. clock_timestamp() ya da random() gibi değişken bir ifadeyse her satır kendi değerini almak zorunda olduğu için tablo baştan yazılır ve bu süre boyunca AccessExclusiveLock tutulur. O durumda kolonu varsayılansız ekler, değerleri parça parça UPDATE ile doldurur, varsayılanı en son eklerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir tabloda metin olarak tutulan ve üzerinde CHECK kısıtı olan bir kolonu sayıya çevireceksin. Nasıl planlarsın?"**
+
+"Metinden sayıya örtük dönüşüm olmadığı için USING gerekir. Dönüşüm tek bir satırda bile başarısız olursa bütün komut geri alınır; bu yüzden önce dönüşmeyecek satırları sorguyla bulup düzeltirim. Tip değişikliği saklama biçimini değiştirdiği için tabloyu yeniden yazar ve AccessExclusiveLock tutar; bunu düşük trafikli bir zamana koyarım. Doküman, varsayılanın ve kısıtların da yeni tipe çevrilmeye çalışıldığını ve şaşırtıcı sonuçlar çıkabileceğini söyler. Önerisine uyarak kısıtı önce siler, tipi değiştirir, kısıtı yeni tipe uygun biçimde yeniden eklerim."
 </Mulakat>
 
 <Kaynak page="ddl-alter.html" label="5.8 Modifying Tables" />

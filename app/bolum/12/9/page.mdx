@@ -31,14 +31,14 @@ GiST her belgeyi sabit uzunlukta bir **imzaya** (bit dizisi) sıkıştırır. A�
 
 <Sql id="12.9/ikisi" title="İkisi birlikteyken" caption="Planlayıcı GiST'i seçti: yine 850'den fazla sayfa. 11 sayfada bitecek iş." />
 
-Planlayıcı GiST'in imzalarının ne kadar dolu olduğunu bilmez; tahmini maliyeti gerçeğinden düşük çıkar. Sonuç: daha kötü indeks seçilir, daha iyisi diskte boşuna yer kaplar ve her yazmada güncellenir. Aynı kolona iki tip indeks kurma; birini seç. Kararı EXPLAIN (ANALYZE, BUFFERS) ile gerçek sorgularında doğrula.
+Planlayıcı bu örnekte GiST'i seçti; oysa ölçümde daha çok sayfa okuyan oydu. Sonuç: daha kötü indeks seçilir, daha iyisi diskte boşuna yer kaplar ve her yazmada güncellenir. Aynı kolona iki tip indeks kurma; birini seç. Kararı EXPLAIN (ANALYZE, BUFFERS) ile gerçek sorgularında doğrula.
 </Tuzak>
 
 ## Boyut
 
 <Sql id="12.9/boyut" title="İki indeksin boyutu" caption="Bu veride GIN daha küçük: 9280 kB, GiST 12 MB." />
 
-Dokümanda GIN'in genelde daha büyük olduğu yazar; sonuç verinin yapısına bağlıdır. Kelime çeşidi az ve tekrarı çok olan veride GIN'in listeleri iyi sıkışır. Tahmin etme, ölç.
+Boyut verinin yapısına bağlıdır. Kelime çeşidi az ve tekrarı çok olan veride GIN'in listeleri iyi sıkışır. Tahmin etme, ölç.
 
 ## GIN'in yazma bedeli: bekleyen liste
 
@@ -72,7 +72,19 @@ Bekleyen liste dizinli değildir: her arama bu listeyi baştan sona okur. Sürek
 - GIN'in bekleyen listesi yazmayı hızlandırır ama aramayı yavaşlatır; autovacuum'un o tabloda yetiştiğinden emin ol, gerekirse `fastupdate = off`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Tam metin arama için GIN mi GiST mi? Fark nedir?"**
+
+"Doküman GIN'in tercih edilen tip olduğunu söyler. GiST her belgeyi sabit uzunlukta bir imzaya sıkıştırır ve kayıplıdır: yanlış eşleşmeler üretebilir, bu yüzden tablodaki satır yeniden kontrol edilir. GIN ise her sözcüğün geçtiği satırları tutar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"İki indeks tipini EXPLAIN ile karşılaştırırken neden süreye değil BUFFERS çıktısına bakarsın?"**
+
+"Küçük ya da önbellekte duran bir tabloda iki indeks de milisaniyeler içinde cevap verir ve süre farkı yanıltıcı olur. EXPLAIN (ANALYZE, BUFFERS) her düğümün kaç sayfaya dokunduğunu gösterir; okunan sayfa sayısı, tablo büyüdüğünde ve veri önbellekte olmadığında hangi indeksin daha çok iş yapacağını daha doğru söyler."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Tam metin aramalı bir tabloya saniyede yüzlerce satır ekleniyor. Bazı INSERT'ler arada bir saniyelerce sürüyor, aramalar da gün içinde yavaşlıyor. Ne olabilir?"**
 
 "İlk şüphem GIN indeksinin bekleyen listesi. fastupdate açıkken yeni satırlar önce bekleyen listeye yazılır; liste gin_pending_list_limit'e ulaştığında, o anda INSERT yapan oturum listeyi asıl indekse taşımak zorunda kalır. Arada bir uzayan INSERT'ler budur. Liste büyüdükçe her arama da listeyi baştan sona okumak zorunda olduğu için aramalar yavaşlar. pgstattuple eklentisindeki pgstatginindex ile bekleyen sayfa ve satır sayısına bakarım. Çözüm olarak o tablo için autovacuum'u daha sık çalışacak şekilde ayarlarım, böylece liste arka planda boşaltılır. INSERT sürelerinin tutarlı olması kritikse indeksi fastupdate = off ile kurarım: her INSERT biraz yavaşlar ama ani uzamalar olmaz. Gerekirse gin_pending_list_limit'i yalnızca bu indeks için düşürürüm. Toplu yüklemelerde ise indeksi yüklemeden sonra kurmayı düşünürüm."

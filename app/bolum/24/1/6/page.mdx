@@ -64,7 +64,7 @@ Autovacuum, kullanıcı sorgularını yavaşlatmamak için kendini frenler: beli
 `pg_cancel_backend` autovacuum'u durdurur ama sorunu çözmez: tablo eşiğin üstünde kaldığı için işçi bir sonraki turda geri gelir. Autovacuum, tabloda çakışan bir kilit isteyen bir komut (örneğin bir `ALTER TABLE`) geldiğinde de kendiliğinden iptal edilir; wraparound için çalışıyorsa edilmez.
 
 <Tuzak>
-**Autovacuum'u "sunucuyu yavaşlatıyor" diye kapatmak ya da tablo başına `autovacuum_enabled = false` yapmak.** Ölü satırlar birikir, tablo şişer (24.1.2), istatistikler eskir (24.1.3), index-only scan tabloya gider (24.1.4) ve wraparound vakumu yine de gelir, üstelik en kötü anda ve çok daha büyük bir iş olarak (24.1.5). Autovacuum yetişemiyorsa doğru yön tersidir: büyük tablolarda eşiği düşür, maliyet sınırını yükselt, gerekirse `autovacuum_max_workers`'ı artır. Az ve sık vakum, seyrek ve dev vakumdan her zaman ucuzdur.
+**Autovacuum'u "sunucuyu yavaşlatıyor" diye kapatmak ya da tablo başına `autovacuum_enabled = false` yapmak.** Ölü satırlar birikir, tablo şişer (24.1.2), istatistikler eskir (24.1.3), index-only scan tabloya gider (24.1.4) ve wraparound vakumu yine de gelir, üstelik en kötü anda ve çok daha büyük bir iş olarak (24.1.5). Autovacuum yetişemiyorsa doğru yön tersidir: büyük tablolarda eşiği düşür, maliyet sınırını yükselt, gerekirse `autovacuum_max_workers`'ı artır.
 </Tuzak>
 
 ## Akılda kalsın
@@ -86,7 +86,7 @@ Autovacuum, kullanıcı sorgularını yavaşlatmamak için kendini frenler: beli
 <Mulakat seviye="mid">
 **"500 milyon satırlık bir tablo şişiyor ama autovacuum ona nadiren uğruyor. Ne yaparsın?"**
 
-"Varsayılan yüzde 20 eşikle bu tablo yaklaşık 100 milyon ölü satır biriktirmeden vakumlanmaz. Gerçi autovacuum_vacuum_max_threshold eşiği 100 milyonla sınırlar ama bu da büyük tablo için çok fazladır. Tablo başına autovacuum_vacuum_scale_factor'ü 0,01 ya da daha altına çekerim veya scale factor'ü 0 yapıp sabit bir autovacuum_vacuum_threshold veririm. Ardından vakumun yetişip yetişmediğine bakarım: log_autovacuum_min_duration ile süreleri loglar, pg_stat_progress_vacuum ile çalışmayı izlerim. Vakum yavaşsa tablo için maliyet sınırını yükseltirim. Zaten oluşmuş şişkinlik vakumla dosyadan çıkmaz; gerekirse bakım penceresinde REPACK ya da pg_repack planlarım."
+"Varsayılan yüzde 20 eşikle bu tablo yaklaşık 100 milyon ölü satır biriktirmeden vakumlanmaz. Gerçi autovacuum_vacuum_max_threshold eşiği 100 milyonla sınırlar ama bu da büyük tablo için çok fazladır. Tablo başına autovacuum_vacuum_scale_factor'ü 0,01 ya da daha altına çekerim veya scale factor'ü 0 yapıp sabit bir autovacuum_vacuum_threshold veririm. Ardından vakumun yetişip yetişmediğine bakarım: log_autovacuum_min_duration ile süreleri loglar, pg_stat_progress_vacuum ile çalışmayı izlerim. Vakum yavaşsa tablo için maliyet sınırını yükseltirim. Zaten oluşmuş şişkinlik vakumla dosyadan çıkmaz; gerekirse REPACK'i CONCURRENTLY seçeneğiyle planlarım."
 </Mulakat>
 
 <Mulakat seviye="senior">

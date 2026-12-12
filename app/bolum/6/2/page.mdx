@@ -74,7 +74,7 @@ Bir satır kısıtı çiğneyecek hale gelirse komutun tamamı reddedilir:
 
 <Sql id="6.2/check-hata-sonra" title="Diğer hesaplar?" caption="Hiçbiri değişmedi. Tek komut: ya hepsi ya hiçbiri." />
 
-<Derin title="Doküman dışında bilmen gerekenler">
+<Derin title="Başka sayfalardan bilmen gerekenler">
 - PostgreSQL'de `UPDATE ... FROM başka_tablo` ile başka bir tabloya bakarak güncelleme yapılabilir (bir eklenti). Birleşim bir satır için birden çok eşleşme üretirse hangi değerin kullanılacağı belirsizdir.
 - `UPDATE`, satırı yerinde değiştirmez; yeni bir sürüm yazar, eskisi daha sonra VACUUM ile temizlenir (13. ve 24. bölümler). Bu yüzden çok satırlı büyük UPDATE'ler tablonun boyutunu geçici olarak büyütür.
 - Bir satırın yeni değeri eskisiyle aynı olsa bile UPDATE yine yeni bir sürüm yazar ve satırı sayar.
@@ -99,16 +99,22 @@ Bir satır kısıtı çiğneyecek hale gelirse komutun tamamı reddedilir:
 - Kısıtı çiğneyen tek bir satır bütün komutu geri alır.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
 **"Üretimde elle bir UPDATE çalıştırman gerekiyor. Nasıl güvenli yaparsın?"**
 
 "Önce aynı WHERE koşuluyla SELECT count(*) çalıştırıp kaç satır etkileneceğini görürüm. Sonra BEGIN ile bir işlem açar, UPDATE'i çalıştırır, dönen 'UPDATE n' sayısını beklediğimle karşılaştırırım; gerekirse RETURNING ile değişen satırları görürüm. Sayı tutuyorsa COMMIT, tutmuyorsa ROLLBACK. Koşulu birincil anahtarla kurmaya çalışırım. Psql'de bunu alışkanlık haline getirmek için `\set AUTOCOMMIT off` kullanılabilir."
 </Mulakat>
 
-<Mulakat>
+<Mulakat seviye="mid">
 **"UPDATE t SET a = b, b = a ne yapar?"**
 
 "İki kolonun değerlerini yer değiştirir. SET listesindeki bütün ifadeler satırın güncellemeden önceki değerlerini görür; a'ya b'nin eski değeri, b'ye a'nın eski değeri yazılır. Bazı programlama dillerindeki gibi sıralı atama değil, aynı anda yapılan bir atamadır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"UPDATE ... FROM ile başka bir tablodan fiyat güncelleyen bir sorgu bazen farklı sonuç veriyor. Neden?"**
+
+"UPDATE ... FROM PostgreSQL'e özgü bir yazım ve hedef tablodaki bir satır, FROM'daki tabloyla birden çok satırla eşleşebilir. Doküman bu durumda hedef satırı güncellemek için eşleşen satırlardan yalnızca birinin kullanılacağını, ama hangisinin kullanılacağının kolayca öngörülemeyeceğini söyler. Önce birleşimin her hedef satır için en fazla bir satır döndürdüğünü bir SELECT ile kontrol ederim: anahtar başına count(*) > 1 olanları ararım. Sonra kaynak tarafta anahtarı benzersiz yaparım ya da hangi değerin kullanılacağını açıkça seçen bir alt sorgu yazarım."
 </Mulakat>
 
 <Kaynak page="dml-update.html" label="6.2 Updating Data" />

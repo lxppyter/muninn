@@ -71,7 +71,7 @@ Bazı `ALTER TABLE` komutları tablonun bütün satırlarını yeniden yazar; b�
 
 <Sql id="38.1/paylasimli" title="CREATE ROLE ve CREATE SCHEMA" caption="İkisi de çalıştı; ama kayda yalnızca şema düştü." />
 
-DDL denetimini yalnızca event trigger'lara bırakırsan, rol ve yetki değişiklikleri kayda girmez. Bunlar için sunucu loglarını kullan: `log_statement = 'ddl'` (19.8) bu komutları da loglar.
+DDL denetimini yalnızca event trigger'lara bırakırsan, rol tanımları, rol üyelikleri, parametre yetkileri ve `ALTER SYSTEM` kayda girmez. Bunlar için sunucu loglarını da kullan (`log_statement`, 19.8).
 </Tuzak>
 
 ## Hata ve işlem
@@ -110,7 +110,7 @@ Event trigger bütün veritabanını etkilediği için yalnızca superuser oluş
 <Mulakat seviye="mid">
 **"Üretim veritabanında bütün şema değişikliklerinin kaydını tutmak istiyorsun. Nasıl yaparsın, nelere dikkat edersin?"**
 
-"ddl_command_end olayına bir event trigger bağlarım; fonksiyon pg_event_trigger_ddl_commands()'ın döndürdüğü her satırı komut adı, nesne tipi ve nesne kimliğiyle, session_user ve zamanla bir kayıt tablosuna yazar. Silinen nesneler için sql_drop olayında pg_event_trigger_dropped_objects()'i kullanırım, çünkü silinen nesneler katalogda artık bulunamaz. Dikkat ettiğim noktalar: roller, veritabanları, tablespace'ler ve ALTER SYSTEM bu olayları tetiklemez, bu yüzden log_statement = 'ddl' ile sunucu loglarını da açarım. Trigger fonksiyonu hata verirse DDL geri alınır; kayıt tablosunda bir sorun bütün şema değişikliklerini durdurabilir, bu yüzden fonksiyonu basit tutar ve test ederim."
+"ddl_command_end olayına bir event trigger bağlarım; fonksiyon pg_event_trigger_ddl_commands()'ın döndürdüğü her satırı komut adı, nesne tipi ve nesne kimliğiyle, session_user ve zamanla bir kayıt tablosuna yazar. Silinen nesneler için sql_drop olayında pg_event_trigger_dropped_objects()'i kullanırım, çünkü silinen nesneler katalogda artık bulunamaz. Dikkat ettiğim noktalar: roller, veritabanları, tablespace'ler ve ALTER SYSTEM bu olayları tetiklemez, bu yüzden log_statement ile sunucu loglarını da açarım. Trigger fonksiyonu hata verirse DDL geri alınır; kayıt tablosunda bir sorun bütün şema değişikliklerini durdurabilir, bu yüzden fonksiyonu basit tutar ve test ederim."
 </Mulakat>
 
 <Mulakat seviye="senior">

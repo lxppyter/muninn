@@ -79,10 +79,22 @@ generate_series, istenen sayıda satır üretmenin en kısa yoludur. Her satırd
 - Test verisi: `INSERT … SELECT … FROM generate_series(1, n)`.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"generate_series(1, 5) ne üretir?"**
+
+"1'den 5'e kadar bütün tamsayıları birer satır olarak üretir. Üçüncü argüman adım büyüklüğüdür. Başlangıç ve bitiş tarih, adım interval olursa tarih dizisi üretir."
+</Mulakat>
+
+<Mulakat seviye="mid">
 **"Kitapların etiketleri bir text[] kolonunda. En çok kullanılan 3 etiketi bul. 'klasik' etiketli kitapları hızlı bulmak için ne yaparsın?"**
 
 "İlk soru için diziyi satırlara açarım: SELECT etiket, count(*) FROM kitaplar, unnest(etiketler) AS etiket GROUP BY etiket ORDER BY count(*) DESC LIMIT 3. Aynı kitapta bir etiket iki kez yazılmış olabilirse count(DISTINCT kitap_id) kullanırım. İkinci soru için WHERE etiketler @> ARRAY['klasik'] yazarım ve etiketler kolonuna bir GIN indeksi kurarım; GIN dizinin her elemanını ayrı ayrı indeksler. WHERE 'klasik' = ANY(etiketler) doğru sonuç verir ama GIN indeksini kullanamaz, bu yüzden @> tercih ederim. Etiketler sık değişiyor ya da etiketlere başka bilgiler eklenecekse ayrı bir etiketler tablosu ve bağlantı tablosu kurmayı da önerebilirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Her ayın son günü için ödeme tarihlerini generate_series ile üretiyorsun ve Şubat'tan sonra bütün tarihler 28 oluyor. Neden ve nasıl düzeltirsin?"**
+
+"interval adımlı generate_series her adımı bir önceki değerin üzerine ekler. 31 Ocak'a bir ay eklenince 28 Şubat çıkar, sonraki adımlar da 28'den devam eder. Tarihleri hep başlangıçtan hesaplarım: generate_series ile 0, 1, 2… sayılarını üretip başlangıca o kadar ay eklerim. Ay sonu isteniyorsa bir başka güvenli yol da ayın başlangıcını üretip bir ay ekleyip bir gün çıkarmaktır."
 </Mulakat>
 
 <Kaynak page="functions-srf.html" label="9.27 Set Returning Functions" />

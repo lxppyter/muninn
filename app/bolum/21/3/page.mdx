@@ -1,11 +1,11 @@
 export const metadata = {
   title: "21.3 Rol Üyeliği",
-  description: "Grup rolleri ve üyelik: GRANT rol TO rol, INHERIT, SET ve ADMIN seçenekleri (PostgreSQL 16), SET ROLE ile oluşturulan nesnenin sahibi, session_user ve current_user, psql'de \\drg, rol özelliklerinin miras alınmaması; hepsi gerçek bir sunucuda.",
+  description: "Grup rolleri ve üyelik: GRANT rol TO rol, INHERIT, SET ve ADMIN seçenekleri, SET ROLE ile oluşturulan nesnenin sahibi, session_user ve current_user, psql'de \\drg, rol özelliklerinin miras alınmaması; hepsi gerçek bir sunucuda.",
 };
 
 <Baslik
   id="21.3"
-  lead="Yetkileri kişilere tek tek vermek, ekip büyüdükçe yönetilemez hâle gelir. Bunun yerine yetkiler giriş yapamayan bir grup rolüne verilir, kişiler o grubun üyesi yapılır. Bir kişi ekibe girince tek bir GRANT, ayrılınca tek bir REVOKE yeter. PostgreSQL 16'dan beri her üyelik üç ayrı seçenek taşır: yetkileri miras almak, gruba geçebilmek ve grubu başkalarına verebilmek."
+  lead="Yetkileri kişilere tek tek vermek, ekip büyüdükçe yönetilemez hâle gelir. Bunun yerine yetkiler giriş yapamayan bir grup rolüne verilir, kişiler o grubun üyesi yapılır. Bir kişi ekibe girince tek bir GRANT, ayrılınca tek bir REVOKE yeter. Her üyelik üç ayrı seçenek taşır: yetkileri miras almak, gruba geçebilmek ve grubu başkalarına verebilmek."
 />
 
 <Senaryo>
@@ -40,7 +40,7 @@ Bu fark önemlidir: kisisel_not'un sahibi dr_elif olduğu için Elif ayrılıp r
 
 ## Üyelik seçenekleri
 
-PostgreSQL 16'dan beri her üyelik üç ayrı seçenek taşır:
+Her üyelik üç ayrı seçenek taşır:
 
 - **INHERIT:** grubun yetkileri üyeye kendiliğinden geçer.
 - **SET:** üye, `SET ROLE` ile gruba geçebilir.
@@ -68,7 +68,7 @@ Başhekim hesapları yönetecek ama reçeteleri okumayacak: yalnızca ADMIN.
 
 <Komut id="21.3/admin" title="WITH ADMIN TRUE, INHERIT FALSE, SET FALSE" caption="Dr. Onur'u gruba ekledi; reçeteleri kendisi okuyamıyor." />
 
-Üç seçeneğin birbirinden ayrı olması, "hesap yöneten" ile "veriyi gören" kişiyi ayırmayı sağlar. PostgreSQL 15 ve öncesinde SET seçeneği yoktu, miras da üyelik başına değil rol başına (`NOINHERIT` özelliğiyle) ayarlanıyordu; bu ayrım bu kadar ince yapılamıyordu.
+Üç seçeneğin birbirinden ayrı olması, "hesap yöneten" ile "veriyi gören" kişiyi ayırmayı sağlar. Doküman, 16'dan önceki sürümlerde mirasın üyelik başına değil, rol düzeyinde bir özellik olduğunu söyler; eski sistemlerde bu ayrım bu kadar ince yapılamıyordu.
 
 <Tuzak>
 **Rol özellikleri miras alınmaz.** Yalnızca nesne yetkileri (SELECT, INSERT...) miras alınır. LOGIN, SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS gibi özellikler (21.2) üyeye geçmez. Elif'i CREATEDB özellikli yonetim grubuna ekleyelim:
@@ -86,7 +86,7 @@ Bu bilerek böyledir: güçlü özellikler yalnızca açıkça o role geçildiğ
 
 <Ozet>
 - Yetkileri NOLOGIN grup rollerine ver, kişileri `GRANT grup TO kişi` ile üye yap. Ekibe giriş ve çıkış tek komuttur.
-- Her üyelikte üç ayrı seçenek var (PostgreSQL 16+): INHERIT yetkileri kendiliğinden verir, SET gruba geçmeye izin verir, ADMIN grubu başkasına vermeye izin verir. Varsayılan INHERIT ve SET.
+- Her üyelikte üç ayrı seçenek var: INHERIT yetkileri kendiliğinden verir, SET gruba geçmeye izin verir, ADMIN grubu başkasına vermeye izin verir. Varsayılan INHERIT ve SET.
 - `SET ROLE grup` sonrasında oluşturulan nesnenin sahibi gruptur; ortak nesneleri böyle oluştur. session_user giriş yapan kişiyi, current_user yetkisi kontrol edilen rolü gösterir.
 - ADMIN, INHERIT ve SET olmadan verilirse kişi grubu yönetir ama grubun verisini göremez.
 - Rol özellikleri (CREATEDB, SUPERUSER...) miras alınmaz; yalnızca SET ROLE ile kullanılır.

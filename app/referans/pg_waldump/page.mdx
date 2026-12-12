@@ -20,7 +20,7 @@ pg_waldump veri dizinini okur; doküman, bu yüzden yalnızca sunucuyu kuran kul
 
 `-R`, yalnızca verilen ilişkinin bloklarını değiştiren kayıtları gösterir. İlişki, eğik çizgiyle ayrılmış üç sayıyla verilir: tablespace OID'i, veritabanı OID'i ve relfilenode. `base/5/16384` yolu bunu verir: çıktının son satırları gösteriyor: 1663 `pg_default` tablespace'i, 5 `postgres` veritabanı, 16384 dosya:
 
-<Komut id="pg_waldump/tablo" title="-R 1663/5/16384" caption="Okunabilsin diye uzunluk ve LSN sütunlarını sed ile kaldırdık." />
+<Komut id="pg_waldump/tablo" title="-R 1663/5/16384" caption="Okunabilsin diye uzunluk ve LSN kolonlarını sed ile kaldırdık." />
 
 Her satırda kaydı üreten **kaynak yöneticisi** (`rmgr`), işlem numarası (`tx`) ve açıklama var. Okuyalım:
 

@@ -1104,7 +1104,10 @@ for (const t of DEP_TARGETS) {
   const reach = new Set([t.id]);
   for (let grew = true; grew; ) {
     grew = false;
-    for (const [from, to] of DEP_EDGES) if (reach.has(to) && !reach.has(from)) reach.add(from), (grew = true);
+    for (const [from, to] of DEP_EDGES) if (reach.has(to) && !reach.has(from)) {
+      reach.add(from);
+      grew = true;
+    }
   }
   const want = [...reach].sort().join(",");
   const c = dependency[`${t.id}|CASCADE`];

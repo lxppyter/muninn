@@ -42,11 +42,11 @@ En tehlikeli oturum, işlemi açıp hiçbir şey yapmadan bekleyen oturumdur (`i
 
 <Komut id="19.11/sonuc" title="Stok değişti mi?" caption="Hâlâ 12: oturum kapanınca işlem geri alındı." />
 
-Uygulama tarafı bu hatayı bir bağlantı kopması olarak görür; bağlantı havuzları da bu bağlantıyı atıp yenisini açar. Değerini, uygulamanın meşru olarak bir işlemi açık tutabileceği en uzun süreden büyük tut; yaygın başlangıç birkaç dakikadır.
+Uygulama tarafı bu hatayı bir bağlantı kopması olarak görür; bağlantı havuzları da bu bağlantıyı atıp yenisini açar. Değerini, uygulamanın meşru olarak bir işlemi açık tutabileceği en uzun süreden büyük tut.
 
 ### transaction_timeout
 
-PostgreSQL 17 ile geldi. Boşta olsun olmasın, **bütün işlemin** süresini sınırlar. Her biri 0,6 saniye süren iki sorgu, tek başına 1 saniyelik bir statement_timeout'a takılmaz; ama toplam süre 1 saniyeyi geçer:
+Boşta olsun olmasın, **bütün işlemin** süresini sınırlar. Her biri 0,6 saniye süren iki sorgu, tek başına 1 saniyelik bir statement_timeout'a takılmaz; ama toplam süre 1 saniyeyi geçer:
 
 <Komut id="19.11/islem-suresi" title="transaction_timeout = 1s" caption="İlk sorgu bitti, ikincisinin ortasında oturum kapandı." />
 
@@ -109,7 +109,7 @@ Sunucunun TimeZone'u ilk kurulumda işletim sisteminden alınır; bu örnek sunu
 <Mulakat seviye="junior">
 **"statement_timeout ile idle_in_transaction_session_timeout arasındaki fark nedir?"**
 
-"statement_timeout tek bir sorgunun süresini sınırlar; aşılınca sorgu 57014 koduyla iptal edilir, oturum açık kalır. idle_in_transaction_session_timeout ise işlem açıkken hiçbir sorgu çalışmadan geçen süreyi sınırlar; aşılınca oturum kapatılır ve açık işlem geri alınır. İkincisi önemlidir çünkü boşta bekleyen bir işlem çalışan sorgusu olmadığı için statement_timeout'a hiç takılmaz, ama kilit tutmaya ve vakumu engellemeye devam eder. PostgreSQL 17'den beri bütün işlemin süresini sınırlayan transaction_timeout da var."
+"statement_timeout tek bir sorgunun süresini sınırlar; aşılınca sorgu 57014 koduyla iptal edilir, oturum açık kalır. idle_in_transaction_session_timeout ise işlem açıkken hiçbir sorgu çalışmadan geçen süreyi sınırlar; aşılınca oturum kapatılır ve açık işlem geri alınır. İkincisi önemlidir çünkü boşta bekleyen bir işlem çalışan sorgusu olmadığı için statement_timeout'a hiç takılmaz, ama kilit tutmaya ve vakumu engellemeye devam eder. Ayrıca bütün işlemin süresini sınırlayan transaction_timeout da var."
 </Mulakat>
 
 <Mulakat seviye="mid">

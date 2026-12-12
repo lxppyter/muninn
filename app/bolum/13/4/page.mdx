@@ -72,7 +72,19 @@ Kural bir kısıtla ifade edilebiliyorsa (UNIQUE, dışlama, CHECK, yabancı ana
 - Çakışmaması gereken zaman aralıkları için `EXCLUDE USING gist (… WITH =, aralık WITH &&)`; btree_gist eklentisi gerekir.
 </Ozet>
 
-<Mulakat>
+<Mulakat seviye="junior">
+**"Kontrol-sonra-yaz yarışı nedir?"**
+
+"İki işlem aynı anda bir kuralı kontrol eder, ikisi de kontrolü geçer ve ikisi de yazar. Her biri kontrol anında doğru bilgiyi görmüştür, ama diğerinin henüz COMMIT edilmemiş eklemesini görememiştir. Sonuçta iki doğru kontrol birlikte kuralı deler. Read Committed'da bile olur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"'Bir veterinerin günde en fazla 3 ameliyatı olabilir' kuralını eşzamanlı kayıtlarda nasıl korursun?"**
+
+"Bu kural bir kısıtla yazılamıyor. Kayıttan önce kuralın sahibi olan veterinerin satırını SELECT ... FOR UPDATE ile kilitlerim; aynı veterinere kayıt yapan herkes bu kilidi beklemek zorunda kalır ve kontroller sırayla yapılır. Kilidi aldıktan sonra başlayan sayım sorgusu, Read Committed'da öncekinin eklemesini görür. Kilidi tek bir fonksiyonda toplarım ki bir yer unutmasın. Diğer yol, işlemi Serializable'da çalıştırıp hatada yeniden denemektir."
+</Mulakat>
+
+<Mulakat seviye="senior">
 **"Bir toplantı odası rezervasyon sisteminde aynı odaya aynı saat için iki rezervasyon oluşmuş. Kod rezervasyondan önce çakışma kontrolü yapıyor. Neden oldu, kalıcı çözüm ne?"**
 
 "İki kullanıcı aynı anda rezervasyon yaptı; ikisinin kontrolü de diğerinin henüz COMMIT edilmemiş kaydını göremedi ve ikisi de ekledi. Bu bir kontrol-sonra-yaz yarışı ve uygulama tarafında ne kadar dikkatli kontrol yapılırsa yapılsın tekrar eder. Kalıcı çözüm kuralı veritabanına yazmak: rezervasyonun zamanını tstzrange olarak saklar, btree_gist eklentisiyle EXCLUDE USING gist (oda_id WITH =, zaman WITH &&) kısıtı kurarım. Böylece aynı odanın kesişen iki rezervasyonu hiçbir yoldan eklenemez; eşzamanlı ekleme denemelerinde ikincisi hata alır. Kısıtı eklemeden önce mevcut çakışan kayıtları bulup temizlemem gerekir, yoksa kısıt oluşturulamaz. Uygulamadaki kontrolü kullanıcıya anlaşılır bir mesaj göstermek için bırakırım, ama asıl güvence kısıttır. Kısıt ihlali hatasını da yakalayıp kullanıcıya 'bu saat az önce doldu' derim."
